@@ -4,6 +4,7 @@
   "spot_price": 720.0,
   "expected_move": {
     "earnings_date": "2026-12-08",
+    "timing": "amc",
     "expiration": "2026-12-18",
     "dte": 21,
     "lead_time_days": 11,
@@ -22,9 +23,9 @@
     "model_horizon": 11,
     "intervals_calibrated": false,
     "ml_snapshot_date": "2026-11-27",
-    "forecast_id": "6c3936998f2e6797141c563cc42a80783ae9b3af1edd26bb53d8fff0e364aac8",
+    "forecast_id": "6f1207077818667f4e4fd12e3b0412b3616326934d3e97dcdaf5b64acb0ff4b0",
     "forecast_model_bundle_id": "b593506618728c14a8bc13660fa7c6a373ba595566ee5bee01e59eed93083881",
-    "forecast_scored_at": "2026-11-28T08:32:11.791760+00:00",
+    "forecast_scored_at": "2026-11-29T07:56:17.280761+00:00",
     "forecast_feature_cutoff_at": "2026-12-08T20:55:00+00:00",
     "forecast_prediction_deadline_at": "2026-12-08T20:55:00+00:00",
     "forecast_feature_snapshot_at": "2026-11-27T18:00:00+00:00",
@@ -43,7 +44,6 @@
     "fallback_reason": null,
     "historical_event_count": null,
     "hist_move_med_4q": 0.097892,
-    "timing": "amc",
     "ml_publication_status": "eligible"
   },
   "straddle_features": [
@@ -107,34 +107,16 @@
       "rev_surprise_pct": null,
       "realized_target_protocol": null,
       "realized_label_source": null,
-      "em_ml_pct": 0.04762,
-      "em_ml_abs": 34.04907,
-      "correction_factor": 0.496254,
-      "model_horizon": 11,
-      "intervals_calibrated": false,
-      "ml_snapshot_date": "2026-11-27",
-      "forecast_id": "6c3936998f2e6797141c563cc42a80783ae9b3af1edd26bb53d8fff0e364aac8",
-      "forecast_model_bundle_id": "b593506618728c14a8bc13660fa7c6a373ba595566ee5bee01e59eed93083881",
-      "forecast_scored_at": "2026-11-28T08:32:11.791760+00:00",
-      "forecast_feature_cutoff_at": "2026-12-08T20:55:00+00:00",
-      "forecast_prediction_deadline_at": "2026-12-08T20:55:00+00:00",
-      "forecast_feature_snapshot_at": "2026-11-27T18:00:00+00:00",
-      "forecast_feature_hash": "216a609a109c42a21b955620e841b92c55e76851a8fd9108c25a52b97d683a0e",
-      "forecast_frozen_eligible": true,
-      "p10": null,
-      "p25": null,
-      "p50": null,
-      "p75": null,
-      "p90": null,
-      "display_forecast_pct": 0.04762,
-      "display_forecast_method": "ml",
+      "ml_status": "unavailable_model",
+      "ml_publication_status": "held",
+      "ml_publication_reason": "no_eligible_current_forecast",
+      "display_forecast_pct": 0.0966266677855165,
+      "display_forecast_method": "straddle_implied",
       "display_forecast_as_of": "2026-11-27",
-      "ml_status": "available",
-      "options_status": "unavailable",
-      "fallback_reason": null,
-      "forecast_frozen": true,
-      "ml_publication_status": "eligible",
-      "em_method": "ml_lightgbm"
+      "options_status": "indicative",
+      "fallback_reason": "quote_quality",
+      "historical_event_count": null,
+      "em_method": "straddle_implied"
     },
     {
       "date": "2026-09-08",
@@ -490,6 +472,7 @@
     }
   ],
   "next_earnings": "2026-12-08",
+  "next_earnings_timing": "amc",
   "vol_regime": {
     "iv_current": 0.4542,
     "iv_rank": 0.8838,
@@ -499,6 +482,5 @@
     "hv_rank": 0.157231,
     "iv_mom_week": -0.0307,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "amc"
+  }
 }

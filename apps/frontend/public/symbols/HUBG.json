@@ -3,21 +3,19 @@
   "as_of_date": "2026-11-27",
   "spot_price": 25.0,
   "expected_move": {
-    "earnings_date": "2026-11-26",
+    "earnings_date": "2026-12-03",
     "timing": "after_market_close",
-    "as_of_date": "2026-11-24",
-    "em_method": "ml_unavailable",
-    "display_forecast_pct": 0.0395915,
+    "display_forecast_pct": 0.03959166996024832,
     "display_forecast_method": "historical",
-    "display_forecast_as_of": "2026-11-26",
-    "ml_status": "unavailable_event",
+    "display_forecast_as_of": "2026-11-27",
+    "ml_status": "unavailable_model",
     "options_status": "unavailable",
-    "fallback_reason": "no_event_expiry",
+    "fallback_reason": "quote_quality",
     "historical_event_count": 4,
-    "hist_move_med_4q": 0.0395915,
-    "forecast_frozen": true,
+    "hist_move_med_4q": 0.039592,
     "ml_publication_status": "held",
-    "ml_publication_reason": "no_eligible_current_forecast"
+    "ml_publication_reason": "no_eligible_current_forecast",
+    "em_method": "historical"
   },
   "straddle_features": [
     {
@@ -347,7 +345,8 @@
       "realized_label_source": "ohlcv_session_close"
     }
   ],
-  "next_earnings": "2026-11-26",
+  "next_earnings": "2026-12-03",
+  "next_earnings_timing": "unknown",
   "vol_regime": {
     "iv_current": 0.7393,
     "iv_rank": 0.755226,
@@ -357,6 +356,5 @@
     "hv_rank": 0.299379,
     "iv_mom_week": -0.1012,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "unknown"
+  }
 }

@@ -4,7 +4,7 @@
   "spot_price": 5.5,
   "expected_move": {
     "earnings_date": "2026-11-24",
-    "timing": "after_market_close",
+    "timing": "amc",
     "as_of_date": "2026-11-23",
     "spot_price": 5.0,
     "skew_atm": -0.0217,
@@ -451,6 +451,7 @@
     }
   ],
   "next_earnings": "2026-11-24",
+  "next_earnings_timing": "unknown",
   "vol_regime": {
     "iv_current": 1.1918,
     "iv_rank": 0.7853,
@@ -460,6 +461,5 @@
     "hv_rank": 0.973766,
     "iv_mom_week": -0.1209,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "unknown"
+  }
 }

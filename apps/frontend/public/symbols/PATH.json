@@ -4,6 +4,7 @@
   "spot_price": 13.0,
   "expected_move": {
     "earnings_date": "2026-12-03",
+    "timing": "after_market_close",
     "expiration": "2026-12-11",
     "dte": 14,
     "lead_time_days": 6,
@@ -24,7 +25,6 @@
     "fallback_reason": null,
     "historical_event_count": null,
     "hist_move_med_4q": 0.123942,
-    "timing": "unknown",
     "ml_publication_status": "held",
     "ml_publication_reason": "no_eligible_current_forecast"
   },
@@ -432,6 +432,7 @@
     }
   ],
   "next_earnings": "2026-12-03",
+  "next_earnings_timing": "unknown",
   "vol_regime": {
     "iv_current": 0.7805,
     "iv_rank": 0.399793,
@@ -441,6 +442,5 @@
     "hv_rank": 0.281055,
     "iv_mom_week": -0.0904,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "unknown"
+  }
 }

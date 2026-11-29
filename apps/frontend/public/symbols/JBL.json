@@ -4,6 +4,7 @@
   "spot_price": 235.91,
   "expected_move": {
     "earnings_date": "2026-12-16",
+    "timing": "before_market_open",
     "display_forecast_pct": 0.015811047537317047,
     "display_forecast_method": "historical",
     "display_forecast_as_of": "2026-11-27",
@@ -12,7 +13,6 @@
     "fallback_reason": "no_event_expiry",
     "historical_event_count": 4,
     "hist_move_med_4q": 0.015811,
-    "timing": "unknown",
     "ml_publication_status": "held",
     "ml_publication_reason": "no_eligible_current_forecast",
     "em_method": "historical"
@@ -78,29 +78,10 @@
       "rev_surprise_pct": null,
       "realized_target_protocol": "quantiv.session-reaction.v2",
       "realized_label_source": "ohlcv_session_close",
-      "em_ml_pct": 0.059712,
-      "em_ml_abs": 19.04389,
-      "correction_factor": 0.600844,
-      "model_horizon": 2,
-      "ml_snapshot_date": "2026-09-28",
-      "forecast_id": "9492fca5d7e9c5155ba954cadc717b93c1c3046827c9f005339757cff904dcb2",
-      "forecast_model_bundle_id": "4d1ab76dc3401072f1c9a809c71aa76d0c905e5117f7d98d31928219a79a8b78",
-      "forecast_scored_at": "2026-09-29T09:42:09.602393+00:00",
-      "forecast_published_at": "2026-09-29T11:11:27.274442+00:00",
-      "forecast_feature_cutoff_at": "2026-09-29T20:00:00+00:00",
-      "forecast_prediction_deadline_at": "2026-09-30T04:00:00+00:00",
-      "forecast_feature_snapshot_at": "2026-09-28T20:00:00+00:00",
-      "forecast_feature_hash": "1ade3627ae2143ea94969b30bc5c3080290e14f7afc793d03706c519bfb2a43a",
-      "forecast_frozen_eligible": true,
-      "p10": 0.010911,
-      "p25": 0.031018,
-      "p50": 0.06071,
-      "p75": 0.091195,
-      "p90": 0.153412,
-      "display_forecast_pct": 0.059712,
-      "display_forecast_method": "ml",
+      "display_forecast_pct": 0.124722,
+      "display_forecast_method": "options_math",
       "display_forecast_as_of": "2026-09-28",
-      "ml_status": "available",
+      "ml_status": "unavailable_event",
       "options_status": "decision_eligible",
       "fallback_reason": null,
       "forecast_frozen": true
@@ -427,6 +408,6 @@
     }
   ],
   "next_earnings": "2026-12-16",
-  "vol_regime": null,
-  "next_earnings_timing": "unknown"
+  "next_earnings_timing": "unknown",
+  "vol_regime": null
 }
