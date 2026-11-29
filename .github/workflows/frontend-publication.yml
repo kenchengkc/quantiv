@@ -110,6 +110,7 @@ jobs:
           name: frontend-publication-control
           path: |
             apps/frontend/frontend-release.json
+            data/frontend_publication/attempt.json
             data/frontend_publication/current.json
             data/frontend_publication/manifests/*.json
           if-no-files-found: ignore

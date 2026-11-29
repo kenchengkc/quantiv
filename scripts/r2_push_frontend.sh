@@ -21,6 +21,14 @@ if [ -z "$SOURCE_REVISION" ]; then
   SOURCE_REVISION="local"
 fi
 
+mkdir -p "$STAGE_DIR"
+OUTCOME=failed
+record_attempt() {
+  jq -n --arg source_revision "$SOURCE_REVISION" --arg outcome "$OUTCOME" \
+    '{source_revision: $source_revision, outcome: $outcome}' > "$STAGE_DIR/attempt.json"
+}
+trap record_attempt EXIT
+
 # Do not seal an internally inconsistent frontend corpus. In particular, a
 # matching earnings event must not publish one headline forecast in weeks/*.json
 # and a different one in symbols/<ticker>.json.
@@ -31,38 +39,10 @@ fi
   --public-dir "$PUBLIC_DIR" \
   --output-dir "$STAGE_DIR" \
   --source-revision "$SOURCE_REVISION"
-"$PYTHON_BIN" scripts/frontend_release.py verify --output-dir "$STAGE_DIR"
 
-RELEASE_ID=$(jq -er .release_id "$STAGE_DIR/current.json")
-MANIFEST_REL=$(jq -er .manifest "$STAGE_DIR/current.json")
-ARCHIVE_REL=$(jq -er .archive.path "$STAGE_DIR/$MANIFEST_REL")
-
-# Immutable content first. --immutable makes a same-key/different-byte collision
-# fail instead of silently replacing history.
-rclone copyto "$STAGE_DIR/$ARCHIVE_REL" "$REMOTE/frontend/$ARCHIVE_REL" --immutable
-rclone copyto "$STAGE_DIR/$MANIFEST_REL" "$REMOTE/frontend/$MANIFEST_REL" --immutable
-
-# Read back the immutable control object before pointer promotion.
-READBACK_MANIFEST="$STAGE_DIR/.manifest-readback.json"
-rclone copyto "$REMOTE/frontend/$MANIFEST_REL" "$READBACK_MANIFEST"
-cmp "$STAGE_DIR/$MANIFEST_REL" "$READBACK_MANIFEST"
-rm -f "$READBACK_MANIFEST"
-
-# Pointer last: consumers can only discover a release after every immutable
-# object has been uploaded and verified.
-rclone copyto "$STAGE_DIR/current.json" "$REMOTE/frontend/current.json"
-READBACK_POINTER="$STAGE_DIR/.pointer-readback.json"
-rclone copyto "$REMOTE/frontend/current.json" "$READBACK_POINTER"
-cmp "$STAGE_DIR/current.json" "$READBACK_POINTER"
-rm -f "$READBACK_POINTER"
-
-# Git carries only this compact immutable deployment reference, never the corpus.
-# Write it only after the remote pointer readback passes so a commit cannot refer
-# to an R2 release that was not fully promoted.
-"$PYTHON_BIN" scripts/frontend_release.py pin \
+RESULT=$("$PYTHON_BIN" scripts/frontend_release.py publish \
   --output-dir "$STAGE_DIR" \
   --deployment-pointer "$DEPLOYMENT_POINTER" \
-  --source-revision "$SOURCE_REVISION"
-
-echo "Published frontend release $RELEASE_ID to $REMOTE/frontend"
-echo "Pinned frontend deployment pointer at $DEPLOYMENT_POINTER (source $SOURCE_REVISION)"
+  --remote "$REMOTE/frontend")
+OUTCOME="$RESULT"
+echo "Frontend publication $OUTCOME (source $SOURCE_REVISION)"
