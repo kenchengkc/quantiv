@@ -25,6 +25,11 @@ from .display_forecast import (
 from .realized_moves import reaction_label_lookup
 from .shared import jsonable
 
+try:
+    from calendar_reference import normalize_timing
+except ModuleNotFoundError:
+    from scripts.calendar_reference import normalize_timing
+
 
 DISPLAY_METHODS = {
     "ml",
@@ -536,11 +541,16 @@ def ensure_symbol_display_detail(
     """Keep symbol pages buildable when strict options evidence is absent."""
 
     fields = display_fields_from_event(display_event)
+    source_timing = (display_event or {}).get("timing")
     if detail is not None:
         if earnings_date and fields:
-            expected_move = detail.get("expected_move") or {
-                "earnings_date": earnings_date.isoformat(),
-            }
+            expected_move = detail.get("expected_move")
+            if expected_move:
+                if (expected_move.get("earnings_date") != earnings_date.isoformat()
+                        or normalize_timing(expected_move.get("timing")) != normalize_timing(source_timing)):
+                    return detail
+            else:
+                expected_move = {"earnings_date": earnings_date.isoformat(), "timing": source_timing}
             expected_move.update(fields)
             if (fields.get("options_publication_status") == "held"
                     and fields.get("options_status") == "unavailable"):
@@ -572,6 +582,7 @@ def ensure_symbol_display_detail(
     expected_move = {
         "earnings_date": earnings_date.isoformat(),
         **fields,
+        "timing": source_timing,
         "expiration": None,
         "dte": None,
         "atm_strike": None,

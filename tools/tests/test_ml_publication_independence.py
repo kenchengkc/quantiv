@@ -25,8 +25,9 @@ class _Conn:
         return _Rows(self._rows)
 
 
-def _forecast(snapshot_date: date) -> dict:
+def _forecast(snapshot_date: date, timing: str = "bmo") -> dict:
     return {
+        "timing": timing,
         "em_ml_pct": 0.085007,
         "em_ml_abs": 4.347697,
         "correction_factor": 0.540955,
@@ -133,7 +134,7 @@ def test_new_optionless_event_requires_exact_ml_but_no_current_options(monkeypat
     events = payloads.build_week_events(
         _Conn([row]), as_of_date=date(2099, 9, 9),
         week_start=event_day, week_end=event_day,
-        ml_lookup={forecast_key: _forecast(date(2099, 9, 9))},
+        ml_lookup={forecast_key: _forecast(date(2099, 9, 9), "amc")},
         require_ml=False, canonical={event_key}, published={}, options_available=False,
     )
     assert len(events) == int(matching_ml)
@@ -151,6 +152,22 @@ def test_retained_calendar_event_does_not_query_held_current_options(monkeypatch
     monkeypatch.setattr(payloads, "screener_extras", lambda *_a, **_kw: {})
     events = payloads.build_week_events(
         _Conn([]), as_of_date=date(2099, 9, 9), week_start=event_day, week_end=event_day,
-        ml_lookup={key: _forecast(date(2099, 9, 9))}, published={key: "amc"}, options_available=False,
+        ml_lookup={key: _forecast(date(2099, 9, 9), "amc")}, published={key: "amc"}, options_available=False,
     )
     assert len(events) == 1 and events[0]["em_ml_pct"] == 0.085007
+
+
+@pytest.mark.parametrize("calendar_only", [False, True])
+@pytest.mark.parametrize("source,eligible", [("before_open", False), (None, False), ("after_close", True)])
+def test_corrected_week_uses_only_forecasts_scored_for_its_session(monkeypatch, calendar_only, source, eligible):
+    day = date(2099, 9, 23)
+    key = ("CBRL", day.isoformat())
+    rows = [] if calendar_only else [("CBRL", day, "bmo", "Q3", None, None, None, None, None)]
+    monkeypatch.setattr(payloads, "screener_extras", lambda *_: {})
+    fc = {**_forecast(date(2099, 9, 9), "amc"), "timing": source}
+    event, = payloads.build_week_events(
+        _Conn(rows), date(2099, 9, 9), day, day, {key: fc}, published={key: "amc"},
+        options_available=False,
+    )
+    assert event["timing"] == "amc"
+    assert ("em_ml_pct" in event) == eligible

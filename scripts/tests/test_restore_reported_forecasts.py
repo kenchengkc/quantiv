@@ -39,7 +39,7 @@ def test_reported_unavailable_row_cannot_publish_a_symbol_only_median(tmp_path, 
     monkeypatch.setattr(restore, "WEEKS_DIR", weeks)
     monkeypatch.setattr(restore, "_history", lambda _: [])
     monkeypatch.setattr(restore, "_load_reference_membership", lambda: (
-        {key}, {"start": "2026-11-02", "end": "2026-12-05"},
+        {key: None}, {"start": "2026-11-02", "end": "2026-12-05"},
     ))
     monkeypatch.setattr(contracts, "PUBLIC", tmp_path)
     monkeypatch.setattr(sys, "argv", ["restore", "--today", "2026-11-14", "--apply"])
@@ -148,7 +148,7 @@ def test_recover_week_repairs_present_row_instead_of_only_missing_rows(
 
     repaired = restore.recover_week(
         path,
-        {("FDX", "2026-09-16")},
+        {("FDX", "2026-09-16"): None},
         date(2026, 9, 19),
         apply=True,
     )
@@ -377,7 +377,7 @@ def test_recover_week_reconciles_historical_hover_without_replacing_forecast(
         display_forecast_method="historical", hist_move_med_4q=0.028203,
         historical_event_count=4,
     ))
-    membership = {("CBRL", "2026-09-23")}
+    membership = {("CBRL", "2026-09-23"): None}
     assert restore.recover_week(path, membership, date(2026, 9, 22), apply=True) == {}
     repaired = restore.recover_week(path, membership, date(2026, 9, 25), apply=True)
     assert repaired[("CBRL", "2026-09-23")] == {**current, "hist_move_med_4q": 0.028203}
@@ -430,7 +430,7 @@ def test_restoration_reconciles_option_snapshot_independently_of_ml_rank(
     monkeypatch.setattr(restore, "_history", lambda _path: [])
     monkeypatch.setattr(contracts, "PUBLIC", tmp_path)
     key = ("FDX", "2026-09-16")
-    restore.recover_week(path, {key}, date(2026, 9, 26), apply=True)
+    restore.recover_week(path, {key: None}, date(2026, 9, 26), apply=True)
     repaired = json.loads(path.read_text())["events"][0]
     assert repaired["em_iv_pct"] == pytest.approx(expected_iv)
     for field in ("forecast_id", "forecast_scored_at", "em_ml_pct", "display_forecast_pct"):
@@ -442,7 +442,7 @@ def test_restoration_reconciles_option_snapshot_independently_of_ml_rank(
         assert repaired["em_straddle_pct"] == 0.050407
     restore._repair_symbol_payloads({key: repaired}, apply=True)
     contracts.validate_forecast_surface_parity()
-    assert restore.recover_week(path, {key}, date(2026, 9, 26), apply=True) == {}
+    assert restore.recover_week(path, {key: None}, date(2026, 9, 26), apply=True) == {}
 
 
 def test_point_only_restoration_clears_existing_symbol_and_history_bands(tmp_path, monkeypatch):
@@ -490,7 +490,7 @@ def test_daily_rebuild_resynchronizes_symbols_when_calendar_is_unchanged(tmp_pat
     monkeypatch.setattr(restore, "WEEKS_DIR", weeks)
     monkeypatch.setattr(restore, "_history", lambda _path: [])
     monkeypatch.setattr(restore, "_load_reference_membership", lambda: (
-        {key}, {"start": "2026-09-14", "end": "2026-09-18"},
+        {key: None}, {"start": "2026-09-14", "end": "2026-09-18"},
     ))
     monkeypatch.setattr(contracts, "PUBLIC", tmp_path)
     monkeypatch.setattr(restore, "_republish_manifest_and_screener", lambda: pytest.fail("calendar unchanged"))
@@ -562,7 +562,7 @@ def test_restoration_preserves_historical_fallback_when_frozen_ml_is_held(tmp_pa
     monkeypatch.setattr(restore, "_bundle_at", lambda *_: {"events": [historical]})
     monkeypatch.setattr(restore, "_commit_at", lambda _: None)
     monkeypatch.setattr(restore, "_load_reference_membership", lambda: (
-        {key}, {"start": "2026-10-19", "end": "2026-10-23"},
+        {key: None}, {"start": "2026-10-19", "end": "2026-10-23"},
     ))
     monkeypatch.setattr(restore, "_republish_manifest_and_screener", lambda: None)
     monkeypatch.setattr(contracts, "PUBLIC", tmp_path)
@@ -605,7 +605,7 @@ def test_new_policy_same_day_unreported_forecasts_are_not_replaced(tmp_path, mon
                  forecast_frozen_eligible=True, forecast_id='old', forecast_scored_at='2026-10-13T12:00:00Z')
     monkeypatch.setattr(restore, '_bundle_at', lambda *_args: {'events': [old]})
     monkeypatch.setattr(restore, '_commit_at', lambda *_args: None)
-    assert restore.recover_week(path, {('GOOD', '2026-10-13')}, date(2026, 10, 13), apply=True) == {}
+    assert restore.recover_week(path, {('GOOD', '2026-10-13'): None}, date(2026, 10, 13), apply=True) == {}
     assert path.read_bytes() == original
 
 
@@ -632,7 +632,7 @@ def test_main_does_not_reserialize_same_day_approved_symbol_identity(tmp_path, m
     monkeypatch.setattr(restore, 'SYMBOLS_DIR', symbols)
     monkeypatch.setattr(restore, 'WEEKS_DIR', weeks)
     monkeypatch.setattr(restore, '_history', lambda _path: [])
-    monkeypatch.setattr(restore, '_load_reference_membership', lambda: ({key}, {'start': '2026-10-12', 'end': '2026-10-16'}))
+    monkeypatch.setattr(restore, '_load_reference_membership', lambda: ({key: None}, {'start': '2026-10-12', 'end': '2026-10-16'}))
     monkeypatch.setattr(contracts, 'PUBLIC', tmp_path)
     monkeypatch.setattr(sys, 'argv', ['restore', '--apply', '--today', '2026-10-13'])
     assert restore.main() == 0
@@ -657,7 +657,7 @@ def test_reported_same_day_actuals_remain_recoverable_under_new_policy(tmp_path,
                  forecast_frozen_eligible=True, forecast_id='reported', forecast_model_bundle_id='historical-bundle')
     monkeypatch.setattr(restore, '_bundle_at', lambda *_args: {'events': [old]})
     monkeypatch.setattr(restore, '_commit_at', lambda *_args: None)
-    repaired = restore.recover_week(path, {('REPORTED', '2026-10-13')}, date(2026, 10, 13), apply=True)
+    repaired = restore.recover_week(path, {('REPORTED', '2026-10-13'): None}, date(2026, 10, 13), apply=True)
     result = repaired[('REPORTED', '2026-10-13')]
     assert result['eps_actual'] == current['eps_actual'] and result['em_ml_pct'] == .04
     assert result['forecast_model_bundle_id'] == 'historical-bundle'
@@ -674,7 +674,7 @@ def test_legacy_markerless_same_day_recovery_keeps_prior_behavior(tmp_path, monk
                  forecast_frozen_eligible=True)
     monkeypatch.setattr(restore, '_bundle_at', lambda *_args: {'events': [old]})
     monkeypatch.setattr(restore, '_commit_at', lambda *_args: None)
-    result = restore.recover_week(path, {('LEGACY', '2026-10-13')}, date(2026, 10, 13), apply=True)
+    result = restore.recover_week(path, {('LEGACY', '2026-10-13'): None}, date(2026, 10, 13), apply=True)
     assert result[('LEGACY', '2026-10-13')]['em_ml_pct'] == .04
 
 
@@ -699,7 +699,7 @@ def test_retained_week_prunes_confirmed_reschedule_without_moving_forecast(tmp_p
     monkeypatch.setattr(restore, "PUBLIC_DIR", tmp_path)
     monkeypatch.setattr(restore, "WEEKS_DIR", weeks)
     monkeypatch.setattr(restore, "_load_reference_membership", lambda: (
-        {("STEM", "2026-11-16")}, {"start": "2026-11-02", "end": "2026-12-05"},
+        {("STEM", "2026-11-16"): None}, {"start": "2026-11-02", "end": "2026-12-05"},
     ))
     monkeypatch.setattr(restore, "_history", lambda _: [])
     published = []
@@ -738,13 +738,13 @@ def test_previously_published_ml_recovers_missing_current_hold(tmp_path, monkeyp
     monkeypatch.setattr(restore, '_bundle_at', lambda c, _: {'events': [current if c == 'later' else historical]})
     monkeypatch.setattr(restore, '_commit_at', lambda c: datetime.fromisoformat(
         '2026-11-17T08:00:00+00:00' if c == 'later' else '2026-11-15T08:32:29+00:00'))
-    restored = restore.recover_week(path, {key}, today, apply=True)[key]
+    restored = restore.recover_week(path, {key: None}, today, apply=True)[key]
     assert restored['ml_publication_status'] == 'eligible'
     assert 'ml_publication_reason' not in restored
     assert restored['forecast_id'] == 'published-id'
     assert restored['em_ml_pct'] == .04027
     assert restored['forecast_published_at'] == '2026-11-15T08:32:29+00:00'
-    assert restore.recover_week(path, {key}, today, apply=True) == {}
+    assert restore.recover_week(path, {key: None}, today, apply=True) == {}
 
 
 @pytest.mark.parametrize(('reason', 'original_date', 'commit_date', 'today'), [
@@ -773,7 +773,7 @@ def test_restoration_needs_exact_event_and_predeadline_publication(
     monkeypatch.setattr(restore, '_history', lambda _: ['original'])
     monkeypatch.setattr(restore, '_bundle_at', lambda *_: {'events': [original]})
     monkeypatch.setattr(restore, '_commit_at', lambda _: datetime.fromisoformat(commit_date+'T08:32:29+00:00'))
-    restore.recover_week(path, {key}, today, apply=True)
+    restore.recover_week(path, {key: None}, today, apply=True)
     actual = json.loads(path.read_text())['events'][0]
     assert actual['ml_publication_status'] == 'held'
     assert actual['ml_publication_reason'] == reason
@@ -811,7 +811,7 @@ def test_event_morning_recovery_updates_both_calendar_and_symbol(tmp_path, monke
     monkeypatch.setattr(restore, 'WEEKS_DIR', weeks)
     monkeypatch.setattr(restore, 'SYMBOLS_DIR', symbols)
     monkeypatch.setattr(restore, '_load_reference_membership', lambda: (
-        {key}, {'start': key[1], 'end': '2026-11-20'}))
+        {key: None}, {'start': key[1], 'end': '2026-11-20'}))
     monkeypatch.setattr(restore, '_history', lambda _: ['original'])
     monkeypatch.setattr(restore, '_bundle_at', lambda *_: {'events': [published]})
     monkeypatch.setattr(restore, '_commit_at', lambda _: datetime.fromisoformat('2026-11-15T08:32:29+00:00'))
@@ -849,7 +849,7 @@ def test_same_day_retention_uses_grace_until_event_cutoff(tmp_path, monkeypatch,
     monkeypatch.setattr(restore, '_history', lambda _: ['prior'])
     monkeypatch.setattr(restore, '_bundle_at', lambda *_: {'events': [prior]})
     monkeypatch.setattr(restore, '_commit_at', lambda _: datetime(2026, 11, 12, 23, tzinfo=timezone.utc))
-    restore.recover_week(path, {key}, date(2026, 11, 16), apply=True,
+    restore.recover_week(path, {key: None}, date(2026, 11, 16), apply=True,
                          now=datetime(2026, 11, 16, hour, tzinfo=timezone.utc))
     assert json.loads(path.read_text())['events'][0]['ml_publication_status'] == expected
 
@@ -885,7 +885,86 @@ def test_timing_correction_cannot_reuse_ml_published_after_current_deadline(tmp_
     monkeypatch.setattr(restore, '_history', lambda _: ['midday'])
     monkeypatch.setattr(restore, '_bundle_at', lambda *_: {'events': [historical]})
     monkeypatch.setattr(restore, '_commit_at', lambda _: datetime.fromisoformat('2026-11-16T15:00:00+00:00'))
-    restore.recover_week(path, {key}, date(2026, 11, 18), apply=True)
+    restore.recover_week(path, {key: None}, date(2026, 11, 18), apply=True)
     event = json.loads(path.read_text())['events'][0]
     assert event['ml_publication_status'] == 'held'
     assert event['timing'] == 'bmo'
+
+
+@pytest.mark.parametrize("source", ["git", "expected_move", "symbol_history"])
+@pytest.mark.parametrize(("archived_timing", "reference_timing", "admitted"), [
+    ("bmo", "amc", False), ("unknown", "amc", False),
+    ("after_market_close", "amc", True), ("bmo", "unknown", True),
+])
+def test_restoration_selects_session_compatible_evidence(
+    tmp_path, monkeypatch, source, archived_timing, reference_timing, admitted,
+):
+    key = ("TEST", "2026-11-16")
+    window = {"start": key[1], "end": key[1]}
+    reference = tmp_path / "calendar-reference.json"
+    reference.write_text(json.dumps({"window": window, "events": [_event(*key, timing=reference_timing)]}))
+    monkeypatch.setattr(restore, "CALENDAR_REFERENCE", reference)
+    monkeypatch.setattr(restore, "PUBLIC_DIR", tmp_path)
+    monkeypatch.setattr(restore, "SYMBOLS_DIR", tmp_path / "symbols")
+    membership, _ = restore._load_reference_membership()
+    path = tmp_path / "week.json"
+    # Git history can reconstruct an entirely missing week row. The other two
+    # sources exercise repair of a generated row that already has actuals.
+    current = _event(*key, timing=reference_timing, eps_actual=0)
+    path.write_text(json.dumps({"window": window, "events": [] if source == "git" else [current]}))
+    prior = _event(*key, timing=archived_timing, em_ml_pct=.12, ml_snapshot_date="2026-11-13",
+                   forecast_frozen_eligible=True, forecast_id="old", as_of_date="2026-11-13",
+                   em_iv_pct=.15, hist_move_med_4q=.03)
+    monkeypatch.setattr(restore, "_history", lambda _: ["original"] if source == "git" else [])
+    monkeypatch.setattr(restore, "_bundle_at", lambda *_: {"events": [prior]})
+    monkeypatch.setattr(restore, "_commit_at", lambda _: restore.datetime.fromisoformat("2026-11-13T19:00:00+00:00"))
+    if source != "git":
+        method = "_symbol_expected_move_candidate" if source == "expected_move" else "_symbol_history_candidate"
+        monkeypatch.setattr(restore, method, lambda _: prior)
+
+    restore.recover_week(path, membership, date(2026, 11, 18), apply=True)
+    row, = json.loads(path.read_text())["events"]
+    assert row["display_forecast_method"] == ("ml" if admitted else "historical")
+    assert row["display_forecast_pct"] == (.12 if admitted else .03)
+    if not admitted:
+        assert row["timing"] == reference_timing
+        for field in ("forecast_id", "em_ml_pct", "em_iv_pct"):
+            assert row.get(field) is None
+    if source != "git":
+        assert row["eps_actual"] == 0
+
+
+def test_unknown_reference_does_not_mix_two_known_reaction_windows(tmp_path, monkeypatch):
+    key = ("TEST", "2026-11-16")
+    window = {"start": key[1], "end": key[1]}
+    path = tmp_path / "week.json"
+    path.write_text(json.dumps({"window": window, "events": [_event(*key, timing="unknown", fallback_reason=None)]}))
+    amc = _event(*key, timing="amc", em_ml_pct=.09, ml_snapshot_date="2026-11-12",
+                 forecast_frozen_eligible=True, as_of_date="2026-11-12", em_iv_pct=.06)
+    bmo = _event(*key, timing="bmo", as_of_date="2026-11-13", em_iv_pct=.14)
+    monkeypatch.setattr(restore, "PUBLIC_DIR", tmp_path)
+    monkeypatch.setattr(restore, "SYMBOLS_DIR", tmp_path / "symbols")
+    monkeypatch.setattr(restore, "_history", lambda _: ["published"])
+    monkeypatch.setattr(restore, "_bundle_at", lambda *_: {"events": [amc, bmo]})
+    monkeypatch.setattr(restore, "_commit_at", lambda _: None)
+    restore.recover_week(path, {key: "unknown"}, date(2026, 11, 18), apply=True)
+    row, = json.loads(path.read_text())["events"]
+    assert row["timing"] == "amc"
+    assert row["em_ml_pct"] == .09
+    assert row["em_iv_pct"] == .06
+    assert restore.recover_week(path, {key: "unknown"}, date(2026, 11, 18), apply=True) == {}
+
+
+def test_symbol_repair_respects_history_row_session(tmp_path, monkeypatch):
+    key = ("TEST", "2026-11-16")
+    row = {"date": key[1], "timing": "bmo", "actual": .02}
+    symbol = tmp_path / "TEST.json"
+    symbol.write_text(json.dumps({"next_earnings": key[1], "earnings_history": [row]}))
+    monkeypatch.setattr(restore, "SYMBOLS_DIR", tmp_path)
+    published = _event(*key, timing="amc", as_of_date="2026-11-13",
+                       em_ml_pct=.14, ml_snapshot_date="2026-11-13", forecast_frozen_eligible=True)
+    restore._repair_symbol_payloads({key: published}, apply=True)
+    payload = json.loads(symbol.read_text())
+    assert payload["earnings_history"] == [row]
+    assert payload["expected_move"]["timing"] == "amc"
+    assert payload["expected_move"]["em_ml_pct"] == .14

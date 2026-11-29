@@ -12,6 +12,8 @@ import json
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from frontend_data.payloads import (
     align_symbol_detail_to_published,
     apply_published_canonical,
@@ -107,15 +109,20 @@ def test_align_symbol_detail_drops_mismatched_expected_move():
     assert detail["expected_move"] is None
 
 
-def test_align_symbol_detail_keeps_matching_expected_move():
-    detail = {
-        "next_earnings": "2026-09-17",
-        "expected_move": {"earnings_date": "2026-09-17", "straddle_pct": 0.08},
-    }
-    align_symbol_detail_to_published(detail, date(2026, 9, 17), "amc")
-    assert detail["expected_move"]["earnings_date"] == "2026-09-17"
-    assert detail["expected_move"]["timing"] == "amc"
-    assert detail["next_earnings_timing"] == "amc"
+@pytest.mark.parametrize(("research_timing", "published_timing"), [
+    ("before_market_open", "amc"),
+    ("after_market_close", "unknown"),
+    ("amc", "amc"),
+    (None, "amc"),
+])
+def test_published_session_does_not_relabel_existing_research(research_timing, published_timing):
+    forecast = {"earnings_date": "2026-09-17", "straddle_pct": 0.08}
+    if research_timing is not None:
+        forecast["timing"] = research_timing
+    detail = {"next_earnings": "2026-09-17", "expected_move": dict(forecast)}
+    align_symbol_detail_to_published(detail, date(2026, 9, 17), published_timing)
+    assert detail["next_earnings_timing"] == published_timing
+    assert detail["expected_move"] == forecast
 
 
 def test_load_published_calendar_events_skips_bad_rows(tmp_path: Path):

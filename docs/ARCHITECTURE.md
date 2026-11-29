@@ -87,6 +87,8 @@ apps/frontend/public/
 
 Provider outputs are reconciled into `data/earnings_calendar.csv`. The integrity gate must pass before downstream generation proceeds.
 
+The calendar, ticker page, and watchlist match forecasts to the ticker, earnings date, and reporting session. If a company moves a report from before open to after close on the same date, all three views withdraw the old event forecast. The ticker and watchlist can request a spot update once matching research is available. When the calendar has no confirmed session, the views can use the research session. Prior earnings history remains available for a historical estimate.
+
 ### Point-in-time earnings forecast freeze
 
 The daily forecast file is not the historical source of truth. Every model score is appended to an immutable event prediction ledger. Event-specific cutoff validation uses the repository-wide NYSE calendar, including holidays and early closes.

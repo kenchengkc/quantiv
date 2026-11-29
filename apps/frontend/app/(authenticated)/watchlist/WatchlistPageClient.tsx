@@ -16,7 +16,7 @@ import {
   displayEarningsDate,
   localTodayIso,
   publishedEventForTicker,
-  researchMatchesPublishedDate,
+  matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
 } from '@/lib/calendarReference';
@@ -34,6 +34,7 @@ type SymbolSummary = {
     em_ml_pct?: number | null;
     em_ml_abs?: number | null;
     model_horizon?: number | null;
+    forecast_frozen?: boolean;
     ml_snapshot_date?: string | null;
     p10?: number | null;
     p25?: number | null;
@@ -44,7 +45,7 @@ type SymbolSummary = {
     timing?: string;
     lead_time_days?: number;
   };
-  earnings_history?: Array<{ date: string; actual?: number | null; eps_actual?: number | null; revenue_actual?: number | null }>;
+  earnings_history?: Array<{ date: string; timing?: string; actual?: number | null; eps_actual?: number | null; revenue_actual?: number | null }>;
   next_earnings?: string | null;
   next_earnings_timing?: string;
 };
@@ -396,6 +397,7 @@ export default function WatchlistPage() {
 
   const { symbols: tickers, isLoaded: hydrated, remove: removeOne, reorder: reorderAll } = useWatchlist();
   const [summaries, setSummaries] = useState<Record<string, SymbolSummary>>({});
+  const [calendarReadSettled, setCalendarReadSettled] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<CalendarReferenceEvent[]>([]);
   const [live, setLive] = useState<Record<string, Tick>>({});
   const [liveMl, setLiveMl] = useState<Record<string, WatchlistMlState>>({});
@@ -442,6 +444,8 @@ export default function WatchlistPage() {
         if (!cancelled && Array.isArray(json.events)) setCalendarEvents(json.events);
       } catch {
         // Keep research dates until the independent calendar is readable.
+      } finally {
+        if (!cancelled) setCalendarReadSettled(true);
       }
     })();
     return () => {
@@ -588,20 +592,23 @@ export default function WatchlistPage() {
     };
   }, [tickers, hydrated]);
 
+  const todayIso = localTodayIso();
+  const reports = useMemo(() => Object.fromEntries(tickers.map((symbol) => {
+    const published = publishedEventForTicker(calendarEvents, symbol, todayIso);
+    const summary = summaries[symbol];
+    const em = summary?.expected_move;
+    const researchTiming = matchedResearchTiming(summary?.symbol, em?.earnings_date, em?.timing, published);
+    return [symbol, { published, researchTiming }] as const;
+  })), [calendarEvents, summaries, tickers, todayIso]);
+
   const mlCandidates = useMemo<WatchlistMlCandidate[]>(() => {
-    if (!hydrated || tickers.length === 0) return [];
-    const todayIso = localTodayIso();
+    if (!calendarReadSettled || !hydrated || tickers.length === 0) return [];
     const out: WatchlistMlCandidate[] = [];
     for (const symbol of tickers) {
       const summary = summaries[symbol];
       const em = summary?.expected_move;
-      const published = publishedEventForTicker(calendarEvents, symbol, todayIso);
-      if (
-        published &&
-        !researchMatchesPublishedDate(em?.earnings_date, published.earnings_date)
-      ) {
-        continue;
-      }
+      const { researchTiming } = reports[symbol];
+      if (researchTiming === null || em?.forecast_frozen) continue;
       const horizon = em?.model_horizon;
       const earningsDate = em?.earnings_date ?? summary?.next_earnings ?? null;
       const liveSpot = live[symbol]?.price;
@@ -609,7 +616,7 @@ export default function WatchlistPage() {
       if (!horizon || !earningsDate || spot == null || spot <= 0) continue;
       const roundedSpot = Math.round(spot * 10) / 10;
       out.push({
-        key: `${symbol}:${earningsDate}:T${horizon}:${roundedSpot.toFixed(1)}`,
+        key: `${symbol}:${earningsDate}:${researchTiming}:T${horizon}:${roundedSpot.toFixed(1)}`,
         symbol,
         horizon,
         earningsDate,
@@ -618,7 +625,7 @@ export default function WatchlistPage() {
       if (out.length >= 100) break;
     }
     return out;
-  }, [calendarEvents, hydrated, live, summaries, tickers]);
+  }, [calendarReadSettled, hydrated, live, reports, summaries, tickers]);
 
   useEffect(() => {
     if (!hydrated || mlCandidates.length === 0) return;
@@ -832,8 +839,7 @@ export default function WatchlistPage() {
           {tickers.map((t, i) => {
             const sum = summaries[t];
             const em = sum?.expected_move;
-            const todayIso = localTodayIso();
-            const published = publishedEventForTicker(calendarEvents, t, todayIso);
+            const { published, researchTiming } = reports[t];
             const earningsIso = displayEarningsDate({
               todayIso,
               publishedDate: published?.earnings_date,
@@ -842,12 +848,10 @@ export default function WatchlistPage() {
             });
             const earningsLabel = shortDate(earningsIso);
             const timing = timingText(
-              published?.timing ?? em?.timing ?? sum?.next_earnings_timing,
+              published ? (researchTiming ?? published.timing) : em?.timing ?? sum?.next_earnings_timing,
             );
             const dte = daysUntilEarnings(earningsIso, todayIso);
-            const emMatches =
-              !published ||
-              researchMatchesPublishedDate(em?.earnings_date, published.earnings_date);
+            const emMatches = researchTiming !== null;
             const tick = live[t];
             const quotePending = tick === undefined;
             const quoteDelay = (i % 12) * 35;
@@ -874,7 +878,8 @@ export default function WatchlistPage() {
               mlState.response?.source !== 'nightly_fallback'
                 ? finiteDisplayForecast(mlState.response?.em_ml_pct)
                 : null;
-            const reportedEvent = sum?.earnings_history?.find((row) => row.date.slice(0, 10) === earningsIso);
+            const reportedEvent = sum?.earnings_history?.find((row) =>
+              row.date.slice(0, 10) === earningsIso && matchedResearchTiming(sum.symbol, row.date, row.timing, published) !== null);
             const staticDisplay = resolveDisplayForecastCompat(
               emMatches ? { ...em, actual: reportedEvent?.actual, eps_actual: reportedEvent?.eps_actual,
                 revenue_actual: reportedEvent?.revenue_actual } : null,

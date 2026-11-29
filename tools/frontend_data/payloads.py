@@ -21,6 +21,11 @@ from math_baseline import compute_em_math
 from .forecast_artifacts import has_reported_actuals, ml_fields, provider_event_fields
 from .shared import WEEK_OFFSETS, jsonable
 from .realized_moves import reaction_label_lookup, timing_bucket
+try:
+    from calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing
+except ModuleNotFoundError:
+    from scripts.calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing
+
 
 def build_screener_payload(
     as_of_date: date,
@@ -94,6 +99,7 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
         )
         SELECT
             e.earnings_dt,
+            e.timing,
             selected.as_of_date,
             selected.expiry_date,
             selected.dte,
@@ -134,6 +140,7 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
     ).fetchall()
     return {
         earnings_date: {
+            "timing": timing,
             "implied": jsonable(straddle_pct),
             "implied_as_of": source_date.isoformat() if source_date else None,
             "implied_expiration": expiration.isoformat() if expiration else None,
@@ -146,6 +153,7 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
         }
         for (
             earnings_date,
+            timing,
             source_date,
             expiration,
             dte,
@@ -171,6 +179,12 @@ def _positive_forecast_number(value):
     return number if math.isfinite(number) and number > 0 else None
 
 
+def _ml_fields_for_session(forecast: dict | None, timing: str | None) -> dict:
+    if forecast and forecast_session_matches(forecast.get("timing"), timing):
+        return ml_fields(forecast)
+    return {}
+
+
 def _reported_forecast_fields(
     ticker: str,
     earnings_date: date,
@@ -187,8 +201,11 @@ def _reported_forecast_fields(
     event_iso = earnings_date.isoformat()
     symbol = ticker.upper()
     archived = (archive or {}).get((symbol, event_iso))
-    ml = ml_fields(archived)
+    ml = _ml_fields_for_session(archived, timing)
+    selected_timing = resolve_event_timing((archived or {}).get("timing"), timing) if ml else timing
     fallback_ml = fallback_ml or {}
+    if not forecast_session_matches(fallback_ml.get("timing"), selected_timing):
+        fallback_ml = {}
     fallback_ml_is_audited = fallback_ml.get("forecast_frozen_eligible") is True
     fallback_keys = (
         "em_ml_pct",
@@ -223,7 +240,11 @@ def _reported_forecast_fields(
             ml[key] = fallback_ml.get(key)
     ml_pct = _positive_forecast_number(ml.get("em_ml_pct"))
 
+    if ml_pct is not None:
+        selected_timing = resolve_event_timing(fallback_ml.get("timing"), selected_timing)
     row = evidence or {}
+    if not forecast_session_matches(row.get("timing"), selected_timing):
+        row = {}
     implied_as_of = str(row.get("implied_as_of") or "")[:10]
     # Historical option evidence is date-granular. Until the stored evidence
     # carries synchronized quote timestamps, same-day AMC observations cannot
@@ -267,6 +288,7 @@ def _reported_forecast_fields(
         return {
             **option_fields,
             **ml,
+            "timing": selected_timing,
             "em_method": "ml_lightgbm",
             "display_forecast_pct": ml_pct,
             "display_forecast_method": "ml",
@@ -284,6 +306,7 @@ def _reported_forecast_fields(
             **option_fields,
             **ml,
             "em_method": "options_math",
+            "timing": resolve_event_timing(row.get("timing"), timing),
             "display_forecast_pct": jsonable(option_pct),
             "display_forecast_method": "options_math",
             "display_forecast_as_of": implied_as_of,
@@ -347,6 +370,10 @@ def _history_row(d, timing, fiscal_year, fiscal_q, eps_actual, eps_estimate,
         naming=_FY_NAMING,
     )
     evidence = option_evidence or {}
+    if not forecast_session_matches(evidence.get("timing"), timing):
+        evidence = {}
+    elif evidence and normalize_timing(timing) == "unknown":
+        timing = normalize_timing(evidence.get("timing"))
     return {
         "date": d.isoformat(),
         "timing": timing,
@@ -457,7 +484,7 @@ def attach_frozen_event_forecasts(
         event_date = date.fromisoformat(event_iso)
         fc = archive.get((symbol, event_iso))
         if fc:
-            fields = ml_fields(fc)
+            fields = _ml_fields_for_session(fc, row.get("timing"))
             if fields.get("em_ml_pct") is not None:
                 row.update(fields)
 
@@ -466,6 +493,7 @@ def attach_frozen_event_forecasts(
             event_date,
             row.get("timing"),
             {
+                "timing": row.get("timing"),
                 "implied": row.get("implied"),
                 "implied_as_of": row.get("implied_as_of"),
                 "implied_expiration": row.get("implied_expiration"),
@@ -480,6 +508,13 @@ def attach_frozen_event_forecasts(
             row,
         )
         if frozen is not None:
+            if not forecast_session_matches(row.get("timing"), frozen.get("timing")):
+                # The archived forecast supplies a previously unknown session.
+                # Old options with no session cannot inherit that forecast's timing.
+                for key in row:
+                    if key == "implied" or key.startswith("implied_"):
+                        row[key] = None
+                row["timing"] = frozen["timing"]
             for key in (
                 "display_forecast_pct",
                 "display_forecast_method",
@@ -514,6 +549,7 @@ def attach_frozen_event_forecasts(
     evidence = None
     if history_row is not None:
         evidence = {
+            "timing": history_row.get("timing"),
             "implied": history_row.get("implied"),
             "implied_as_of": history_row.get("implied_as_of"),
             "implied_expiration": history_row.get("implied_expiration"),
@@ -538,7 +574,7 @@ def attach_frozen_event_forecasts(
 
     detail["expected_move"] = {
         "earnings_date": event_iso,
-        "timing": (history_row or {}).get("timing"),
+        "timing": fields.get("timing", (history_row or {}).get("timing")),
         "expiration": fields.get("expiry_date"),
         "dte": fields.get("days_to_expiry"),
         "lead_time_days": fields.get("lead_time_days"),
@@ -583,7 +619,8 @@ def attach_frozen_event_forecasts(
 
 def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date | None,
                         ml_lookup: dict[tuple[str, str], dict] | None = None,
-                        provider_lookup: dict[str, dict] | None = None) -> dict | None:
+                        provider_lookup: dict[str, dict] | None = None, *,
+                        published_timing: str | None = None) -> dict | None:
     """Build per-symbol detail: implied moves across expiries + term structure."""
     eligible_pairs = conn.execute(
         """
@@ -676,6 +713,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
 
     # Use the closest post-earnings expiry as the headline expected move
     em = None
+    earnings_timing = None
     if earnings_dt:
         timing_row = conn.execute(
             """
@@ -685,7 +723,10 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
             """,
             [ticker, earnings_dt],
         ).fetchone()
-        earnings_timing = timing_row[0] if timing_row else None
+        fc = (ml_lookup or {}).get((ticker, earnings_dt.isoformat()))
+        earnings_timing = resolve_event_timing(
+            timing_row[0] if timing_row else None, published_timing, forecast=fc,
+        )
         em_math_data = compute_em_math(
             conn,
             ticker,
@@ -696,6 +737,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
         if em_math_data:
             em = {
                 "earnings_date": earnings_dt.isoformat(),
+                "timing": earnings_timing,
                 "expiration": em_math_data["expiry_date"],
                 "dte": em_math_data["days_to_expiry"],
                 "lead_time_days": em_math_data["lead_time_days"],
@@ -709,10 +751,9 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
                 "total_vega": jsonable(em_math_data.get("total_vega")),
             }
             em["em_method"] = "options_math"
-        fc = (ml_lookup or {}).get((ticker, earnings_dt.isoformat()))
-        ml = ml_fields(fc)
+        ml = _ml_fields_for_session(fc, earnings_timing)
         if ml:
-            em = em or {"earnings_date": earnings_dt.isoformat()}
+            em = em or {"earnings_date": earnings_dt.isoformat(), "timing": earnings_timing}
             em.update(ml)
             em["em_method"] = "ml_lightgbm"
 
@@ -780,6 +821,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
         "straddle_features": straddles,
         "earnings_history": earnings_history,
         "next_earnings": earnings_dt.isoformat() if earnings_dt else None,
+        "next_earnings_timing": earnings_timing,
         "vol_regime": vol_regime,
         **provider_fields,
     }
@@ -949,12 +991,16 @@ def apply_published_canonical(
     return kept, dropped
 
 
-def resolve_event_timing(duckdb_timing: str | None, published_timing: str | None) -> str:
-    """Published BMO/AMC/DMH wins so week JSON matches calendar-reference overlay."""
-    published = (published_timing or "").strip().lower()
-    if published in {"bmo", "amc", "dmh", "before_market_open", "after_market_close", "during_market_hours"}:
+def resolve_event_timing(
+    research_timing: str | None, published_timing: str | None, *, forecast: dict | None = None,
+) -> str:
+    """Choose a session before pricing; use scored evidence when other sources are silent."""
+    published = normalize_timing(published_timing)
+    if published != "unknown":
         return published
-    return duckdb_timing or "unknown"
+    if normalize_timing(research_timing) != "unknown":
+        return research_timing
+    return normalize_timing((forecast or {}).get("timing"))
 
 
 def _published_timing(
@@ -980,48 +1026,7 @@ def load_published_calendar_events(public_dir: Path) -> list[tuple[str, date, st
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return []
-    # Mirror calendarReference.ts: date-only overrides can correct a retained
-    # reference without altering its immutable source receipt. Fiscal matches
-    # require canonical columns and are applied by ingestion instead.
-    overrides_path = Path(__file__).resolve().parents[2] / "config" / "earnings_overrides.json"
-    overrides = json.loads(overrides_path.read_text(encoding="utf-8"))["overrides"]
-    events: list[tuple[str, date, str]] = []
-    for source_event in payload.get("events") or []:
-        if not isinstance(source_event, dict):
-            continue
-        event = dict(source_event)
-        removed = False
-        for rule in overrides:
-            match = rule.get("match") or {}
-            if set(match) != {"date"}:
-                continue
-            if (str(event.get("ticker") or "").upper() != rule["symbol"].upper()
-                    or event.get("earnings_date") != match["date"]):
-                continue
-            action = rule.get("action", "set")
-            if action == "remove":
-                removed = True
-                break
-            if action == "set":
-                fields = rule.get("set") or {}
-                event["earnings_date"] = fields.get("date", event.get("earnings_date"))
-                event["timing"] = fields.get("timing", event.get("timing"))
-        if removed:
-            continue
-        if not isinstance(event, dict):
-            continue
-        ticker = str(event.get("ticker") or "").strip().upper()
-        earnings_date = str(event.get("earnings_date") or "")[:10]
-        if not ticker or len(earnings_date) != 10:
-            continue
-        try:
-            earn_dt = date.fromisoformat(earnings_date)
-        except ValueError:
-            continue
-        timing = str(event.get("timing") or "unknown")
-        if (ticker, earn_dt, timing) not in events:
-            events.append((ticker, earn_dt, timing))
-    return events
+    return corrected_calendar_events(payload)
 
 
 def load_published_calendar_keys(public_dir: Path) -> set[tuple[str, str]]:
@@ -1079,7 +1084,8 @@ def align_symbol_detail_to_published(
 
     An expected move is event-identity-specific. If research scored a
     superseded print, attaching it to the new calendar date would show a
-    forecast for a different event.
+    forecast for a different event. Preserve the research session on a matching
+    date so readers can compare it with the independently published session.
     """
     if not detail or published_date is None:
         return detail
@@ -1091,8 +1097,6 @@ def align_symbol_detail_to_published(
     em_date = str((em or {}).get("earnings_date") or "")[:10]
     if em and em_date != iso:
         detail["expected_move"] = None
-    elif em and published_timing:
-        em["timing"] = published_timing
     return detail
 
 
@@ -1103,6 +1107,7 @@ def ml_gate_drops_event(
     ml_lookup: dict[tuple[str, str], dict],
     require_ml: bool,
     published: set[tuple[str, str]] | None = None,
+    timing: str | None = None,
 ) -> bool:
     """Whether the ML-coverage gate should discard this event entirely.
 
@@ -1120,7 +1125,8 @@ def ml_gate_drops_event(
     """
     if not require_ml:
         return False
-    if ml_lookup.get((ticker, earnings_iso)) is not None:
+    forecast = ml_lookup.get((ticker, earnings_iso))
+    if forecast is not None and forecast_session_matches(forecast.get("timing"), timing):
         return False
     # Past earnings are never scored (daily_score only covers upcoming events),
     # so their absence from ml_lookup is expected rather than a coverage gap.
@@ -1184,20 +1190,18 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             skipped_dupe += 1
             continue
         earnings_iso = earnings_dt.isoformat()
-        timing = resolve_event_timing(
-            timing, _published_timing(published, ticker, earnings_iso)
-        )
+        fc = ml_lookup.get((ticker, earnings_iso))
+        timing = resolve_event_timing(timing, _published_timing(published, ticker, earnings_iso), forecast=fc)
         label = reaction_labels.get((ticker, earnings_dt))
         if label is not None:
             timing = label.timing
-        fc = ml_lookup.get((ticker, earnings_iso))
-        if ml_gate_drops_event(ticker, earnings_iso, today, ml_lookup, require_ml, published):
+        if ml_gate_drops_event(ticker, earnings_iso, today, ml_lookup, require_ml, published, timing):
             skipped_no_ml += 1
             continue
         em = (compute_em_math(conn, ticker, as_of_date, earnings_dt, timing)
               if options_available or earnings_dt < today else None)
         is_published = (ticker, earnings_iso) in (published or set())
-        ml = ml_fields(fc)
+        ml = _ml_fields_for_session(fc, timing)
         if not em:
             if is_published or ml:
                 published_without_options.append(f"{ticker} {earnings_iso}")
@@ -1300,14 +1304,14 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
         except Exception:
             row = None
         duckdb_timing = row[0] if row else None
-        timing = resolve_event_timing(duckdb_timing, pub_timing)
+        fc = ml_lookup.get((ticker, iso))
+        timing = resolve_event_timing(duckdb_timing, pub_timing, forecast=fc)
         fiscal_q = row[1] if row else None
         eps_actual = row[2] if row else None
         eps_estimate = row[3] if row else None
         revenue_actual = row[4] if row else None
         revenue_estimate = row[5] if row else None
-        fc = ml_lookup.get((ticker, iso))
-        ml = ml_fields(fc)
+        ml = _ml_fields_for_session(fc, timing)
         em = (compute_em_math(conn, ticker, as_of_date, earn_dt, timing)
               if options_available or earn_dt < today else None)
         extras = screener_extras(conn, ticker, earn_dt, as_of_date)
@@ -1495,11 +1499,14 @@ def preserve_reported_events(
                 or f"{key[0].upper()}|{key[1]}" in (reported_event_keys or ())
             )
         )
-        if prior is None or not reported:
+        if (prior is None or not reported
+                or not forecast_session_matches(prior.get("timing"), event.get("timing"))):
             merged_fresh.append(event)
             continue
 
         merged = {**prior, **event}
+        if normalize_timing(event.get("timing")) == "unknown" and prior.get("timing"):
+            merged["timing"] = prior["timing"]
         evidence_fields = forecast_fields | {
             field for field in merged if field.startswith("forecast_")
         }

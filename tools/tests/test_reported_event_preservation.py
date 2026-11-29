@@ -247,7 +247,7 @@ def test_frozen_event_archive_populates_reported_hero_and_history():
     }
     archive = {
         ("MU", "2026-09-16"): {
-            "act_symbol": "MU",
+            "act_symbol": "MU", "timing": "amc",
             "earnings_date": date(2026, 9, 16),
             "snapshot_date": date(2026, 9, 15),
             "model_horizon": 1,
@@ -363,7 +363,7 @@ def test_archived_ml_wins_over_historical_iv_and_iv_is_preserved():
     }
     archive = {
         ("FDX", "2026-09-16"): {
-            "act_symbol": "FDX",
+            "act_symbol": "FDX", "timing": "amc",
             "earnings_date": date(2026, 9, 16),
             "snapshot_date": date(2026, 9, 14),
             "model_horizon": 2,
@@ -390,6 +390,7 @@ def test_reported_calendar_and_symbol_share_the_same_frozen_ml_forecast(
     monkeypatch: pytest.MonkeyPatch,
 ):
     evidence = {
+        "timing": "bmo",
         "implied": 0.10087,
         "implied_as_of": "2026-09-09",
         "implied_expiration": "2026-09-25",
@@ -408,7 +409,7 @@ def test_reported_calendar_and_symbol_share_the_same_frozen_ml_forecast(
     )
     archive = {
         ("M", "2026-09-10"): {
-            "act_symbol": "M",
+            "act_symbol": "M", "timing": "bmo",
             "earnings_date": date(2026, 9, 10),
             "snapshot_date": date(2026, 9, 9),
             "model_horizon": 1,
@@ -463,3 +464,55 @@ def test_reported_calendar_and_symbol_share_the_same_frozen_ml_forecast(
     assert symbol["expected_move"]["display_forecast_pct"] == pytest.approx(
         calendar[0]["display_forecast_pct"]
     )
+
+
+def test_reported_timing_correction_does_not_relabel_prior_or_archived_ml(monkeypatch):
+    day = date(2026, 10, 21)
+    key = ("BANR", day.isoformat())
+    prior = _event(*key, timing="bmo", em_ml_pct=.22, forecast_frozen_eligible=True)
+    fresh = _event(*key, timing="amc", eps_actual=1.2)
+    merged, = preserve_reported_events([fresh], [prior], date(2026, 10, 22))
+    assert merged == fresh
+    archive = {key: {"timing": "before_market_open", "em_ml_pct": .22, "freeze_eligible": True}}
+    monkeypatch.setattr("frontend_data.payloads._historical_option_evidence", lambda *_: {})
+    enrich_reported_event_forecasts(None, [merged], today=day, archive=archive)
+    assert "em_ml_pct" not in merged
+    detail = {"earnings_history": [{"date": day.isoformat(), "timing": "amc"}]}
+    attach_frozen_event_forecasts(detail, "BANR", archive, current_event_date=day, today=day)
+    assert "em_ml_pct" not in detail["earnings_history"][0]
+    assert detail.get("expected_move") is None
+
+
+def test_reported_week_does_not_relabel_an_old_options_snapshot(monkeypatch):
+    day = date(2026, 10, 21)
+    evidence = {"timing": "bmo", "implied": .11, "implied_as_of": "2026-10-20"}
+    monkeypatch.setattr("frontend_data.payloads._historical_option_evidence", lambda *_: {day: evidence})
+    event = _event("ABC", day.isoformat(), timing="amc")
+    enrich_reported_event_forecasts(None, [event], today=day)
+    assert event.get("display_forecast_pct") is None
+
+
+def test_unknown_report_session_keeps_archived_ml_without_combining_other_session_options(monkeypatch):
+    day = date(2026, 10, 21)
+    evidence = {"timing": "bmo", "implied": .11, "implied_as_of": "2026-10-20"}
+    monkeypatch.setattr("frontend_data.payloads._historical_option_evidence", lambda *_: {day: evidence})
+    event = _event("ABC", day.isoformat(), timing="unknown")
+    archive = {("ABC", day.isoformat()): {"timing": "amc", "em_ml_pct": .07}}
+    enrich_reported_event_forecasts(None, [event], today=day, archive=archive)
+    assert event["timing"] == "amc"
+    assert event["display_forecast_pct"] == .07
+    assert event.get("em_straddle_pct") is None
+
+
+def test_unknown_history_session_preserves_the_audited_forecasts_own_timing():
+    day = date(2026, 10, 21)
+    key = ("ABC", day.isoformat())
+    archive = {key: {"timing": "amc", "em_ml_pct": .07, "forecast_id": "audited"}}
+    detail = {"earnings_history": [{"date": day.isoformat(), "timing": "unknown",
+                "implied": .22, "implied_as_of": "2026-10-20"}]}
+    attach_frozen_event_forecasts(detail, "ABC", archive, current_event_date=day, today=day)
+    for node in (detail["earnings_history"][0], detail["expected_move"]):
+        assert node["forecast_id"] == "audited"
+        assert node["timing"] == "amc"
+    assert detail["earnings_history"][0]["implied"] is None
+    assert detail["expected_move"].get("straddle_pct") is None

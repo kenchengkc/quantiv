@@ -182,11 +182,11 @@ def test_builder_rebuilds_all_surfaces_from_verified_stale_fallback(tmp_path, mo
         conn.execute('CREATE TABLE v_options_chain(as_of_date DATE)')
         conn.execute("INSERT INTO v_options_chain VALUES ('2026-09-30')")
 
-    def detail(_conn, ticker, _as_of, earn_dt, *_args):
+    def detail(_conn, ticker, _as_of, earn_dt, *_args, published_timing):
         if ticker != 'TEST':
             return None
         return {'symbol': ticker, 'as_of_date': AS_OF.isoformat(),
-                'expected_move': {'earnings_date': earn_dt.isoformat(), 'iv_pct': 0.15,
+                'expected_move': {'earnings_date': earn_dt.isoformat(), 'timing': published_timing, 'iv_pct': 0.15,
                                   'straddle_pct': 0.12, 'em_ml_pct': 0.20},
                 'earnings_history': []}
 

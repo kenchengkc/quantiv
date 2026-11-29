@@ -147,6 +147,30 @@ def test_forecast_surface_parity_rejects_fdx_style_split_release(
         contracts.validate_forecast_surface_parity()
 
 
+@pytest.mark.parametrize(("week_session", "symbol_session", "expected_error"), [
+    ("after_market_close", "bmo", "cannot resolve a headline forecast"),
+    ("bmo", "amc", "calendar is missing resolved headline forecast"),
+    ("bmo", "before_open", None),
+])
+def test_surface_parity_compares_only_forecasts_for_the_published_session(
+    tmp_path, monkeypatch, week_session, symbol_session, expected_error,
+):
+    _write_forecast_surface_fixture(
+        tmp_path, calendar_forecast={"timing": week_session, "em_iv_pct": 0.06},
+        symbol_forecast={"timing": symbol_session, "iv_pct": 0.06},
+    )
+    (tmp_path / "calendar-reference.json").write_text(json.dumps({
+        "release_id": "test", "window": {"start": "2026-09-14", "end": "2026-09-18"},
+        "events": [{"ticker": "FDX", "earnings_date": "2026-09-16", "timing": "amc"}],
+    }))
+    monkeypatch.setattr(contracts, "PUBLIC", tmp_path)
+    if expected_error:
+        with pytest.raises(contracts.ContractError, match=expected_error):
+            contracts.validate_forecast_surface_parity()
+    else:
+        contracts.validate_forecast_surface_parity()
+
+
 def test_reported_calendar_mean_cannot_replace_a_missing_median(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

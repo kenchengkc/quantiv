@@ -500,7 +500,11 @@ def main():
             build_earnings_events_table(conn, EARNINGS_CSV)
             create_duckdb_views(conn, DATA_DIR)
         try:
-            detail = build_symbol_detail(conn, ticker, as_of_date, earn_dt, ml_lookup, provider_lookup)
+            published = published_for_symbols.get(ticker)
+            detail = build_symbol_detail(
+                conn, ticker, as_of_date, earn_dt, ml_lookup, provider_lookup,
+                published_timing=published[1] if published else None,
+            )
             display_event = (
                 display_events.get((ticker.upper(), earn_dt.isoformat()))
                 if earn_dt is not None
@@ -517,19 +521,6 @@ def main():
             )
             if not detail:
                 continue
-            # Attach timing (BMO/AMC/unknown) from the earnings row, surfaced on the detail page.
-            if earn_dt:
-                row = conn.execute(
-                    "SELECT timing FROM earnings_events WHERE ticker = ? AND earnings_dt = ? LIMIT 1",
-                    [ticker, earn_dt],
-                ).fetchone()
-                timing = (row[0] if row else None) or "unknown"
-                detail["next_earnings_timing"] = timing
-                if detail.get("expected_move"):
-                    detail["expected_move"]["timing"] = timing
-                    # em_method is already set inside build_symbol_detail based
-                    # on whether an ML forecast was attached; don't overwrite.
-            published = published_for_symbols.get(ticker)
             if published:
                 align_symbol_detail_to_published(detail, published[0], published[1])
             detail = attach_frozen_event_forecasts(
