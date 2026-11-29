@@ -87,7 +87,7 @@ def _parse_timestamp(value: str, label: str) -> datetime:
 
 
 def normalize_timing(value: Any) -> str:
-    raw = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    raw = str(value).strip().lower().replace("-", "_").replace(" ", "_")
     if raw in {"bmo", "before_market_open", "before_open"}:
         return "bmo"
     if raw in {"amc", "after_market_close", "after_close"}:
@@ -95,6 +95,56 @@ def normalize_timing(value: Any) -> str:
     if raw in {"dmh", "during_market_hours", "during_market_hour"}:
         return "dmh"
     return "unknown"
+
+
+def forecast_session_matches(research_timing: Any, published_timing: Any) -> bool:
+    """A known published session requires the same session on the research evidence."""
+    published = normalize_timing(published_timing)
+    return published == "unknown" or normalize_timing(research_timing) == published
+
+
+def corrected_calendar_events(payload: dict) -> list[tuple[str, date, str]]:
+    """Project public ticker, date, and session after date-specific issuer corrections."""
+    # Mirror calendarReference.ts: date-only overrides can correct a retained
+    # reference without altering its immutable source receipt. Fiscal matches
+    # require canonical columns and are applied by ingestion instead.
+    overrides_path = REPO_ROOT / "config" / "earnings_overrides.json"
+    overrides = json.loads(overrides_path.read_text(encoding="utf-8"))["overrides"]
+    events: list[tuple[str, date, str]] = []
+    for source_event in payload.get("events") or []:
+        if not isinstance(source_event, dict):
+            continue
+        event = dict(source_event)
+        removed = False
+        for rule in overrides:
+            match = rule.get("match") or {}
+            if set(match) != {"date"}:
+                continue
+            if (str(event.get("ticker") or "").upper() != rule["symbol"].upper()
+                    or event.get("earnings_date") != match["date"]):
+                continue
+            action = rule.get("action", "set")
+            if action == "remove":
+                removed = True
+                break
+            if action == "set":
+                fields = rule.get("set") or {}
+                event["earnings_date"] = fields.get("date", event.get("earnings_date"))
+                event["timing"] = fields.get("timing", event.get("timing"))
+        if removed:
+            continue
+        ticker = str(event.get("ticker") or "").strip().upper()
+        earnings_date = str(event.get("earnings_date") or "")[:10]
+        if not ticker or len(earnings_date) != 10:
+            continue
+        try:
+            earn_dt = date.fromisoformat(earnings_date)
+        except ValueError:
+            continue
+        timing = str(event.get("timing") or "unknown")
+        if (ticker, earn_dt, timing) not in events:
+            events.append((ticker, earn_dt, timing))
+    return events
 
 
 def market_today(now: datetime | None = None) -> date:

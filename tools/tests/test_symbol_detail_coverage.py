@@ -51,3 +51,26 @@ def test_valid_event_forecast_survives_missing_current_options():
     assert detail['expected_move']['em_ml_pct'] == .07
     assert detail['expected_move'].get('atm_iv') is None
     assert detail['straddle_features'] == []
+
+
+def test_corrected_symbol_prices_fresh_options_for_new_session_and_skips_old_ml(monkeypatch):
+    from frontend_data import payloads
+
+    calls = []
+    def options(_conn, _ticker, _as_of, _event_date, timing):
+        calls.append(timing)
+        return {"expiry_date": "2026-10-30", "days_to_expiry": 3, "lead_time_days": 1,
+                "atm_strike": 100, "avg_iv": .3, "straddle_price": 6,
+                "em_baseline_straddle": .06, "em_baseline_iv": .05}
+
+    monkeypatch.setattr(payloads, "compute_em_math", options)
+    with sparse_symbol_connection() as conn:
+        conn.execute("UPDATE earnings_events SET timing='bmo' WHERE earnings_dt='2026-10-28'")
+        detail = build_symbol_detail(conn, "HUBG", date(2026, 10, 27), date(2026, 10, 28), {
+            ("HUBG", "2026-10-28"): {"timing": "bmo", "em_ml_pct": .42}
+        }, published_timing="amc")
+    assert calls == ["amc"]
+    expected = detail["expected_move"]
+    assert expected["timing"] == "amc"
+    assert expected["iv_pct"] == .05
+    assert "em_ml_pct" not in expected

@@ -7,13 +7,18 @@ import hashlib
 import json
 import math
 import re
-from datetime import date, datetime
+import sys
+from datetime import date, datetime, timedelta
+from statistics import median
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any, Callable
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from calendar_reference import corrected_calendar_events, forecast_session_matches  # noqa: E402
+
 PUBLIC = REPO_ROOT / "apps" / "frontend" / "public"
 SCHEMAS = REPO_ROOT / "schemas"
 SHA256_RE = re.compile(r"^(?:sha256:)?[0-9a-f]{64}$")
@@ -295,26 +300,13 @@ def _symbol_historical_median(
 def _symbol_page_components(
     payload: dict[str, Any],
     event_date: str,
+    active_expected: dict[str, Any],
+    history_row: dict[str, Any],
 ) -> dict[str, float | None]:
-    expected = payload.get("expected_move")
-    expected = expected if isinstance(expected, dict) else {}
-    expected_matches = str(expected.get("earnings_date") or "")[:10] == event_date
-    active_expected = expected if expected_matches else {}
-
-    history_row = next(
-        (
-            row
-            for row in payload.get("earnings_history") or []
-            if isinstance(row, dict)
-            and str(row.get("date") or "")[:10] == event_date
-        ),
-        None,
-    )
-
     history_iv = None
     history_straddle = None
     history_ml = None
-    if isinstance(history_row, dict):
+    if history_row:
         timing = str(history_row.get("timing") or "").lower()
         after_close = (
             timing in {"amc", "after_market_close", "after_close"}
@@ -353,17 +345,22 @@ def _symbol_page_components(
 def _symbol_page_signature(
     payload: dict[str, Any],
     event_date: str,
+    published_timing: str | None = None,
 ) -> tuple[tuple[str, float] | None, dict[str, float | None]]:
     expected = payload.get("expected_move")
     expected = expected if isinstance(expected, dict) else {}
     active_expected = (
         expected
         if str(expected.get("earnings_date") or "")[:10] == event_date
+        and forecast_session_matches(expected.get("timing"), published_timing)
         else {}
     )
-    components = _symbol_page_components(payload, event_date)
-    history_row = next((row for row in payload.get("earnings_history") or []
-                        if isinstance(row, dict) and str(row.get("date") or "")[:10] == event_date), {})
+    history_row = next((
+        row for row in payload.get("earnings_history") or []
+        if isinstance(row, dict) and str(row.get("date") or "")[:10] == event_date
+        and forecast_session_matches(row.get("timing"), published_timing)
+    ), {})
+    components = _symbol_page_components(payload, event_date, active_expected, history_row)
     publication_status = active_expected.get("ml_publication_status")
     if publication_status is None and event_date < datetime.now(ZoneInfo("America/New_York")).date().isoformat():
         publication_status = history_row.get("ml_publication_status")
@@ -402,11 +399,17 @@ def _forecast_values_close(left: float, right: float) -> bool:
 def validate_forecast_surface_parity() -> None:
     """Require the calendar to render the exact ticker-page forecast hierarchy."""
 
+    published_sessions: dict[tuple[str, str], str] = {}
     reference_start: str | None = None
     reference_end: str | None = None
     reference_path = PUBLIC / "calendar-reference.json"
     if reference_path.is_file():
         reference = _object(_read(reference_path), str(reference_path))
+        if reference.get("release_id"):
+            published_sessions = {
+                (ticker, day.isoformat()): timing
+                for ticker, day, timing in corrected_calendar_events(reference)
+            }
         window = reference.get("window")
         if isinstance(window, dict):
             reference_start = str(window.get("start") or "")[:10] or None
@@ -414,9 +417,10 @@ def validate_forecast_surface_parity() -> None:
 
     week_events: dict[
         tuple[str, str],
-        tuple[tuple[str, float] | None, str, dict[str, Any], str],
+        tuple[tuple[str, float] | None, str, dict[str, Any], str, str | None],
     ] = {}
     weeks_dir = PUBLIC / "weeks"
+    today = datetime.now(ZoneInfo("America/New_York")).date().isoformat()
     for path in sorted(weeks_dir.glob("*.json")):
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}\.json", path.name) is None:
             continue
@@ -439,17 +443,41 @@ def validate_forecast_surface_parity() -> None:
         ):
             continue
 
-        for index, event_raw in enumerate(
-            _list(payload.get("events"), f"{path.name}.events")
-        ):
-            event = _object(event_raw, f"{path.name}.events[{index}]")
+        events = [
+            _object(raw, f"{path.name}.events[{i}]")
+            for i, raw in enumerate(_list(payload.get("events"), f"{path.name}.events"))
+        ]
+        # A corrected event can still show independently sourced historical context.
+        # Match the calendar overlay's first available median per ticker.
+        historical_by_ticker = {}
+        for event in events:
+            historical = _positive_optional(event.get("hist_move_med_4q"))
+            if historical is not None:
+                historical_by_ticker.setdefault(event.get("ticker"), historical)
+
+        week_start = date.fromisoformat(path.stem)
+        week_end = (week_start + timedelta(days=4)).isoformat()
+        reference_covers_week = (
+            reference_start and reference_end
+            and reference_start <= path.stem and week_end <= reference_end
+        )
+        for event in events:
             ticker = event.get("ticker")
             earnings_date = event.get("earnings_date")
             if not isinstance(ticker, str) or not isinstance(earnings_date, str):
                 continue
             identity = (ticker.upper(), earnings_date[:10])
-            signature = _resolved_forecast_signature(event)
             event_as_of = artifact_as_of or str(event.get("as_of_date") or "")[:10]
+            published_timing = published_sessions.get(identity) if reference_covers_week else None
+            if not forecast_session_matches(event.get("timing"), published_timing):
+                # The browser withdraws every per-event metric on this research row.
+                event = {"earnings_date": earnings_date}
+                if ticker in historical_by_ticker:
+                    event["hist_move_med_4q"] = historical_by_ticker[ticker]
+                elif historical_by_ticker and earnings_date < today:
+                    event.update(display_forecast_method="historical_prior",
+                                 display_forecast_pct=median(historical_by_ticker.values()))
+            signature = _resolved_forecast_signature(event)
             if not event_as_of:
                 raise ContractError(
                     f"{path.name} is missing a deterministic as-of date for "
@@ -461,7 +489,7 @@ def validate_forecast_surface_parity() -> None:
                     f"calendar forecast disagrees across week artifacts for "
                     f"{identity[0]} {identity[1]}"
                 )
-            week_events[identity] = (signature, path.name, event, event_as_of)
+            week_events[identity] = (signature, path.name, event, event_as_of, published_timing)
     component_fields = {
         "ml": "em_ml_pct",
         "iv": "em_iv_pct",
@@ -474,6 +502,7 @@ def validate_forecast_surface_parity() -> None:
         calendar_path,
         calendar_event,
         artifact_as_of,
+        published_timing,
     ) in week_events.items():
         ticker, event_date = identity
         symbol_path = PUBLIC / "symbols" / f"{ticker}.json"
@@ -483,6 +512,7 @@ def validate_forecast_surface_parity() -> None:
         symbol_signature, components = _symbol_page_signature(
             symbol_payload,
             event_date,
+            published_timing,
         )
 
         if calendar_signature is None and symbol_signature is not None:

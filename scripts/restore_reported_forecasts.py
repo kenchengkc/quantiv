@@ -36,6 +36,7 @@ for package_root in (REPO_ROOT / "tools", REPO_ROOT / "apps" / "ml"):
         sys.path.insert(0, str(package_root))
 from frontend_data.payloads import build_screener_payload  # noqa: E402
 from frontend_data.forecast_artifacts import has_reported_actuals, load_reported_event_keys  # noqa: E402
+from calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing  # noqa: E402
 from event_forecast_ledger import EASTERN, event_cutoffs  # noqa: E402
 from ml.source_coverage import forecast_snapshot_sessions  # noqa: E402
 
@@ -162,14 +163,14 @@ def _git(*args: str) -> bytes:
     ).stdout
 
 
-def _load_reference_membership() -> tuple[set[EventKey], dict[str, str]]:
+def _load_reference_membership() -> tuple[dict[EventKey, str], dict[str, str]]:
     payload = json.loads(CALENDAR_REFERENCE.read_text(encoding="utf-8"))
-    events = payload.get("events") or []
-    membership = {(e["ticker"], e["earnings_date"]) for e in events}
+    membership = {(ticker, day.isoformat()): timing
+                  for ticker, day, timing in corrected_calendar_events(payload)}
     return membership, payload["window"]
 
 
-def _superseded_dates(membership: set[EventKey], window: dict[str, str]) -> set[EventKey]:
+def _superseded_dates(membership: dict[EventKey, str], window: dict[str, str]) -> set[EventKey]:
     """Only discard exact date corrections corroborated by the current reference."""
     config = REPO_ROOT / "config" / "earnings_overrides.json"
     discarded = set()
@@ -286,6 +287,21 @@ def _forecast_rank(event: dict) -> tuple[int, str]:
     if historical is not None:
         return (1, str(event.get("display_forecast_as_of") or earnings_date))
     return (0, "")
+
+
+def _candidate_for_session(candidate: dict, timing: str | None) -> dict | None:
+    if forecast_session_matches(candidate.get("timing"), timing):
+        return candidate
+    # The four prior reactions are independent of this event's reaction window.
+    # Build a median-only candidate so option and model provenance never cross it.
+    median = _positive(candidate.get("hist_move_med_4q"))
+    if median is None and candidate.get("display_forecast_method") == "historical":
+        median = _positive(candidate.get("display_forecast_pct"))
+    if median is None:
+        return None
+    return {"ticker": candidate["ticker"], "earnings_date": candidate["earnings_date"],
+            "timing": timing, "hist_move_med_4q": median,
+            "historical_event_count": candidate.get("historical_event_count")}
 
 
 def _normalize_forecast(event: dict) -> dict:
@@ -567,6 +583,8 @@ def _symbol_historical_candidate(key: EventKey) -> dict | None:
 def _merge_forecast(current: dict, historical: dict) -> dict:
     source = _normalize_forecast(historical)
     merged = dict(current)
+    if normalize_timing(current.get("timing")) == "unknown" and normalize_timing(source.get("timing")) != "unknown":
+        merged["timing"] = source["timing"]
     for field in FORECAST_FIELDS:
         value = source.get(field)
         if field in {'ml_publication_status', 'ml_publication_reason'} and current.get('ml_publication_status') is not None:
@@ -598,7 +616,7 @@ def _summary(events: list[dict]) -> dict:
 
 def recover_week(
     path: Path,
-    membership: set[EventKey],
+    membership: dict[EventKey, str | None],
     today: date,
     apply: bool,
     *,
@@ -611,27 +629,30 @@ def recover_week(
     now = now or datetime.now(timezone.utc)
 
     targets = {
-        key
-        for key in membership
+        key: (timing if normalize_timing(timing) != "unknown" else (by_key.get(key) or {}).get("timing"))
+        for key, timing in membership.items()
         if (_can_restore_event(key, by_key.get(key) or {}, today, context)
             or key[1] == today.isoformat() and _missing_current_ml(by_key.get(key) or {}))
         and bundle["window"]["start"] <= key[1] <= bundle["window"]["end"]
+        and (key not in by_key or forecast_session_matches(by_key[key].get("timing"), timing))
     }
     if not targets:
         return {}
 
     best: dict[EventKey, dict] = {}
     published_ml: dict[EventKey, dict[str, dict]] = {}
-    options: dict[EventKey, dict] = {}
+    options: dict[EventKey, dict[str, dict]] = {}
 
     def consider_options(key: EventKey, candidate: dict) -> None:
         if not _option_evidence_is_pre_event(candidate):
             return
         if not any(_positive(candidate.get(f)) for f in ("em_iv_pct", "em_straddle_pct")):
             return
-        previous = options.get(key)
+        by_session = options.setdefault(key, {})
+        session = normalize_timing(candidate.get("timing"))
+        previous = by_session.get(session)
         if previous is None or candidate["as_of_date"] > previous["as_of_date"]:
-            options[key] = candidate
+            by_session[session] = candidate
 
     for key in targets:
         if key in by_key:
@@ -648,7 +669,10 @@ def recover_week(
                     timezone.utc
                 ).isoformat()
             key = (event.get("ticker"), event.get("earnings_date"))
-            if key not in targets or _forecast_rank(event)[0] == 0:
+            if key not in targets:
+                continue
+            event = _candidate_for_session(event, targets[key])
+            if event is None or _forecast_rank(event)[0] == 0:
                 continue
             # A prior eligible publication proves this exact forecast was usable
             # before the deadline. An archive row alone cannot clear a hold.
@@ -678,6 +702,9 @@ def recover_week(
         ):
             if candidate is None:
                 continue
+            candidate = _candidate_for_session(candidate, targets[key])
+            if candidate is None:
+                continue
             consider_options(key, candidate)
             previous = best.get(key)
             if previous is None or _forecast_rank(candidate) > _forecast_rank(previous):
@@ -694,11 +721,10 @@ def recover_week(
     for key in sorted(targets):
         candidate = best.get(key)
         current = by_key.get(key)
-        # A corrected session can move the cutoff earlier on the same date.
         # Publication must precede both the original and current deadlines.
         verified = {identity: row for identity, row in (published_ml.get(key) or {}).items()
-                    if _published_before_deadline({**row, "timing": (current or {}).get("timing")})}
-        if key[1] == today.isoformat() and now < event_cutoffs(today, (current or {}).get("timing"))[1]:
+                    if _published_before_deadline({**row, "timing": targets[key]})}
+        if key[1] == today.isoformat() and now < event_cutoffs(today, targets[key])[1]:
             # Until the event cutoff, retained estimates obey the same input
             # freshness window as current scoring. Afterwards they are frozen.
             fresh_sessions = {day.isoformat() for day in forecast_snapshot_sessions(now)}
@@ -718,6 +744,8 @@ def recover_week(
             repaired = _normalize_forecast(repaired)
         elif current is None:
             repaired = _normalize_forecast(candidate)
+            if normalize_timing(targets[key]) != "unknown":
+                repaired["timing"] = targets[key]
         elif _forecast_rank(candidate) > _forecast_rank(current):
             repaired = _merge_forecast(current, candidate)
         elif _forecast_rank(current)[0] == 0:
@@ -745,7 +773,11 @@ def recover_week(
         # A tied ML forecast must not suppress newer eligible option evidence.
         # Keep the chosen ML forecast/provenance and transfer the entire option
         # snapshot independently. Option-led headlines keep their chosen snapshot.
-        option = options.get(key)
+        option = max(
+            (row for session, row in options.get(key, {}).items()
+             if forecast_session_matches(session, repaired.get("timing"))),
+            key=lambda row: row["as_of_date"], default=None,
+        )
         if (
             _forecast_rank(repaired)[0] == 4
             and option is not None
@@ -852,6 +884,8 @@ def _repair_symbol_payloads(recovered: dict[EventKey, dict], apply: bool) -> int
         changed = False
         for row in payload.get("earnings_history") or []:
             if str(row.get("date") or "")[:10] != event_date:
+                continue
+            if not forecast_session_matches(event.get("timing"), row.get("timing")):
                 continue
             normalized = _normalize_forecast(event)
             if normalized.get("ml_publication_status") == "eligible" and "ml_publication_reason" in row:
@@ -960,6 +994,7 @@ def main() -> int:
             # calendar first. Raw components on an explicitly unavailable row
             # must not be promoted only on the symbol page.
             if (key in membership and (_can_restore_event(key, event, today, context) or key in repaired)
+                    and forecast_session_matches(event.get("timing"), membership[key])
                     and event.get("display_forecast_method") != "ml_unavailable"
                     and _forecast_rank(event)[0] > 0):
                 resolved[key] = event

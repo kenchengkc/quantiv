@@ -6,7 +6,7 @@ import {
   mergeCalendarReference,
   normalizeCalendarTiming,
   publishedEventForTicker,
-  researchMatchesPublishedDate,
+  matchedResearchTiming,
   type CalendarReference,
   type ResearchWeek,
 } from './calendarReference';
@@ -284,7 +284,7 @@ describe('calendar reference overlay', () => {
     expect(daysUntilEarnings('2026-09-17', '2026-09-15')).toBe(2);
     expect(daysUntilEarnings('2026-09-15', '2026-09-15')).toBe(0);
     expect(daysUntilEarnings('2026-08-27', '2026-09-15')).toBeNull();
-    expect(researchMatchesPublishedDate('2026-08-27', '2026-09-17')).toBe(false);
+    expect(matchedResearchTiming('TEST', '2026-08-27', 'amc', published)).toBeNull();
   });
 
   it('prefers an upcoming research date when the calendar has not published yet', () => {

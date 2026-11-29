@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import type { SymbolDetail } from "../app/(public)/[symbol]/symbolPageTypes";
+import type { CalendarReference } from "../lib/calendarReference";
 
 function forecastFixtureSymbol(): string | null {
   const symbolsDir = path.resolve(__dirname, "..", "public", "symbols");
@@ -29,6 +30,83 @@ function forecastFixtureSymbol(): string | null {
   });
   return fixture?.replace(/\.json$/, "") ?? null;
 }
+
+test("a same-date change from before open to after close retires the ticker forecast and live requests", async ({
+  page, baseURL,
+}) => {
+  // A known ticker without seeded research loads its payload in the browser,
+  // so the fixture exercises the real page without changing the release on disk.
+  const publicDir = path.resolve(__dirname, "..", "public");
+  const names = JSON.parse(fs.readFileSync(path.join(publicDir, "ticker-names.json"), "utf8"));
+  const calendar: CalendarReference = JSON.parse(fs.readFileSync(path.join(publicDir, "calendar-reference.json"), "utf8"));
+  const seededTickers = new Set(calendar.events.map((event) => event.ticker));
+  const symbol = Object.keys(names).find((ticker) =>
+    /^[A-Z]{1,5}$/.test(ticker) && !seededTickers.has(ticker) &&
+    !fs.existsSync(path.join(publicDir, "symbols", `${ticker}.json`)),
+  );
+  if (!symbol) throw new Error("The ticker fixture needs a listed symbol without seeded research or calendar data");
+
+  const today = "2026-05-26";
+  const earningsDate = "2026-05-27";
+  await page.clock.setFixedTime(new Date(`${today}T16:00:00Z`));
+  await page.addInitScript(() => sessionStorage.setItem("quantiv:splash:played", "1"));
+  const origin = new URL(baseURL!).origin;
+  await page.route((url) => url.origin !== origin, (route) => route.abort());
+  await page.route(`**/symbols/${symbol}.json`, (route) => route.fulfill({ json: {
+    symbol, as_of_date: today, spot_price: 100, straddle_features: [],
+    next_earnings: earningsDate, next_earnings_timing: "before_market_open",
+    expected_move: {
+      earnings_date: earningsDate, timing: "bmo", em_ml_pct: 0.123, model_horizon: 1,
+      ml_publication_status: "eligible", p10: 0.02, p50: 0.10, p90: 0.20,
+    },
+  } satisfies SymbolDetail }));
+  await page.route("**/api/stocks/intraday?*", (route) => route.fulfill({ json: { bars: [] } }));
+  await page.route("**/api/stocks/batch-price?*", (route) => route.fulfill({ json: {
+    data: [], pending: 0, marketOpen: false, quoteRefreshActive: false,
+  } }));
+  let predictions = 0;
+  await page.route("**/api/ml/predict", (route) => {
+    predictions += 1;
+    return route.fulfill({ status: 404, json: {} });
+  });
+
+  // Deliver the corrected calendar while the user has spot-updated mode active.
+  let publishCorrection!: () => void;
+  const correction = new Promise<void>((resolve) => { publishCorrection = resolve; });
+  await page.route("**/calendar-reference.json", async (route) => {
+    await correction;
+    await route.fulfill({ json: {
+      schema: "quantiv.calendar-reference.v1", release_id: "corrected",
+      window: { start: today, end: earningsDate },
+      events: [{ ticker: symbol, earnings_date: earningsDate, timing: "after_market_close" }],
+    } satisfies CalendarReference });
+  });
+
+  try {
+    await page.goto(`/${symbol}`, { waitUntil: "domcontentloaded" });
+    await expect(page.getByText(/· Before open$/)).toBeVisible();
+    await expect(page.locator(".qv-detail-em")).toHaveText("±12.3%");
+    await Promise.all([
+      page.waitForResponse("**/api/ml/predict"),
+      page.getByRole("tab", { name: "Spot-updated" }).click(),
+    ]);
+    expect(predictions).toBe(1);
+  } finally {
+    publishCorrection();
+  }
+
+  await expect(page.getByText(/· After close$/)).toBeVisible();
+  await expect(page.locator(".qv-detail-em")).toHaveText("Unavailable");
+  await expect(page.getByRole("tablist", { name: "Forecast input mode" })).toHaveCount(0);
+
+  // Refocusing normally rescores after 30 seconds. Stock quotes can still refresh.
+  await page.clock.setFixedTime(new Date(`${today}T16:01:00Z`));
+  await Promise.all([
+    page.waitForResponse("**/api/stocks/batch-price?*"),
+    page.evaluate(() => { window.dispatchEvent(new Event("focus")); }),
+  ]);
+  expect(predictions).toBe(1);
+});
 
 test("ticker dashboard presents one market-model-history view before detail", async ({
   page,

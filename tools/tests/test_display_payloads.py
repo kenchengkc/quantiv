@@ -627,7 +627,7 @@ def test_frozen_held_display_survives_symbol_rebuild_and_ml_projection(tmp_path,
     detail = {
         "symbol": "AA", "as_of_date": "2026-09-30",
         "expected_move": {
-            "earnings_date": "2026-10-15", "iv_pct": 0.113604,
+            "earnings_date": "2026-10-15", "timing": "amc", "iv_pct": 0.113604,
             "straddle_pct": 0.090353, "atm_iv": 0.6, "dte": 30,
             "em_method": "options_math",
         },
@@ -696,3 +696,19 @@ def test_symbol_overlay_preserves_admitted_frozen_option_evidence():
     assert rebuilt["expected_move"]["atm_strike"] == 83.0
     assert rebuilt["expected_move"]["display_forecast_pct"] == 0.12
     assert rebuilt["expected_move"]["options_status"] == "decision_eligible"
+
+
+@pytest.mark.parametrize("raw_timing", ["amc", None])
+def test_weekly_overlay_keeps_its_own_source_session(raw_timing):
+    day = date(2026, 9, 23)
+    week = {"earnings_date": day.isoformat(), "timing": "bmo",
+            "display_forecast_method": "historical", "display_forecast_pct": .08}
+    raw = {"earnings_date": day.isoformat(), "timing": raw_timing, "iv_pct": .05}
+    with duckdb.connect() as conn:
+        detail = ensure_symbol_display_detail(conn, {"expected_move": dict(raw)},
+            ticker="A", as_of_date=date(2026, 9, 20), earnings_date=day, display_event=week)
+        assert detail["expected_move"] == raw
+        empty = ensure_symbol_display_detail(conn, {"expected_move": None}, ticker="A",
+            as_of_date=date(2026, 9, 20), earnings_date=day, display_event=week)
+        assert empty["expected_move"]["timing"] == "bmo"
+        assert empty["expected_move"]["display_forecast_pct"] == .08

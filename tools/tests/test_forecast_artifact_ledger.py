@@ -223,7 +223,7 @@ def test_same_day_frozen_symbol_keeps_the_model_binding_fields():
     from frontend_data.payloads import attach_frozen_event_forecasts
     detail = {'earnings_history': [{'date': '2026-10-13', 'timing': 'amc'}]}
     archive = {('GOOD', '2026-10-13'): {
-        'forecast_id': 'approved', 'model_bundle_id': 'active-bundle', 'model_horizon': 1,
+        'forecast_id': 'approved', 'timing': 'amc', 'model_bundle_id': 'active-bundle', 'model_horizon': 1,
         'snapshot_date': date(2026, 10, 12), 'scored_at': '2026-10-13T10:00:00Z', 'em_ml_pct': .08}}
     result = attach_frozen_event_forecasts(detail, 'GOOD', archive,
         current_event_date=date(2026, 10, 13), today=date(2026, 10, 13))
@@ -300,7 +300,7 @@ def test_same_day_hold_requires_reporting_and_respects_current_decision(
 
 def test_point_only_ml_clears_native_and_legacy_bands_through_frozen_projection():
     from frontend_data.payloads import attach_frozen_event_forecasts
-    row = {'forecast_id': 'point-only', 'em_ml_pct': .08, 'model_horizon': 1,
+    row = {'forecast_id': 'point-only', 'timing': 'amc', 'em_ml_pct': .08, 'model_horizon': 1,
            'snapshot_date': date(2026, 10, 12), 'scored_at': '2026-10-13T10:00:00Z',
            'freeze_eligible': True, 'intervals_calibrated': False,
            'p10': .01, 'p25': .03, 'p50': .07, 'p75': .1, 'p90': .2,

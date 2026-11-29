@@ -11,7 +11,7 @@ import {
   displayEarningsDate,
   localTodayIso,
   publishedEventForTicker,
-  researchMatchesPublishedDate,
+  matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
 } from '@/lib/calendarReference';
@@ -124,17 +124,9 @@ function formatQuarterLabel(q: { q: number; year: number }): string {
   return `Q${q.q} ${q.year}`;
 }
 
-function frozenHistoryForecastForEvent(
-  data: SymbolDetail,
-  earningsDate: string | null,
-  todayIso: string,
-) {
-  const eventIso = earningsDate?.slice(0, 10) ?? null;
-  if (!eventIso || eventIso >= todayIso) return null;
-  const row = (data.earnings_history ?? []).find(
-    (item) => item.date.slice(0, 10) === eventIso,
-  );
-  if (!row) return null;
+function frozenHistoryForecastForEvent(row: EarningsHistoryRow | undefined, todayIso: string) {
+  const eventIso = row?.date.slice(0, 10);
+  if (!row || !eventIso || eventIso >= todayIso) return null;
 
   const timing = (row.timing ?? '').toLowerCase();
   const afterClose =
@@ -281,6 +273,7 @@ export default function SymbolPage({
   const lastPredictionFetchAtRef = useRef(0);
   const inFlightPredictionKeyRef = useRef<string | null>(null);
   const [intraday, setIntraday] = useState<IntradaySeries | null>(null);
+  const [calendarReadSettled, setCalendarReadSettled] = useState(false);
   const [calendarEvents, setCalendarEvents] = useState<CalendarReferenceEvent[]>(
     initialCalendarEvents,
   );
@@ -299,6 +292,8 @@ export default function SymbolPage({
         if (!cancelled && Array.isArray(json.events)) setCalendarEvents(json.events);
       } catch {
         // Seeded publication dates remain until the independent calendar is readable.
+      } finally {
+        if (!cancelled) setCalendarReadSettled(true);
       }
     })();
     return () => {
@@ -485,31 +480,31 @@ export default function SymbolPage({
 
   useEffect(() => {
     setPredictionMode('snapshot');
-    setLivePrediction(EMPTY_LIVE_PREDICTION);
-    lastPredictionFetchAtRef.current = 0;
-    inFlightPredictionKeyRef.current = null;
   }, [symbol]);
 
   const todayIso = localTodayIso();
   const publishedEvent = publishedEventForTicker(calendarEvents, symbol, todayIso);
-  const researchMatchesPublished =
-    !publishedEvent ||
-    researchMatchesPublishedDate(data?.expected_move?.earnings_date, publishedEvent.earnings_date);
+  const researchTiming = matchedResearchTiming(
+    data?.symbol, data?.expected_move?.earnings_date, data?.expected_move?.timing, publishedEvent,
+  );
+  const calendarReady = initialCalendarEvents.length > 0 || calendarReadSettled;
 
   const livePredictionRequest = useMemo(() => {
     const em = data?.expected_move;
     const horizon = em?.model_horizon;
     const earningsDate = em?.earnings_date ?? data?.next_earnings ?? null;
     const price = live?.price ?? data?.spot_price ?? null;
-    if (!researchMatchesPublished || em?.forecast_frozen) return null;
-    if (!symbol || !data || !em || !horizon || !earningsDate || !price || price <= 0) {
+    if (!calendarReady || researchTiming === null || em?.forecast_frozen) return null;
+    if (!symbol || data?.symbol.toUpperCase() !== symbol || !em || !horizon || !earningsDate || !price || price <= 0) {
       return null;
     }
     if (!Number.isInteger(horizon) || horizon < 1 || horizon > 25) return null;
     const roundedSpot = Math.round(price * 10) / 10;
     const eventDate = earningsDate.slice(0, 10);
+    const eventKey = `${symbol}:${eventDate}:${researchTiming}:T${horizon}`;
     return {
-      key: `${symbol}:${eventDate}:T${horizon}:${roundedSpot.toFixed(1)}`,
+      eventKey,
+      key: `${eventKey}:${roundedSpot.toFixed(1)}`,
       body: {
         symbol,
         horizon_days: horizon,
@@ -517,7 +512,14 @@ export default function SymbolPage({
         earnings_date: eventDate,
       },
     };
-  }, [data, live?.price, researchMatchesPublished, symbol]);
+  }, [calendarReady, data, live?.price, researchTiming, symbol]);
+
+  const eventKey = livePredictionRequest?.eventKey;
+  useEffect(() => {
+    lastPredictionFetchAtRef.current = 0;
+    inFlightPredictionKeyRef.current = null;
+    setLivePrediction(EMPTY_LIVE_PREDICTION);
+  }, [eventKey]);
 
   const loadLivePrediction = useCallback(
     async (force = false) => {
@@ -552,6 +554,7 @@ export default function SymbolPage({
           cache: 'no-store',
         });
         const json = await res.json().catch(() => null);
+        if (inFlightPredictionKeyRef.current !== livePredictionRequest.key) return;
         if (!res.ok) {
           setLivePrediction({
             status: 'unavailable',
@@ -570,6 +573,7 @@ export default function SymbolPage({
           updatedAt: Date.now(),
         });
       } catch {
+        if (inFlightPredictionKeyRef.current !== livePredictionRequest.key) return;
         setLivePrediction({
           status: 'unavailable',
           key: livePredictionRequest.key,
@@ -578,7 +582,7 @@ export default function SymbolPage({
           updatedAt: Date.now(),
         });
       } finally {
-        inFlightPredictionKeyRef.current = null;
+        if (inFlightPredictionKeyRef.current === livePredictionRequest.key) inFlightPredictionKeyRef.current = null;
       }
     },
     [livePrediction.key, livePrediction.status, livePrediction.updatedAt, livePredictionRequest],
@@ -627,7 +631,7 @@ export default function SymbolPage({
     );
   }
 
-  const em = researchMatchesPublished ? data.expected_move : undefined;
+  const em = researchTiming !== null ? data.expected_move : undefined;
   const earningsDate = displayEarningsDate({
     todayIso,
     publishedDate: publishedEvent?.earnings_date,
@@ -664,16 +668,15 @@ export default function SymbolPage({
 
   const straddlePct = finiteDisplayForecast(em?.straddle_pct) ?? 0;
   const earningsTiming = timingText(
-    publishedEvent?.timing ?? em?.timing ?? data.next_earnings_timing,
+    publishedEvent ? (researchTiming ?? publishedEvent.timing) : em?.timing ?? data.next_earnings_timing,
   );
   const daysLeft = daysUntilEarnings(earningsDate, todayIso);
   const eventLabel = eventLabelFor(data, earningsDate);
 
-  const frozenHistoryForecast = frozenHistoryForecastForEvent(
-    data,
-    earningsDate,
-    todayIso,
+  const reportedEvent = data.earnings_history?.find((row) =>
+    row.date.slice(0, 10) === earningsDate && matchedResearchTiming(data.symbol, row.date, row.timing, publishedEvent) !== null,
   );
+  const frozenHistoryForecast = frozenHistoryForecastForEvent(reportedEvent, todayIso);
   const modelSnapshot = em ?? (frozenHistoryForecast?.mlPct != null ? frozenHistoryForecast.row : null);
   const mlPublicationStatus = em?.ml_publication_status ?? frozenHistoryForecast?.row.ml_publication_status;
   const mlPublicationHeld = mlPublicationStatus === 'held';
@@ -688,28 +691,29 @@ export default function SymbolPage({
         }
       : null,
   );
+  const currentPrediction = livePredictionRequest != null && livePrediction.key === livePredictionRequest.key
+    ? livePrediction : EMPTY_LIVE_PREDICTION;
   const liveQuantiles =
-    livePrediction.status === 'ready' ? normalizeForecastQuantiles(livePrediction.response?.quantiles) : null;
+    currentPrediction.status === 'ready' ? normalizeForecastQuantiles(currentPrediction.response?.quantiles) : null;
   const showingLivePrediction =
     !mlPublicationHeld &&
     livePredictionRequest != null &&
     predictionMode === 'spot_updated' &&
-    livePrediction.status === 'ready' &&
-    livePrediction.response != null;
+    currentPrediction.status === 'ready' &&
+    currentPrediction.response != null;
   const modelIsSpotUpdated =
     showingLivePrediction &&
-    (livePrediction.response?.inference_mode === 'spot_updated_snapshot' ||
-      (livePrediction.response?.inference_mode == null &&
-        livePrediction.response?.source !== 'nightly_fallback'));
+    (currentPrediction.response?.inference_mode === 'spot_updated_snapshot' ||
+      (currentPrediction.response?.inference_mode == null &&
+        currentPrediction.response?.source !== 'nightly_fallback'));
   const quantiles = showingLivePrediction && liveQuantiles ? liveQuantiles : snapshotQuantiles;
   const rawActivePredictionPct = showingLivePrediction
-    ? (livePrediction.response?.em_ml_pct ?? null)
+    ? (currentPrediction.response?.em_ml_pct ?? null)
     : mlPublicationHeld ? null : (em?.em_ml_pct ?? frozenHistoryForecast?.mlPct ?? null);
   const activePredictionPct =
     rawActivePredictionPct != null && Number.isFinite(rawActivePredictionPct)
       ? Math.max(0, rawActivePredictionPct)
       : null;
-  const reportedEvent = data.earnings_history?.find((row) => row.date.slice(0, 10) === earningsDate);
   const headlineForecastFields = {
     ...(em ?? {}),
     ml_publication_status: mlPublicationStatus,
@@ -742,16 +746,16 @@ export default function SymbolPage({
   const displayForecastPct = staticDisplayPct;
   const displayForecastMethod: DisplayForecastMethod | null = compatDisplayForecast.method;
   const quantileMeta = showingLivePrediction
-    ? livePrediction.response?.source === 'nightly_fallback'
+    ? currentPrediction.response?.source === 'nightly_fallback'
       ? 'Nightly snapshot · spot update unavailable'
-      : `End-of-day research · latest stock price only; options and other inputs remain frozen at ${livePrediction.response?.feature_snapshot_date ?? 'the nightly snapshot'}.`
+      : `End-of-day research · latest stock price only; options and other inputs remain frozen at ${currentPrediction.response?.feature_snapshot_date ?? 'the nightly snapshot'}.`
     : em?.forecast_frozen && (em?.ml_snapshot_date ?? frozenHistoryForecast?.mlSnapshot)
       ? `Final pre-event LightGBM snapshot from ${em?.ml_snapshot_date ?? frozenHistoryForecast?.mlSnapshot} · frozen after earnings.`
       : (em?.ml_snapshot_date ?? frozenHistoryForecast?.mlSnapshot)
         ? `Nightly LightGBM snapshot from ${em?.ml_snapshot_date ?? frozenHistoryForecast?.mlSnapshot}.`
         : 'LightGBM ensemble · range of plausible absolute moves on print day';
   const liveUnavailableReason =
-    predictionMode === 'spot_updated' && livePrediction.status === 'unavailable' ? livePrediction.error : null;
+    predictionMode === 'spot_updated' && currentPrediction.status === 'unavailable' ? currentPrediction.error : null;
 
   const termRows = buildTermRows(data.straddle_features, em?.expiration ?? null);
   const hasOptionsEvidence = Boolean(
@@ -821,7 +825,7 @@ export default function SymbolPage({
             mode={predictionMode}
             onModeChange={setPredictionMode}
             spotUpdateDisabled={livePredictionRequest == null}
-            spotUpdateStatus={livePrediction.status}
+            spotUpdateStatus={currentPrediction.status}
             modelMeta={quantileMeta}
             unavailableReason={liveUnavailableReason}
           />

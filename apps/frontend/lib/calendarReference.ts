@@ -42,8 +42,6 @@ export type CalendarOverlayMetadata<TMetadata extends { as_of_date?: string }> =
     research_as_of_date?: string | null;
   };
 
-const KNOWN_SESSIONS = new Set(['bmo', 'amc', 'dmh']);
-
 type LegacyForecastOverlay = {
   display_forecast_pct?: number | null;
   display_forecast_method?: 'ml' | 'ml_unavailable' | 'options_math' | 'options_indicative' | 'straddle_implied' | 'historical' | 'historical_prior' | null;
@@ -153,22 +151,10 @@ export function mergeCalendarReference<
     .map((event): CalendarOverlayEvent<TEvent> => {
       const referenceTiming = normalizeCalendarTiming(event.timing);
       const researchMatch = researchByTickerDate.get(`${event.ticker}|${event.earnings_date}`);
-      const researchTiming = normalizeCalendarTiming(researchMatch?.timing);
-      const referenceSessionKnown = KNOWN_SESSIONS.has(referenceTiming);
-      const researchSessionKnown = KNOWN_SESSIONS.has(researchTiming);
-      // Same ticker+date is the same event. A known BMO/AMC/DMH disagreement
-      // is a different reaction window, so those metrics stay fail-closed.
-      // Unknown is missing session evidence, not a conflicting value: overlay
-      // when both sides are unknown, or when research has a known session the
-      // reference does not contradict.
-      const knownSessionConflict =
-        referenceSessionKnown && researchSessionKnown && referenceTiming !== researchTiming;
-      const sessionsCompatible =
-        researchMatch != null &&
-        !knownSessionConflict &&
-        (researchSessionKnown || !referenceSessionKnown);
-
-      if (researchMatch && sessionsCompatible) {
+      const matchedTiming = matchedResearchTiming(
+        researchMatch?.ticker, researchMatch?.earnings_date, researchMatch?.timing, event,
+      );
+      if (researchMatch && matchedTiming !== null) {
         const forecast = researchMatch as TEvent & LegacyForecastOverlay;
         const compatForecast = resolveDisplayForecastCompat(forecast);
         const useLegacyPrior = forecast.display_forecast_method == null
@@ -184,14 +170,7 @@ export function mergeCalendarReference<
           ...displayCompat,
           ticker: event.ticker,
           earnings_date: event.earnings_date,
-          // A known reference session remains authoritative. When the reference
-          // is unknown, retain a known research session so the row stays in
-          // the correct BMO/AMC/DMH group together with its matched metrics.
-          timing: referenceSessionKnown
-            ? referenceTiming
-            : researchSessionKnown
-              ? researchTiming
-              : referenceTiming,
+          timing: matchedTiming,
         };
       }
 
@@ -287,15 +266,20 @@ export function displayEarningsDate(args: {
   return dates.sort().at(-1) ?? null;
 }
 
-export function researchMatchesPublishedDate(
+/** With a published event, the ticker, date and any known session must match.
+ * Without a reference, retain the research session. */
+export function matchedResearchTiming(
+  researchTicker: string | null | undefined,
   researchDate: string | null | undefined,
-  publishedDate: string | null | undefined,
-): boolean {
-  return Boolean(
-    researchDate &&
-      publishedDate &&
-      researchDate.slice(0, 10) === publishedDate.slice(0, 10),
-  );
+  researchTiming: string | null | undefined,
+  published: CalendarReferenceEvent | null | undefined,
+): ReturnType<typeof normalizeCalendarTiming> | null {
+  const timing = normalizeCalendarTiming(researchTiming);
+  if (!published) return timing;
+  if (!researchTicker || researchTicker.toUpperCase() !== published.ticker.toUpperCase()) return null;
+  if (!researchDate || researchDate.slice(0, 10) !== published.earnings_date.slice(0, 10)) return null;
+  const publishedTiming = normalizeCalendarTiming(published.timing);
+  return publishedTiming === 'unknown' || publishedTiming === timing ? timing : null;
 }
 
 /** Whole days until `iso`. Null when missing or already in the past so a
