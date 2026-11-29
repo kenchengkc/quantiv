@@ -4,6 +4,7 @@
   "spot_price": 113.0,
   "expected_move": {
     "earnings_date": "2026-12-10",
+    "timing": "after_market_close",
     "expiration": "2026-12-11",
     "dte": 14,
     "lead_time_days": 13,
@@ -24,7 +25,6 @@
     "fallback_reason": null,
     "historical_event_count": null,
     "hist_move_med_4q": 0.105109,
-    "timing": "unknown",
     "ml_publication_status": "held",
     "ml_publication_reason": "no_eligible_current_forecast"
   },
@@ -158,28 +158,10 @@
       "rev_surprise_pct": -0.021614,
       "realized_target_protocol": "quantiv.session-reaction.v2",
       "realized_label_source": "ohlcv_session_close",
-      "em_ml_pct": 0.072404,
-      "em_ml_abs": 10.313999,
-      "correction_factor": 0.463141,
-      "model_horizon": 2,
-      "ml_snapshot_date": "2026-09-08",
-      "forecast_id": "a640bc9a8369f27c362613946051237f01ccc128ff93e875faabc270ded37cb6",
-      "forecast_model_bundle_id": "4d1ab76dc3401072f1c9a809c71aa76d0c905e5117f7d98d31928219a79a8b78",
-      "forecast_scored_at": "2026-09-09T15:11:34.665957",
-      "forecast_feature_cutoff_at": "2026-09-09T20:00:00+00:00",
-      "forecast_prediction_deadline_at": "2026-09-10T04:00:00+00:00",
-      "forecast_feature_snapshot_at": "2026-09-08T20:00:00+00:00",
-      "forecast_feature_hash": "d481713f0111492be4fa3275434d4f576fe4dba2cd78d7604c9e073c503a8d06",
-      "forecast_frozen_eligible": true,
-      "p10": 0.014126,
-      "p25": 0.034733,
-      "p50": 0.070571,
-      "p75": 0.137166,
-      "p90": 0.223027,
-      "display_forecast_pct": 0.072404,
-      "display_forecast_method": "ml",
-      "display_forecast_as_of": "2026-09-08",
-      "ml_status": "available",
+      "display_forecast_pct": 0.202744,
+      "display_forecast_method": "options_math",
+      "display_forecast_as_of": "2026-09-09",
+      "ml_status": "unavailable_event",
       "options_status": "decision_eligible",
       "fallback_reason": null,
       "forecast_frozen": true
@@ -485,6 +467,7 @@
     }
   ],
   "next_earnings": "2026-12-10",
+  "next_earnings_timing": "unknown",
   "vol_regime": {
     "iv_current": 0.8349,
     "iv_rank": 0.699766,
@@ -494,6 +477,5 @@
     "hv_rank": 0.771152,
     "iv_mom_week": -0.0195,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "unknown"
+  }
 }

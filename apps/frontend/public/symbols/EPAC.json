@@ -4,6 +4,7 @@
   "spot_price": 39.32,
   "expected_move": {
     "earnings_date": "2026-12-16",
+    "timing": "after_market_close",
     "display_forecast_pct": 0.08315876805207972,
     "display_forecast_method": "historical",
     "display_forecast_as_of": "2026-11-27",
@@ -12,7 +13,6 @@
     "fallback_reason": "quote_quality",
     "historical_event_count": 4,
     "hist_move_med_4q": 0.083159,
-    "timing": "unknown",
     "ml_publication_status": "held",
     "ml_publication_reason": "no_eligible_current_forecast",
     "em_method": "historical"
@@ -353,6 +353,7 @@
     }
   ],
   "next_earnings": "2026-12-16",
+  "next_earnings_timing": "unknown",
   "vol_regime": {
     "iv_current": 0.3649,
     "iv_rank": 0.350376,
@@ -362,6 +363,5 @@
     "hv_rank": 1.0,
     "iv_mom_week": -0.1654,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "unknown"
+  }
 }

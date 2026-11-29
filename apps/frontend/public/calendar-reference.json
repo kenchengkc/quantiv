@@ -556,11 +556,6 @@
       "timing": "unknown"
     },
     {
-      "earnings_date": "2026-11-26",
-      "ticker": "HUBG",
-      "timing": "unknown"
-    },
-    {
       "earnings_date": "2026-11-30",
       "ticker": "BOSC",
       "timing": "bmo"
@@ -762,6 +757,11 @@
     },
     {
       "earnings_date": "2026-12-03",
+      "ticker": "HUBG",
+      "timing": "unknown"
+    },
+    {
+      "earnings_date": "2026-12-03",
       "ticker": "KR",
       "timing": "unknown"
     },
@@ -931,6 +931,11 @@
       "timing": "unknown"
     },
     {
+      "earnings_date": "2026-12-08",
+      "ticker": "YEXT",
+      "timing": "bmo"
+    },
+    {
       "earnings_date": "2026-12-09",
       "ticker": "ADBE",
       "timing": "unknown"
@@ -949,6 +954,21 @@
       "earnings_date": "2026-12-09",
       "ticker": "CPB",
       "timing": "unknown"
+    },
+    {
+      "earnings_date": "2026-12-09",
+      "ticker": "DAKT",
+      "timing": "amc"
+    },
+    {
+      "earnings_date": "2026-12-09",
+      "ticker": "JACK",
+      "timing": "amc"
+    },
+    {
+      "earnings_date": "2026-12-09",
+      "ticker": "KEQU",
+      "timing": "amc"
     },
     {
       "earnings_date": "2026-12-09",
@@ -982,8 +1002,18 @@
     },
     {
       "earnings_date": "2026-12-10",
+      "ticker": "LOVE",
+      "timing": "bmo"
+    },
+    {
+      "earnings_date": "2026-12-10",
       "ticker": "NX",
       "timing": "unknown"
+    },
+    {
+      "earnings_date": "2026-12-10",
+      "ticker": "RENT",
+      "timing": "bmo"
     },
     {
       "earnings_date": "2026-12-10",
@@ -991,9 +1021,24 @@
       "timing": "unknown"
     },
     {
+      "earnings_date": "2026-12-10",
+      "ticker": "VRA",
+      "timing": "bmo"
+    },
+    {
+      "earnings_date": "2026-12-11",
+      "ticker": "JOUT",
+      "timing": "bmo"
+    },
+    {
       "earnings_date": "2026-12-14",
       "ticker": "ORCL",
       "timing": "unknown"
+    },
+    {
+      "earnings_date": "2026-12-15",
+      "ticker": "GNSS",
+      "timing": "amc"
     },
     {
       "earnings_date": "2026-12-15",
@@ -1111,19 +1156,19 @@
       "timing": "unknown"
     }
   ],
-  "observed_at": "2026-11-28T07:51:37Z",
-  "receipt_id": "4cf4dfb0f6701bd9f607a5ec5130b651efe4d927da2dc16bf06427ca923effdd",
-  "release_id": "627cdb56d6d86c92c6e5a2329ed2d1d4b8d3d7bee1f5811aff0bb392e8642652",
+  "observed_at": "2026-11-29T07:10:36Z",
+  "receipt_id": "0401c898864b3774608c81d8d281025c8275a428561cd24e88dd0e9952544161",
+  "release_id": "cccb20fa5211d8ea329d4a4900f2b7e96b96adfa61555d1204b7be49b37f2d68",
   "schema": "quantiv.calendar-reference.v1",
-  "source_file_sha256": "440ec15a0f63d9e88580fbbb296a38a41be1257917770bf9124695296b8e9a8d",
-  "source_revision": "e78b7c671c79c0c6c82222bc01d8830e0f446ab7",
+  "source_file_sha256": "549b0557ec4f91e7b5b11c0fbcf1ba7856321444323525c1705d516c21f3a56d",
+  "source_revision": "e324117aa329b5943c6b9dd93ff7b41f1c5bfed8",
   "universe": {
-    "id": "fcba153b18d299d5cdb7e5f5029fcfd6aea05049216e2eed51db260f21336647",
+    "id": "2dd0494558dccb5987d2fb83b29287bdd197c23edd61ce3669d97189c0ae0a29",
     "schema": "quantiv.frontend-symbol-universe.v1",
-    "size": 2382
+    "size": 2391
   },
   "window": {
-    "end": "2026-12-19",
+    "end": "2026-12-20",
     "start": "2026-11-16"
   }
 }

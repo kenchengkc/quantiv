@@ -4,14 +4,15 @@
   "spot_price": 1.19,
   "expected_move": {
     "earnings_date": "2026-12-08",
+    "timing": "bmo",
     "em_ml_pct": 0.067817,
     "em_ml_abs": 0.080702,
     "model_horizon": 11,
     "intervals_calibrated": true,
     "ml_snapshot_date": "2026-11-27",
-    "forecast_id": "a1a8da942a27ee0f4dcb4c63bb9cbd250af9f0cec0580cd4cd2e57e92ce64799",
+    "forecast_id": "4ef1b633599b1a5745a6255a9327d8e0679ed7e067d1aab04414d8ea914ac57e",
     "forecast_model_bundle_id": "b593506618728c14a8bc13660fa7c6a373ba595566ee5bee01e59eed93083881",
-    "forecast_scored_at": "2026-11-28T08:32:11.791760+00:00",
+    "forecast_scored_at": "2026-11-29T07:56:17.280761+00:00",
     "forecast_feature_cutoff_at": "2026-12-07T21:00:00+00:00",
     "forecast_prediction_deadline_at": "2026-12-08T05:00:00+00:00",
     "forecast_feature_snapshot_at": "2026-11-27T18:00:00+00:00",
@@ -31,7 +32,6 @@
     "fallback_reason": null,
     "historical_event_count": null,
     "hist_move_med_4q": 0.031257,
-    "timing": "bmo",
     "ml_publication_status": "eligible"
   },
   "straddle_features": [],
@@ -213,6 +213,6 @@
     }
   ],
   "next_earnings": "2026-12-08",
-  "vol_regime": null,
-  "next_earnings_timing": "bmo"
+  "next_earnings_timing": "bmo",
+  "vol_regime": null
 }

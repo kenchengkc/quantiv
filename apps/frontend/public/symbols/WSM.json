@@ -134,8 +134,8 @@
       "options_status": "decision_eligible",
       "fallback_reason": null,
       "forecast_frozen": true,
-      "intervals_calibrated": true,
-      "ml_publication_status": "eligible"
+      "ml_publication_status": "eligible",
+      "intervals_calibrated": true
     },
     {
       "date": "2026-08-26",
@@ -463,6 +463,7 @@
     }
   ],
   "next_earnings": "2026-11-19",
+  "next_earnings_timing": "bmo",
   "vol_regime": {
     "iv_current": 0.377,
     "iv_rank": 0.249647,
@@ -472,6 +473,5 @@
     "hv_rank": 0.965793,
     "iv_mom_week": -0.052,
     "iv_mom_month": null
-  },
-  "next_earnings_timing": "bmo"
+  }
 }

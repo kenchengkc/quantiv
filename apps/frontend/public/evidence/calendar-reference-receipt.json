@@ -1,37 +1,37 @@
 {
-  "deduplicated_event_count": 27,
-  "event_count": 222,
+  "deduplicated_event_count": 28,
+  "event_count": 231,
   "integrity": {
-    "baseline_sha256": "9d6a9c1686834a6300b061193972642b3a0fdac3c56914a28ec77263012965be",
+    "baseline_sha256": "440ec15a0f63d9e88580fbbb296a38a41be1257917770bf9124695296b8e9a8d",
     "status": "passed",
-    "stdout_sha256": "4f8cd0320f67fe83b3ad5480e470767806e1e206f221b742170534c8ac5e4146"
+    "stdout_sha256": "710e7e388b67ae344824df4202a5453e32c0c913fc4b3b63cfc829db94ba06a8"
   },
-  "observed_at": "2026-11-28T07:51:37Z",
-  "receipt_id": "4cf4dfb0f6701bd9f607a5ec5130b651efe4d927da2dc16bf06427ca923effdd",
-  "release_id": "627cdb56d6d86c92c6e5a2329ed2d1d4b8d3d7bee1f5811aff0bb392e8642652",
+  "observed_at": "2026-11-29T07:10:36Z",
+  "receipt_id": "0401c898864b3774608c81d8d281025c8275a428561cd24e88dd0e9952544161",
+  "release_id": "cccb20fa5211d8ea329d4a4900f2b7e96b96adfa61555d1204b7be49b37f2d68",
   "schema": "quantiv.calendar-reference-receipt.v1",
   "source_evidence": [
     {
       "date_max": "2028-10-10",
       "date_min": "2020-01-22",
-      "metadata_sha256": "0ff5c58e152ced4e6ab6492954e2483a78bd042e745d340279b2c1d30f0b670e",
-      "observed_at": "2026-11-28T07:51:27.516052Z",
+      "metadata_sha256": "8bdee044af7c00c133dd05bff49fca6b8430e5233baa733bdb4613bcaca47ba7",
+      "observed_at": "2026-11-29T07:10:26.707903Z",
       "provider": "dolthub",
-      "rows": 129212,
-      "symbols": 7425
+      "rows": 129306,
+      "symbols": 7426
     },
     {
-      "from": "2026-10-29",
-      "metadata_sha256": "eb31f941376d32724533e0122a89db500f596a090d499a7a528a475b945f4e65",
-      "observed_at": "2026-11-28T07:51:37Z",
+      "from": "2026-10-30",
+      "metadata_sha256": "fc0c3c7e66f31ac9c8371bb87a1b5f30a8856b97491b184c636962c3c6b18220",
+      "observed_at": "2026-11-29T07:10:36Z",
       "provider": "fmp",
-      "to": "2027-01-27"
+      "to": "2027-01-28"
     }
   ],
   "source_file": {
     "path": "data/earnings_calendar.csv",
-    "sha256": "440ec15a0f63d9e88580fbbb296a38a41be1257917770bf9124695296b8e9a8d"
+    "sha256": "549b0557ec4f91e7b5b11c0fbcf1ba7856321444323525c1705d516c21f3a56d"
   },
-  "source_revision": "e78b7c671c79c0c6c82222bc01d8830e0f446ab7",
-  "universe_id": "fcba153b18d299d5cdb7e5f5029fcfd6aea05049216e2eed51db260f21336647"
+  "source_revision": "e324117aa329b5943c6b9dd93ff7b41f1c5bfed8",
+  "universe_id": "2dd0494558dccb5987d2fb83b29287bdd197c23edd61ce3669d97189c0ae0a29"
 }
