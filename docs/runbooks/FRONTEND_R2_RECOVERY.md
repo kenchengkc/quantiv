@@ -26,6 +26,12 @@ Record before changing pointers:
 
 Do not advance a pointer simply because an object has a later timestamp.
 
+## Read a publication attempt
+
+The `frontend-publication-control` workflow artifact includes `attempt.json` with the checkout revision and outcome. `published` means a new deployment pointer passed remote readback. `unchanged` means the publisher verified the same Git pin, remote archive, manifest, and discovery pointer. The pin retains the revision that originally published those bytes. Use `attempt.json` to find the revision that ran the check.
+
+A manual rerun performs the same verification. It restores missing immutable objects and repairs a missing or stale discovery pointer from the verified release. A successful remote repair records `repaired` and preserves the Git pin. If R2 promotion succeeded but the Git push failed, a retry verifies the stored release and pins its original publishing revision. This records `published` and leaves the existing discovery pointer intact. A failed validation, readback, or immutable byte comparison records `failed` if the publisher started. Check the workflow logs for the affected object.
+
 ## Immutable publication failure
 
 If upload of an immutable archive or manifest fails:

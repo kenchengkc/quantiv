@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build, verify, pin, and materialize immutable frontend publication releases.
+"""Build, verify, publish, pin, and materialize immutable frontend releases.
 
 The release contains generated browser-safe files beneath ``apps/frontend/public``
 except ``brand/``, which is source-controlled static design material. A logical
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+import filecmp
 import gzip
 import hashlib
 import io
@@ -22,6 +23,8 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import subprocess
+import sys
 import tarfile
 import tempfile
 from typing import Any
@@ -202,6 +205,12 @@ def write_deployment_pointer(
     source_revision: str | None = None,
 ) -> dict[str, Any]:
     """Verify and pin the immutable release for deterministic deployment."""
+    pinned = _verified_deployment_pointer(output_dir, source_revision)
+    _atomic_json(deployment_pointer, pinned)
+    return pinned
+
+
+def _verified_deployment_pointer(output_dir: Path, source_revision: str | None) -> dict:
     # ``pin`` is a standalone control-plane primitive as well as a publisher
     # sub-step. Keep it fail-closed even when a caller bypasses r2_push_frontend.sh.
     verify_release(output_dir)
@@ -229,8 +238,110 @@ def write_deployment_pointer(
     }
     if resolved_source_revision:
         pinned["source_revision"] = str(resolved_source_revision)
-    _atomic_json(deployment_pointer, pinned)
     return pinned
+
+
+def _download_object(remote: str, target: Path, *, allow_missing: bool = False) -> bool:
+    # Force a fresh download even on a retry with matching size or mtime.
+    target.unlink(missing_ok=True)
+    # An absent member is expected for a new release. Preserve diagnostics for
+    # permission and transfer failures without logging expected misses as errors.
+    result = subprocess.run(
+        ["rclone", "copyto", remote, str(target)], text=True,
+        stderr=subprocess.PIPE if allow_missing else None,
+    )
+    if allow_missing and result.returncode in (3, 4):  # directory/file not found
+        return False
+    if result.stderr:
+        sys.stderr.write(result.stderr)
+    result.check_returncode()
+    # S3 may list an absent key as an empty prefix and exit successfully
+    # without creating the destination. A mandatory readback must produce a file.
+    if allow_missing and not target.exists():
+        return False
+    if not target.is_file():
+        raise RuntimeError(f"rclone did not download the expected object: {remote}")
+    return True
+
+
+def _check_readback(expected: Path, downloaded: Path) -> None:
+    if not filecmp.cmp(expected, downloaded, shallow=False):
+        raise RuntimeError(f"remote frontend object differs from verified bytes: {expected.name}")
+
+
+def _upload_verified(source: Path, destination: str, readback: Path, *, immutable: bool) -> None:
+    flag = "--immutable" if immutable else "--ignore-times"
+    subprocess.run(["rclone", "copyto", str(source), destination, flag], check=True)
+    _download_object(destination, readback)
+    _check_readback(source, readback)
+
+
+def _matching_discovery(path: Path, current: dict, *, revision_pinned: bool) -> dict | None:
+    try:
+        previous = json.loads(path.read_bytes())
+        promoted_at = datetime.fromisoformat(previous["promoted_at"])
+    except (ValueError, TypeError, KeyError):
+        return None
+    if promoted_at.utcoffset() is None:
+        return None
+
+    expected = {**current, "promoted_at": previous["promoted_at"]}
+    revision = previous.get("source_revision")
+    if not revision_pinned and isinstance(revision, str) and revision.strip():
+        # R2 may have been promoted before a previous runner could push its Git pin.
+        expected["source_revision"] = revision
+    return previous if previous == expected else None
+
+
+def publish_release(output_dir: Path, deployment_pointer: Path, remote: str) -> str:
+    """Verify remote state, repair missing objects, and advance the Git pin last."""
+    current_path = output_dir / "current.json"
+    current = json.loads(current_path.read_text())
+    candidate = _verified_deployment_pointer(output_dir, current.get("source_revision"))
+    pinned = json.loads(deployment_pointer.read_text()) if deployment_pointer.exists() else {}
+    same_release = pinned.get("release_id") == candidate["release_id"]
+    if same_release:
+        # An immutable release ID must still resolve to the exact pinned digests.
+        # Keep the source revision that first published those bytes.
+        candidate.pop("source_revision", None)
+        current.pop("source_revision", None)
+        if "source_revision" in pinned:
+            candidate["source_revision"] = pinned["source_revision"]
+            current["source_revision"] = pinned["source_revision"]
+        if pinned != candidate:
+            raise RuntimeError("frontend deployment pointer disagrees with verified immutable release")
+
+    members = [candidate["archive"]["path"], candidate["manifest"]["path"]]
+    with tempfile.TemporaryDirectory() as directory:
+        readback = Path(directory) / "readback"
+        to_upload = []
+        for member in members:
+            if _download_object(f"{remote}/{member}", readback, allow_missing=True):
+                _check_readback(output_dir / member, readback)
+            else:
+                to_upload.append(member)
+
+        for member in to_upload:
+            _upload_verified(output_dir / member, f"{remote}/{member}", readback, immutable=True)
+
+        remote_current = f"{remote}/current.json"
+        previous = None
+        if _download_object(remote_current, readback, allow_missing=True):
+            previous = _matching_discovery(readback, current, revision_pinned=same_release)
+        if previous is None:
+            # Promote discovery only after both immutable objects pass remote readback.
+            _atomic_json(current_path, current)
+            _upload_verified(current_path, remote_current, readback, immutable=False)
+        else:
+            # Keep the original promotion in both the control artifact and any recovered Git pin.
+            shutil.copyfile(readback, current_path)
+            if "source_revision" in previous:
+                candidate["source_revision"] = previous["source_revision"]
+
+    if same_release:
+        return "repaired" if to_upload or previous is None else "unchanged"
+    _atomic_json(deployment_pointer, candidate)
+    return "published"
 
 
 def _safe_member_name(name: str) -> str:
@@ -346,12 +457,13 @@ def materialize_release(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "verify", "materialize", "pin"))
+    parser.add_argument("command", choices=("build", "verify", "materialize", "pin", "publish"))
     parser.add_argument("--public-dir", type=Path, default=DEFAULT_PUBLIC_DIR)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--pointer", type=Path, default=None)
     parser.add_argument("--deployment-pointer", type=Path, default=DEFAULT_DEPLOYMENT_POINTER)
     parser.add_argument("--source-revision", default=os.getenv("FRONTEND_SOURCE_REVISION"))
+    parser.add_argument("--remote", help="rclone destination for the frontend release namespace")
     args = parser.parse_args()
 
     if args.command == "build":
@@ -373,6 +485,10 @@ def main() -> int:
             f"Verified frontend release {result['release_id']}: "
             f"{result['files']:,} files, {result['bytes']:,} bytes"
         )
+    elif args.command == "publish":
+        if not args.remote:
+            parser.error("publish requires --remote")
+        print(publish_release(args.output_dir, args.deployment_pointer, args.remote))
     elif args.command == "pin":
         result = write_deployment_pointer(
             args.output_dir,
