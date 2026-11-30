@@ -1,0 +1,37 @@
+name: Cache verified frontend release
+description: Verify the pinned release and save its two immutable objects for CI
+inputs:
+  objects:
+    description: Published object directory (omit to fetch from R2)
+    required: false
+    default: ""
+  r2-account-id:
+    description: R2 account used for a fresh download on main
+    required: false
+  r2-access-key-id:
+    description: R2 access key used for a fresh download on main
+    required: false
+  r2-secret-access-key:
+    description: R2 secret key used for a fresh download on main
+    required: false
+runs:
+  using: composite
+  steps:
+    - name: Verify release and prepare public objects
+      shell: bash
+      env:
+        R2_ACCOUNT_ID: ${{ inputs.r2-account-id }}
+        R2_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        R2_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
+        FRONTEND_RELEASE_OBJECTS_DIR: ${{ inputs.objects }}
+        FRONTEND_RELEASE_SAVE_OBJECTS_DIR: ${{ runner.temp }}/quantiv-frontend-release
+        PUBLIC_DIR: ${{ runner.temp }}/quantiv-verified-public
+      run: |
+        # GitHub caches entire directories. Require a fresh directory so the
+        # cache contains exactly the two objects selected by the verified pin.
+        mkdir "$FRONTEND_RELEASE_SAVE_OBJECTS_DIR"
+        bash scripts/materialize_frontend_release.sh
+    - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/quantiv-frontend-release
+        key: frontend-release-v1-${{ hashFiles('apps/frontend/frontend-release.json') }}

@@ -194,7 +194,9 @@ def _load_release(
     calculated = _canonical_id(identity)
     if calculated != pointer.get("release_id") or calculated != manifest.get("release_id"):
         raise RuntimeError("frontend release pointer/manifest identity mismatch")
-    archive_path = output_dir / str(manifest["archive"]["path"])
+    if manifest["archive"]["path"] != f"releases/{calculated}.tar.gz":
+        raise RuntimeError("frontend manifest archive path does not match release_id")
+    archive_path = output_dir / manifest["archive"]["path"]
     return pointer, manifest, archive_path
 
 
@@ -405,13 +407,13 @@ def materialize_release(
     public_dir: Path = DEFAULT_PUBLIC_DIR,
     pointer_path: Path | None = None,
 ) -> dict[str, Any]:
+    (public_dir / PUBLIC_MANIFEST).unlink(missing_ok=True)
     result = verify_release(output_dir, pointer_path)
     _, manifest, archive_path = _load_release(output_dir, pointer_path)
     expected = {str(item["path"]) for item in manifest.get("files") or []}
     if PUBLIC_MANIFEST in expected:
         raise RuntimeError("frontend archive contains reserved deployment manifest")
     public_dir.mkdir(parents=True, exist_ok=True)
-    (public_dir / PUBLIC_MANIFEST).unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="quantiv-frontend-release-") as tmp:
         temp_root = Path(tmp)
         with tarfile.open(archive_path, mode="r:gz") as tar:

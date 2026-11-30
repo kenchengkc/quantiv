@@ -55,14 +55,16 @@ In October 2026, Quantiv had 120,000+ earnings records, 10,000+ searchable ticke
 
 ## Run the site locally
 
-With Node.js 24 installed, run these commands from the repository root.
+With Node.js 24 and a local rclone remote named `r2` configured for read access to the frontend release, run these commands from the repository root.
 
 ```bash
 npm ci
-npm run dev
+RCLONE_BIN=rclone npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The repository includes calendar data. For sign-in, copy `.env.example` to `config/.env.local` and add your Clerk development keys. To save watchlists, set `DATABASE_URL` to your Postgres connection string. [Environment settings](.env.example)
+Open [localhost:3000](http://localhost:3000). The dev server restores the calendar and ticker data pinned by the checkout. For an offline session, you can verify a previously downloaded release or explicitly use local fixtures. [Artifact materialization](docs/runbooks/ARTIFACT_MATERIALIZATION.md)
+
+For sign-in, copy `.env.example` to `config/.env.local` and add your Clerk development keys. To save watchlists, set `DATABASE_URL` to your Postgres connection string. [Environment settings](.env.example)
 
 Run the frontend checks from the same directory.
 

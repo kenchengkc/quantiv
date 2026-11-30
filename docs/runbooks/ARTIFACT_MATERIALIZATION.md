@@ -19,15 +19,24 @@ Publication is pointer-last: immutable `runtime-state/releases/<release-id>.tar.
 
 ## Local development
 
-Local workflows may use small committed fixtures or explicitly downloaded snapshots. Local convenience must not make production depend on mutable generated state committed to Git.
+Both `npm run dev` and `npm run build` first restore the release pinned in `apps/frontend/frontend-release.json`. Set materializer variables in the shell before starting npm. Next.js loads `config/.env.local` later.
+
+- With a local rclone remote named `r2` and read access to the bucket, run `RCLONE_BIN=rclone npm run dev`. The default bucket is `quantiv-data`. Set `R2_BUCKET` for a different bucket.
+- To save a verified pair for offline work, run `RCLONE_BIN=rclone FRONTEND_RELEASE_SAVE_OBJECTS_DIR="$PWD/.tmp/release" bash scripts/materialize_frontend_release.sh`. Then use `FRONTEND_RELEASE_OBJECTS_DIR="$PWD/.tmp/release" npm run dev`. Every restore checks the pair against the checkout's pin and verifies the archive members.
+- To exercise an unverified local fixture, populate `apps/frontend/public/weekly.json` and `apps/frontend/public/symbols/`, then run `FRONTEND_RELEASE_ALLOW_LOCAL_FALLBACK=1 npm run dev` without R2 access. The build logs that it used the fixture and removes any previous release manifest.
+
+## CI checkout data
+
+CI on `main` downloads both immutable objects from R2 and verifies them on every run. It saves only those two public release objects in a GitHub Actions cache keyed by the SHA-256 of the Git deployment pointer. Publication seeds the same default-branch cache for a candidate pin before its pull request runs. Frontend, browser and data-contract jobs retrieve the exact cache entry and verify the release again. These jobs and pull requests receive no R2 credentials.
+
+A cache miss stops the affected check. For a pull request on the current pin, run the **CI** workflow on `main` to repopulate its cache, then rerun the failed check. For a fork based on an older pin, update the branch to the current pin. For a proposed publication pin, rerun its trusted producer to verify and cache the exact candidate. For a cache entry with damaged bytes, delete that exact cache entry before reseeding.
 
 ## Frontend deployment verification
 
 After full archive verification and materialization, the build publishes the exact
 verified manifest at `/frontend-release-manifest.json`. This build-generated file
 is excluded from Git and future release inventories (to avoid recursive identities).
-A credential-free local fallback removes any previous manifest; it must not claim
-to have materialized the pinned release. Production builds need R2 read access.
+Vercel builds require `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` for a bucket-scoped reader. The production environment and `FRONTEND_RELEASE_REQUIRED=1` both force a fresh R2 read. A missing pin, missing object, unavailable reader or failed verification stops the build and clears any previous attestation. Production ignores local object caches and fixture opt-ins. The npm hooks preserve every pinned file. For older releases that omit `research-history.json`, the build adds the display preview derived from verified symbol files. The manifest attests only its listed members.
 
 Production smoke compares the served manifest's byte length and SHA-256 with
 `apps/frontend/frontend-release.json` from the triggering checkout. It then checks

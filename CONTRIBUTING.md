@@ -38,6 +38,8 @@ pytest apps/backend/tests apps/ml/tests -q
 
 ### Frontend
 
+Configure the shell for the Git-pinned frontend release before running the build or Playwright. For a configured local rclone remote, run `export RCLONE_BIN=rclone`. Offline fixture instructions are in the [artifact materialization runbook](docs/runbooks/ARTIFACT_MATERIALIZATION.md).
+
 ```bash
 npm run lint --workspace=apps/frontend
 npm run type-check --workspace=apps/frontend

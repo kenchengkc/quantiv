@@ -1,0 +1,17 @@
+name: Restore verified frontend release
+description: Materialize the exact cached release without R2 credentials
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/quantiv-frontend-release
+        key: frontend-release-v1-${{ hashFiles('apps/frontend/frontend-release.json') }}
+        fail-on-cache-miss: true
+    - name: Verify cached release and prepare the checkout
+      shell: bash
+      env:
+        FRONTEND_RELEASE_OBJECTS_DIR: ${{ runner.temp }}/quantiv-frontend-release
+      run: |
+        bash scripts/materialize_frontend_release.sh
+        echo "FRONTEND_RELEASE_OBJECTS_DIR=$FRONTEND_RELEASE_OBJECTS_DIR" >> "$GITHUB_ENV"
