@@ -23,8 +23,10 @@ from ml.pipeline_validation import validate_forecast_artifact
 from ml.source_coverage import forecast_snapshot_sessions
 
 try:
+    from ticker_lifecycle_sql import market_data_history_filter_sql
     from verify_historical_training_gate import verify_historical_training_gate
 except ModuleNotFoundError:
+    from scripts.ticker_lifecycle_sql import market_data_history_filter_sql
     from scripts.verify_historical_training_gate import verify_historical_training_gate
 
 
@@ -200,17 +202,24 @@ def _shared_sources(data_dir: Path, members: dict, historical: dict, frame: pd.D
         raise RuntimeError("actual forecast event identities differ from the canonical earnings source")
     paths = [str(data_dir / name) for name in members if name.startswith("parquet/ohlcv/")]
     with duckdb.connect() as conn:
+        # Reconciliation counts v_ohlcv after ticker cutovers. Replay its rule on verified members.
+        conn.read_parquet(paths, hive_partitioning=False, union_by_name=True).filter(
+            market_data_history_filter_sql()
+        ).create_view("activation_prices")
         maximum, rows = conn.execute(
-            "SELECT MAX(CAST(date AS DATE)), COUNT(*) FROM read_parquet(?, hive_partitioning=false, union_by_name=true)",
-            [paths],
+            "SELECT MAX(CAST(date AS DATE)), COUNT(*) FROM activation_prices"
         ).fetchone()
+        if str(maximum) != release_source_date or rows != datasets["ohlcv"]["rows"]:
+            raise RuntimeError(
+                "actual immutable OHLCV prices contradict the current source contract: "
+                f"observed {rows} rows through {maximum}, "
+                f"expected {datasets['ohlcv']['rows']} rows through {release_source_date}"
+            )
         prices = conn.execute(
-            "SELECT act_symbol, close FROM read_parquet(?, hive_partitioning=false, union_by_name=true) "
+            "SELECT act_symbol, close FROM activation_prices "
             "WHERE CAST(date AS DATE) = CAST(? AS DATE) AND act_symbol IN (SELECT UNNEST(?))",
-            [paths, expected, sorted(symbols)],
+            [expected, sorted(symbols)],
         ).df()
-    if str(maximum) != release_source_date or rows != datasets["ohlcv"]["rows"]:
-        raise RuntimeError("actual immutable OHLCV prices contradict the current source contract")
     if prices["act_symbol"].duplicated().any() or set(prices["act_symbol"]) != symbols:
         raise RuntimeError("every actual forecast symbol requires one latest-session OHLCV price")
     closes = dict(zip(prices["act_symbol"], prices["close"]))

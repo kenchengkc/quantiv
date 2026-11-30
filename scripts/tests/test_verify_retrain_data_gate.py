@@ -403,6 +403,57 @@ def test_optionless_actual_forecast_uses_current_prices_despite_stale_sparse_opt
     assert result["forecast_validation"]["rows"] == 1
 
 
+@pytest.mark.parametrize("mismatch", [None, "count", "date", "spot", "excluded_spot"])
+def test_scoped_price_evidence_matches_reconciled_ticker_history(scoped_release, mismatch):
+    from scripts.data_release import build_release
+    from scripts.tests.historical_admission_fixtures import publish_action_receipt
+
+    data_dir = scoped_release["data_dir"]
+    path = scoped_release["prices"]
+    # On this session before the November 3 merger, INDV belongs to the
+    # predecessor. The raw SUPN close belongs to a different security.
+    valid = pd.DataFrame({"act_symbol": ["TEST", "INDV"], "date": "2026-09-04", "close": [100., 90.]})
+    excluded = pd.DataFrame({"act_symbol": ["SUPN"], "date": ["2026-09-04"], "close": [100.]})
+    if mismatch == "date":
+        valid.assign(date="2026-09-03").to_parquet(path.with_name("2026-09-03.parquet"), index=False)
+        excluded.to_parquet(path, index=False)
+    else:
+        if mismatch == "spot":
+            valid.loc[valid["act_symbol"] == "TEST", "close"] = 101.
+        pd.concat([valid, excluded], ignore_index=True).to_parquet(path, index=False)
+
+    if mismatch == "excluded_spot":
+        # Give SUPN a real calendar event and action coverage so that only
+        # the source of its matching $100 price can decide the outcome.
+        pd.read_parquet(scoped_release["forecast"]).assign(act_symbol="SUPN").to_parquet(
+            scoped_release["forecast"], index=False)
+        (data_dir / "earnings_calendar.csv").write_text("act_symbol,date,timing\nSUPN,2026-09-08,bmo\n")
+        options = data_dir / "parquet/options_chain/year=2026/month=09/2026-09-03.parquet"
+        pd.DataFrame({"act_symbol": ["SUPN"]}).to_parquet(options, index=False)
+        receipt = json.loads((data_dir / "control/ingestion/corporate_actions/latest.json").read_text())
+        receipt["universe"]["symbols_sha256"] = hashlib.sha256(b"SUPN").hexdigest()
+        publish_action_receipt(data_dir, receipt)
+
+    build_release(data_dir)
+    manifest = json.loads(scoped_release["manifest_path"].read_text())
+    manifest["datasets"]["ohlcv"]["rows"] = 3 if mismatch == "count" else 2
+    _save_scoped_manifest(scoped_release, manifest)
+
+    if mismatch is None:
+        result = _scoped_gate(scoped_release)
+        assert result["status"] == "passed"
+        evidence = result["source_evidence"]["ohlcv"]
+        assert evidence["rows"] == 2
+        assert evidence["source_date"] == "2026-09-04"
+    else:
+        errors = {
+            "count": "OHLCV prices contradict", "date": "OHLCV prices contradict",
+            "spot": "spot price differs", "excluded_spot": "requires one latest-session OHLCV price",
+        }
+        with pytest.raises(RuntimeError, match=errors[mismatch]):
+            _scoped_gate(scoped_release)
+
+
 def test_actual_forecast_admission_accepts_verified_one_session_grace(scoped_release):
     from scripts.data_release import build_release
 
