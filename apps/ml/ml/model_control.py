@@ -1028,17 +1028,17 @@ def shadow_score_report(
             hp, _ = score_bundle_frame(champion_dir, horizon, vectors.loc[mask])
             cp = candidate["em_ml_pct"].to_numpy(dtype=float)
         else:
-            # Validate declared champion vectors rather than silently trusting protocol names.
             champion = champion_forecasts.loc[
                 champion_forecasts["model_horizon"].astype(int) == horizon
             ]
-            marker = _parse_feature_vectors(champion).attrs.get(
-                "feature_protocol", "quantiv.earnings-legacy.v1"
-            )
-            if marker != feature_protocol(_metadata(champion_dir, horizon)):
-                raise ValueError(
-                    "champion shadow forecast feature protocol differs from bundle"
+            if not champion.empty:
+                marker = _parse_feature_vectors(champion).attrs.get(
+                    "feature_protocol", LEGACY_FEATURE_PROTOCOL
                 )
+                if marker != feature_protocol(_metadata(champion_dir, horizon)):
+                    raise ValueError(
+                        "champion shadow forecast feature protocol differs from bundle"
+                    )
             keys = ["act_symbol", "earnings_date", "snapshot_date", "model_horizon"]
             paired = candidate.merge(
                 champion,

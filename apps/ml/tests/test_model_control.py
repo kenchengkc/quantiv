@@ -694,10 +694,36 @@ def test_prospective_evidence_excludes_backfilled_scores_and_matches_snapshot_da
     assert report["evaluation_target_protocol"] == "quantiv.session-reaction.v2"
 
 
+def test_shadow_scoring_reports_a_missing_champion_horizon(tmp_path):
+    from ml.model_control import shadow_score_report
+    from ml.model_protocol import CAUSAL_FEATURE_PROTOCOL
+
+    for horizon in (8, 9):
+        (tmp_path / f"metadata_T{horizon}.json").write_text(
+            json.dumps({"feature_protocol": CAUSAL_FEATURE_PROTOCOL})
+        )
+    challenger = pd.DataFrame({
+        "act_symbol": ["AGX", "TEST"],
+        "earnings_date": pd.to_datetime(["2026-12-03", "2026-12-04"]),
+        "snapshot_date": pd.Timestamp("2026-11-25"),
+        "model_horizon": [8, 9],
+        "em_ml_pct": [0.05, 0.06],
+        "feature_protocol": CAUSAL_FEATURE_PROTOCOL,
+        "feature_vector": '{"feature": 0.4}',
+    })
+    champion = challenger.loc[challenger["model_horizon"] == 9].assign(em_ml_pct=0.07)
+
+    report = shadow_score_report(challenger, tmp_path, champion_forecasts=champion)
+
+    assert report["status"] == "insufficient_data"
+    assert report["issues"] == ["T-8 has no matched finite shadow predictions"]
+    assert report["horizons"]["9"]["rows"] == 1
+    assert report["horizons"]["9"]["mean_absolute_difference"] == pytest.approx(0.01)
+
+
 def test_shadow_scoring_rejects_vectors_built_under_another_protocol(
     tmp_path, monkeypatch
 ):
-    import pytest
     import ml.model_control as control
 
     private, public = _keys(tmp_path)
@@ -705,6 +731,9 @@ def test_shadow_scoring_rejects_vectors_built_under_another_protocol(
     champion = _bundle(tmp_path / "legacy", private, target_shift=0.0)
     frame = pd.DataFrame(
         {
+            "act_symbol": ["TEST"],
+            "earnings_date": [pd.Timestamp("2026-12-01")],
+            "snapshot_date": [pd.Timestamp("2026-11-30")],
             "model_horizon": [1],
             "em_ml_pct": [0.05],
             "feature_protocol": ["quantiv.earnings-causal.v2"],
@@ -713,6 +742,8 @@ def test_shadow_scoring_rejects_vectors_built_under_another_protocol(
     )
     with pytest.raises(ValueError, match="protocol"):
         control.shadow_score_report(frame, champion)
+    with pytest.raises(ValueError, match="champion shadow forecast feature protocol differs"):
+        control.shadow_score_report(frame, champion, champion_forecasts=frame)
 
 
 def test_prediction_ledger_preserves_original_prospective_prediction(tmp_path):
