@@ -249,14 +249,14 @@ Every active reported event is synchronized back to its symbol payload, even
 when its calendar row was already correct. This is necessary because a later
 daily rebuild can replace the symbol projection independently. The restoration
 command validates forecast parity after writing. The daily workflow then runs
-all public-contract checks before committing generated files, and CI checks the
-actual committed corpus. The publisher retains its independent validation gate.
+all public-contract checks before staging the immutable R2 objects. CI verifies
+the proposed Git pin and tests the exact release it names.
 
 For recovery, use `scripts/restore_reported_forecasts.py --apply --today YYYY-MM-DD`
 with the affected release's date, then run `tools/validate_public_contracts.py`.
 Review the generated diff and preserve frozen forecast identities and realized
-results. After merging a verified repair, dispatch `frontend-publication.yml`;
-this publishes the existing corpus without rerunning market-data provider calls.
+results. Run the provider-free recovery workflow to stage the corrected release
+from saved data. Merge its checked deployment-pointer pull request.
 Verify the live release manifest and the affected calendar and symbol files.
 
 ## Options-only catch-up after a delayed source update

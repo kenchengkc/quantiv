@@ -6,7 +6,7 @@ Quantiv's source-level Research Lab must be attributable to immutable bytes that
 
 A production deployment starts from the source-controlled `apps/frontend/frontend-release.json` control object. It pins an exact frontend release ID plus the byte length and SHA-256 of the immutable release manifest stored in R2. `scripts/materialize_frontend_release.sh` retrieves that exact manifest/archive pair, verifies both against the Git pointer, verifies every archive member, materializes the public tree, and writes the verified manifest bytes last as `public/frontend-release-manifest.json`.
 
-Fallback builds do not receive that attestation. When R2 materialization is skipped, the script deliberately deletes `public/frontend-release-manifest.json` before using the source-controlled compatibility corpus.
+An explicitly selected local fixture runs without an attestation. The materializer clears any previous `public/frontend-release-manifest.json` before a new attempt. Production requires verification of the release downloaded from R2.
 
 For a source-level Research Lab response, `/api/research/cohort` now verifies the chain again at the application boundary:
 

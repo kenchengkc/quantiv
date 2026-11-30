@@ -10,7 +10,6 @@ import pytest
 import yaml
 
 from scripts.daily_refresh_claim import evaluate_claim
-from scripts.frontend_publication_gate import evaluate_publication
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = datetime(2026, 10, 1, 17, 0, tzinfo=timezone.utc)
@@ -118,13 +117,11 @@ def test_options_recovery_does_not_claim_normal_daily_ingestion():
 
 
 def test_options_data_only_run_does_not_publish_stale_frontend():
-    result = evaluate_publication(event_name='workflow_run',
-                                 workflow_run={'name': 'Daily data refresh', 'conclusion': 'success',
-                                               'head_branch': 'main', 'event': 'workflow_dispatch'},
-                                 jobs=[{'name': 'options_recovery', 'conclusion': 'success'},
-                                       {'name': 'refresh', 'conclusion': 'skipped'},
-                                       {'name': 'recovery', 'conclusion': 'skipped'}])
-    assert result['should_publish'] is False
+    jobs = yaml.safe_load((ROOT / ".github/workflows/data-refresh.yml").read_text())["jobs"]
+    stage = "./.github/actions/stage-frontend-publication"
+    assert not any(step.get("uses") == stage for step in jobs["options_recovery"]["steps"])
+    for producer in ("refresh", "recovery"):
+        assert any(step.get("uses") == stage for step in jobs[producer]["steps"])
 
 
 def test_options_promotion_never_writes_models_forecasts_calendar_or_runtime(tmp_path):

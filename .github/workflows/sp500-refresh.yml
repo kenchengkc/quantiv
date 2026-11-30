@@ -16,11 +16,15 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -102,3 +106,6 @@ jobs:
               --title "chore(data): refresh S&P 500 constituents" \
               --body-file "$RUNNER_TEMP/sp500-pr-body.md"
           fi
+          # A PR opened with GITHUB_TOKEN may require approval to start its checks.
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          gh workflow run security.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"

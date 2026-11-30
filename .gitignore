@@ -121,8 +121,11 @@ pids
 *.seed
 *.pid.lock
 
+# The frontend build restores these generated files from its Git-pinned R2 release.
+/apps/frontend/public/*
+!/apps/frontend/public/brand/
+
 # Coverage / caches
-apps/frontend/public/frontend-release-manifest.json
 coverage/
 *.lcov
 .nyc_output

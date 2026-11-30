@@ -2,7 +2,7 @@
 """Recover point-in-time forecasts for already-reported earnings events.
 
 The frontend rebuild cannot recompute an earnings forecast after the event. This
-tool walks prior committed week bundles and restores the strongest pre-event
+tool walks prior pinned releases and legacy Git week bundles to restore the strongest pre-event
 forecast that Quantiv actually published for each reported event:
 
     frozen ML forecast > IV-based options forecast > strict straddle.
@@ -19,9 +19,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+import tempfile
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +37,7 @@ for package_root in (REPO_ROOT / "tools", REPO_ROOT / "apps" / "ml"):
     if str(package_root) not in sys.path:
         sys.path.insert(0, str(package_root))
 from frontend_data.payloads import build_screener_payload  # noqa: E402
+from frontend_data.shared import WEEK_OFFSETS  # noqa: E402
 from frontend_data.forecast_artifacts import has_reported_actuals, load_reported_event_keys  # noqa: E402
 from calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing  # noqa: E402
 from event_forecast_ledger import EASTERN, event_cutoffs  # noqa: E402
@@ -210,6 +213,58 @@ def _commit_at(commit: str) -> datetime | None:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed
+
+
+def _pinned_week_history(membership: dict, today: date) -> dict[str, list[tuple[datetime, bytes]]]:
+    """Read the immutable bytes named by merged pins during the active weeks' publication window."""
+    dates = {date.fromisoformat(day) for _, day in membership if day <= today.isoformat()}
+    weeks = {day - timedelta(days=day.weekday()) for day in dates}
+    if not weeks:
+        return {}
+    eviction = _git("log", "--first-parent", "-1", "--diff-filter=D", "--format=%H",
+                    "--", "apps/frontend/public/weekly.json").decode().strip()
+    if not eviction:
+        return {}
+    # A week first enters the builder max(WEEK_OFFSETS) Mondays in advance.
+    # Include Sunday UTC to cover its local-date boundary.
+    since = min(weeks) - timedelta(weeks=max(WEEK_OFFSETS), days=1)
+    pin_path = "apps/frontend/frontend-release.json"
+    commits = _git("log", "--first-parent", "--reverse", "--format=%H %cI",
+                   f"--since={since}T00:00:00Z", f"{eviction}^..HEAD", "--", pin_path)
+    history: dict[str, list[tuple[datetime, bytes]]] = {}
+    seen_releases: set[bytes] = set()
+    with tempfile.TemporaryDirectory(prefix="quantiv-week-history-") as directory:
+        public = Path(directory) / "public"
+        pointer = Path(directory) / "frontend-release.json"
+        for line in commits.decode().splitlines():
+            revision, stamp = line.split()
+            pin = _git("show", f"{revision}:{pin_path}")
+            if pin in seen_releases:
+                continue
+            seen_releases.add(pin)
+            pointer.write_bytes(pin)
+            env = {**os.environ, "FRONTEND_DEPLOYMENT_POINTER": str(pointer),
+                   "PUBLIC_DIR": str(public), "RCLONE_BIN": os.environ.get("RCLONE_BIN", "rclone"),
+                   "FRONTEND_RELEASE_REQUIRED": "1"}
+            subprocess.run(["bash", "scripts/materialize_frontend_release.sh"], cwd=REPO_ROOT,
+                           env=env, check=True)
+            for monday in weeks:
+                path = public / "weeks" / f"{monday}.json"
+                if path.is_file():
+                    entries = history.setdefault(path.name, [])
+                    content = path.read_bytes()
+                    if not entries or entries[-1][1] != content:
+                        entries.append((datetime.fromisoformat(stamp), content))
+    return history
+
+
+def _week_publications(path: Path, pinned_weeks: list[tuple[datetime, bytes]]):
+    for stamp, content in reversed(pinned_weeks):
+        yield stamp, json.loads(content)
+    for revision in _history(path):
+        bundle = _bundle_at(revision, path)
+        if bundle:
+            yield _commit_at(revision), bundle
 
 
 def _published_before_deadline(event: dict) -> bool:
@@ -621,6 +676,7 @@ def recover_week(
     apply: bool,
     *,
     now: datetime | None = None,
+    pinned_weeks: list[tuple[datetime, bytes]] | None = None,
 ) -> dict[EventKey, dict]:
     bundle = json.loads(path.read_text(encoding="utf-8"))
     events = bundle.get("events") or []
@@ -657,11 +713,7 @@ def recover_week(
     for key in targets:
         if key in by_key:
             consider_options(key, by_key[key])
-    for commit in _history(path):
-        historical = _bundle_at(commit, path)
-        if not historical:
-            continue
-        published_at = _commit_at(commit)
+    for published_at, historical in _week_publications(path, pinned_weeks or []):
         for raw_event in historical.get("events") or []:
             event = dict(raw_event)
             if published_at is not None:
@@ -955,11 +1007,13 @@ def _republish_manifest_and_screener() -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--apply", action="store_true", help="write repaired public payloads")
+    ap.add_argument("--r2-history", action="store_true", help="include verified historical releases from R2")
     ap.add_argument("--today", help="override the reported cutoff (YYYY-MM-DD)")
     args = ap.parse_args()
 
     today = date.fromisoformat(args.today) if args.today else date.today()
     membership, window = _load_reference_membership()
+    history = _pinned_week_history(membership, today) if args.r2_history else {}
     print(
         f"calendar-reference window {window['start']}..{window['end']} "
         f"({len(membership)} events), reported cutoff {today.isoformat()}"
@@ -973,7 +1027,7 @@ def main() -> int:
     for path in sorted(WEEKS_DIR.glob("*.json")):
         if path.name == "manifest.json":
             continue
-        repaired = recover_week(path, membership, today, args.apply)
+        repaired = recover_week(path, membership, today, args.apply, pinned_weeks=history.get(path.name))
         bundle = json.loads(path.read_text(encoding="utf-8"))
         events = bundle.get("events") or []
         retained = [e for e in events if (e["ticker"], e["earnings_date"]) not in superseded]

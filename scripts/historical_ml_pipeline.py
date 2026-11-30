@@ -297,7 +297,7 @@ def activate(data: Path, bundle_id: str):
     _run("bash", "scripts/r2_push.sh", "--forecasts-only")
     environment = {**os.environ, "MODEL_PUBLICATION_FORECAST_PATH": production}
     _run("bash", "scripts/run_provider_free.sh", sys.executable, "tools/build_frontend_data.py", "--verify-model-publication", env=environment)
-    _python("scripts/restore_reported_forecasts.py", "--apply")
+    _python("scripts/restore_reported_forecasts.py", "--apply", "--r2-history")
     _python("tools/build_control_plane_snapshot.py")
     _python("tools/validate_public_contracts.py")
 

@@ -22,6 +22,7 @@ import io
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import subprocess
 import sys
@@ -295,8 +296,54 @@ def _matching_discovery(path: Path, current: dict, *, revision_pinned: bool) -> 
     return previous if previous == expected else None
 
 
-def publish_release(output_dir: Path, deployment_pointer: Path, remote: str) -> str:
-    """Verify remote state, repair missing objects, and advance the Git pin last."""
+def _promote_discovery(current_path: Path, current: dict, remote: str, readback: Path,
+                       *, revision_pinned: bool) -> dict | None:
+    destination = f"{remote}/current.json"
+    if _download_object(destination, readback, allow_missing=True):
+        previous = _matching_discovery(readback, current, revision_pinned=revision_pinned)
+        if previous is not None:
+            shutil.copyfile(readback, current_path)
+            return previous
+    _atomic_json(current_path, current)
+    _upload_verified(current_path, destination, readback, immutable=False)
+    return None
+
+
+def promote_pinned_release(deployment_pointer: Path, remote: str) -> str:
+    """Advance discovery only when the stored objects reproduce the entire merged Git pin."""
+    pin = json.loads(deployment_pointer.read_text())
+    release_id = pin["release_id"]
+    if not isinstance(release_id, str) or not re.fullmatch(r"[a-f0-9]{64}", release_id):
+        raise ValueError("invalid frontend release_id")
+    manifest_path = f"manifests/{release_id}.json"
+    current = {
+        "schema": POINTER_SCHEMA,
+        "release_id": release_id,
+        "manifest": manifest_path,
+        "promoted_at": datetime.now(timezone.utc).isoformat(),
+    }
+    if "source_revision" in pin:
+        current["source_revision"] = pin["source_revision"]
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        for member in (manifest_path, f"releases/{release_id}.tar.gz"):
+            local = root / member
+            local.parent.mkdir()
+            _download_object(f"{remote}/{member}", local)
+        pointer_path = root / "current.json"
+        _atomic_json(pointer_path, current)
+        if _verified_deployment_pointer(root, current.get("source_revision")) != pin:
+            raise RuntimeError("merged frontend deployment pointer disagrees with verified R2 objects")
+        previous = _promote_discovery(pointer_path, current, remote, root / "readback",
+                                      revision_pinned=True)
+        return "unchanged" if previous is not None else "promoted"
+
+
+def publish_release(
+    output_dir: Path, deployment_pointer: Path, remote: str, *, candidate_only: bool = False
+) -> str:
+    """Read back immutable objects before proposing a pin or promoting discovery."""
     current_path = output_dir / "current.json"
     current = json.loads(current_path.read_text())
     candidate = _verified_deployment_pointer(output_dir, current.get("source_revision"))
@@ -326,19 +373,16 @@ def publish_release(output_dir: Path, deployment_pointer: Path, remote: str) -> 
         for member in to_upload:
             _upload_verified(output_dir / member, f"{remote}/{member}", readback, immutable=True)
 
-        remote_current = f"{remote}/current.json"
-        previous = None
-        if _download_object(remote_current, readback, allow_missing=True):
-            previous = _matching_discovery(readback, current, revision_pinned=same_release)
-        if previous is None:
-            # Promote discovery only after both immutable objects pass remote readback.
-            _atomic_json(current_path, current)
-            _upload_verified(current_path, remote_current, readback, immutable=False)
-        else:
-            # Keep the original promotion in both the control artifact and any recovered Git pin.
-            shutil.copyfile(readback, current_path)
-            if "source_revision" in previous:
-                candidate["source_revision"] = previous["source_revision"]
+        if candidate_only:
+            if same_release:
+                return "repaired" if to_upload else "unchanged"
+            _atomic_json(deployment_pointer, candidate)
+            return "staged"
+
+        previous = _promote_discovery(current_path, current, remote, readback,
+                                      revision_pinned=same_release)
+        if previous and "source_revision" in previous:
+            candidate["source_revision"] = previous["source_revision"]
 
     if same_release:
         return "repaired" if to_upload or previous is None else "unchanged"
@@ -370,6 +414,9 @@ def verify_release(
         raise RuntimeError("frontend release archive SHA-256 mismatch")
 
     expected = {str(item["path"]): item for item in manifest.get("files") or []}
+    if (len(expected) != len(manifest["files"]) or len(expected) != manifest["file_count"]
+            or sum(item["bytes"] for item in expected.values()) != manifest["total_bytes"]):
+        raise RuntimeError("frontend manifest inventory count or total byte count mismatch")
     seen: set[str] = set()
     with tarfile.open(archive_path, mode="r:gz") as tar:
         for member in tar:
@@ -459,13 +506,15 @@ def materialize_release(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "verify", "materialize", "pin", "publish"))
+    parser.add_argument("command", choices=("build", "verify", "materialize", "pin", "publish", "promote"))
     parser.add_argument("--public-dir", type=Path, default=DEFAULT_PUBLIC_DIR)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--pointer", type=Path, default=None)
     parser.add_argument("--deployment-pointer", type=Path, default=DEFAULT_DEPLOYMENT_POINTER)
     parser.add_argument("--source-revision", default=os.getenv("FRONTEND_SOURCE_REVISION"))
     parser.add_argument("--remote", help="rclone destination for the frontend release namespace")
+    parser.add_argument("--candidate-only", action="store_true",
+                        help="publish immutable objects and write a proposed pin, leaving R2 discovery alone")
     args = parser.parse_args()
 
     if args.command == "build":
@@ -487,10 +536,15 @@ def main() -> int:
             f"Verified frontend release {result['release_id']}: "
             f"{result['files']:,} files, {result['bytes']:,} bytes"
         )
+    elif args.command == "promote":
+        if not args.remote:
+            parser.error("promote requires --remote")
+        print(promote_pinned_release(args.deployment_pointer, args.remote))
     elif args.command == "publish":
         if not args.remote:
             parser.error("publish requires --remote")
-        print(publish_release(args.output_dir, args.deployment_pointer, args.remote))
+        print(publish_release(args.output_dir, args.deployment_pointer, args.remote,
+                              candidate_only=args.candidate_only))
     elif args.command == "pin":
         result = write_deployment_pointer(
             args.output_dir,

@@ -134,19 +134,19 @@ def test_admitted_shell_cli_preserves_actions_output_environment(tmp_path):
 def test_workflow_deadline_covers_every_provider_step():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / ".github/workflows/data-refresh.yml").read_text())
-    for job_name in ("refresh", "finnhub-profile-sweep"):
-        job = workflow["jobs"][job_name]
-        assert "--run-shell {0}" in job["defaults"]["run"]["shell"]
-        admission = None
-        for index, step in enumerate(job["steps"]):
-            command = step.get("run", "")
-            if "--admit" in command:
-                admission = index
-                assert step["shell"] == "bash"
-            if any(key.endswith("API_KEY") for key in step.get("env", {})):
-                assert admission is not None and admission < index
-                assert "shell" not in step, "Provider steps must use the deadline wrapper"
-            assert "--allow-market-hours" not in command
+    job = workflow["jobs"]["refresh"]
+    assert "--run-shell {0}" in job["defaults"]["run"]["shell"]
+    admission = None
+    for index, step in enumerate(job["steps"]):
+        command = step.get("run", "")
+        if "--admit" in command:
+            admission = index
+            assert step["shell"] == "bash"
+        if any(key.endswith("API_KEY") for key in step.get("env", {})):
+            assert admission is not None and admission < index
+            assert "shell" not in step, "Provider steps must use the deadline wrapper"
+        assert "--allow-market-hours" not in command
+    assert any("sync_finnhub_profiles.py" in step.get("run", "") for step in job["steps"])
 
     recovery = workflow["jobs"]["recovery"]
     assert "defaults" not in recovery

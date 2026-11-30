@@ -3,12 +3,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import subprocess
 
 import pytest
 
 from scripts.frontend_release import (
     DEPLOYMENT_POINTER_SCHEMA,
     PUBLIC_MANIFEST,
+    SOURCE_CONTROLLED_PREFIXES,
     build_release,
     materialize_release,
     verify_release,
@@ -19,6 +21,14 @@ from scripts.frontend_release import (
 def _write(path: Path, body: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(body)
+
+
+def test_git_tracks_only_source_controlled_public_assets():
+    public = Path(__file__).resolve().parents[2] / "apps/frontend/public"
+    tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "."], cwd=public)
+    files = [name.decode() for name in tracked.split(b"\0") if name]
+    assert files
+    assert all(name.startswith(SOURCE_CONTROLLED_PREFIXES) for name in files)
 
 
 def test_release_is_content_addressed_deterministic_and_excludes_brand(tmp_path: Path) -> None:

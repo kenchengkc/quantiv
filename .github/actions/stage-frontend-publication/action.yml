@@ -1,0 +1,33 @@
+name: Stage frontend publication
+description: Upload the producer's immutable release and pass its verified pin to the publication workflow.
+runs:
+  using: composite
+  steps:
+    - name: Stage candidate objects and prepare the exact changes for review
+      shell: bash
+      run: |
+        set -euo pipefail
+        [[ "$GITHUB_REF" == refs/heads/main ]]
+        node apps/frontend/scripts/build-research-history.mjs
+        bash scripts/r2_push_frontend.sh --candidate-only
+        handoff="$RUNNER_TEMP/frontend-publication-candidate"
+        mkdir -p "$handoff/apps/frontend"
+        git rev-parse HEAD > "$handoff/base-revision.txt"
+        cp apps/frontend/frontend-release.json "$handoff/apps/frontend/"
+        for path in apps/frontend/lib/popular.ts config/delisted_tickers.json config/ticker_renames.json; do
+          if ! git diff --quiet HEAD -- "$path"; then
+            mkdir -p "$handoff/$(dirname "$path")"
+            cp "$path" "$handoff/$path"
+          fi
+        done
+    - name: Cache the verified candidate for pull request checks
+      uses: ./.github/actions/cache-frontend-release
+      with:
+        objects: data/frontend_publication
+    - name: Upload the verified pin and changed metadata
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: frontend-publication-candidate-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/frontend-publication-candidate/
+        if-no-files-found: error
+        retention-days: 30
