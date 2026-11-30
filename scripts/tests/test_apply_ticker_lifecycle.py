@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -10,8 +11,31 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import apply_ticker_lifecycle as lifecycle  # noqa: E402
+from ticker_lifecycle_sql import market_data_window_is_comparable  # noqa: E402
 
 apply_lifecycle = lifecycle.apply_lifecycle
+
+
+def test_bright_horizon_keeps_black_hills_history_separate_from_reused_ticker():
+    frame = pd.DataFrame([
+        ("BKH", "2022-11-03", "Black Hills"),
+        ("HZN", "2022-11-03", "Horizon Global"),
+        ("NWE", "2026-11-04", "NorthWestern"),
+        ("BKH", "2026-11-16", "Bright Horizon"),
+    ], columns=["act_symbol", "date", "issuer"])
+
+    result, _ = apply_lifecycle(
+        frame, renames=lifecycle.ticker_renames(), retired=lifecycle.delisted_tickers()
+    )
+
+    assert list(result.itertuples(index=False, name=None)) == [
+        ("BKH", "2022-11-03", "Black Hills"),
+        ("HZN", "2022-11-03", "Horizon Global"),
+        ("HZN", "2026-11-16", "Bright Horizon"),
+    ]
+    first_session = date(2026, 11, 16)
+    assert not market_data_window_is_comparable("HZN", date(2022, 11, 3), first_session)
+    assert market_data_window_is_comparable("HZN", first_session, date(2026, 11, 17))
 
 
 def test_psky_history_survives_in_both_artifacts_without_acquirer_history_mix(tmp_path):

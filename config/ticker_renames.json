@@ -19,6 +19,18 @@
       "renamed_on": "2025-09-02",
       "source": "auto-detected (company still listed under BNY in NYSE directory)"
     },
+    "BKH": {
+      "new": "HZN",
+      "renamed_on": "2026-11-16",
+      "reason": "Black Hills Corporation, the accounting acquirer of NorthWestern Energy Group, became Bright Horizon Energy Corporation. Its common stock began trading as HZN on November 16. The unrelated Horizon Global Corporation previously traded as HZN until February 2023. Keep pre-merger Black Hills earnings under BKH and restrict Bright Horizon market history to its own dates.",
+      "history_policy": "preserve_pre_transition",
+      "price_history_continuous": false,
+      "source": "https://www.sec.gov/Archives/edgar/data/1130464/000110465926127601/tm2629827d1_8k.htm",
+      "supporting_sources": [
+        "https://www.sec.gov/Archives/edgar/data/1993004/000199300426000050/nwe-20260630.htm",
+        "https://www.sec.gov/Archives/edgar/data/1637655/000119312523028092/d391766d8k.htm"
+      ]
+    },
     "EXPI": {
       "new": "AGNT",
       "reason": "eXp World Holdings changed its Nasdaq ticker EXPI -> AGNT.",
