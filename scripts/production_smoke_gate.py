@@ -16,6 +16,7 @@ def evaluate_smoke(
     event_name: str,
     workflow_run: dict[str, Any] | None,
     jobs: list[dict[str, Any]] | None = None,
+    main_sha: str | None = None,
 ) -> dict[str, Any]:
     if event_name != "workflow_run":
         return {"should_smoke": True, "reason": f"direct {event_name} trigger"}
@@ -29,7 +30,13 @@ def evaluate_smoke(
             "reason": f"publication conclusion is {workflow_run.get('conclusion')!r}",
         }
 
-    if workflow_run.get("head_branch") != "main":
+    # GitHub may retain the temporary validation branch on a deployment of the
+    # very same commit that was subsequently fast-forwarded onto main.
+    if workflow_run.get("event") == "deployment_status":
+        if (not main_sha or workflow_run.get("head_sha") != main_sha
+                or workflow_run.get("path") != ".github/workflows/frontend-publication.yml"):
+            return {"should_smoke": False, "reason": "deployment is not the current main publication"}
+    elif workflow_run.get("head_branch") != "main":
         return {
             "should_smoke": False,
             "reason": f"publication branch is {workflow_run.get('head_branch')!r}, not main",
@@ -102,6 +109,7 @@ def main() -> int:
         else None,
     )
     parser.add_argument("--github-output", type=Path, default=None)
+    parser.add_argument("--main-sha", help="commit of the trusted main checkout")
     args = parser.parse_args()
 
     event: dict[str, Any] = {}
@@ -134,7 +142,7 @@ def main() -> int:
     result = evaluate_smoke(
         event_name=args.event_name,
         workflow_run=workflow_run if isinstance(workflow_run, dict) else None,
-        jobs=jobs,
+        jobs=jobs, main_sha=args.main_sha,
     )
     _write_output(args.github_output, result)
     print(

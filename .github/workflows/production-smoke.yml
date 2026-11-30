@@ -44,7 +44,7 @@ jobs:
         id: gate
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/production_smoke_gate.py --github-output "$GITHUB_OUTPUT"
+        run: python3 scripts/production_smoke_gate.py --main-sha "$(git rev-parse HEAD)" --github-output "$GITHUB_OUTPUT"
 
   smoke:
     needs: gate

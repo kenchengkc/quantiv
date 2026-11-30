@@ -37,6 +37,26 @@ def test_smoke_runs_after_successful_frontend_publish_job():
     assert result["should_smoke"] is True
 
 
+def test_production_deployment_uses_verified_main_commit_when_github_retains_validation_branch():
+    main_sha = "7c44e0cbae73d783167708e723873120d3865a3e"
+    run = {
+        "event": "deployment_status",
+        "path": ".github/workflows/frontend-publication.yml",
+        "conclusion": "success",
+        "head_branch": "automation/verify-46528240496-1-1935e34acd38-d09169c1d6fd",
+        "head_sha": main_sha,
+    }
+    def eligible(**changes):
+        return evaluate_smoke(event_name="workflow_run", workflow_run={**run, **changes},
+                              jobs=[{"name": "publish", "conclusion": "success"}],
+                              main_sha=main_sha)["should_smoke"]
+
+    assert eligible()
+    assert not eligible(head_sha="0" * 40)
+    assert not eligible(event="push")
+    assert not eligible(path=".github/workflows/other.yml")
+
+
 def test_smoke_skips_after_frontend_publish_job_is_skipped():
     result = evaluate_smoke(
         event_name="workflow_run",
