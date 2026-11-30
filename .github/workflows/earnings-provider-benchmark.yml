@@ -80,6 +80,16 @@ jobs:
         if: inputs.mode == 'reporting-gaps'
         run: python scripts/provider_market_hours.py --admit
 
+      - name: Materialize issuer names for the reporting audit
+        if: inputs.mode == 'reporting-gaps'
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          FRONTEND_RELEASE_REQUIRED: '1'
+        run: bash scripts/materialize_frontend_release.sh
+
       - name: Audit live unknown reporting sessions
         shell: python3 scripts/provider_market_hours.py --run-shell {0}
         if: inputs.mode == 'reporting-gaps'

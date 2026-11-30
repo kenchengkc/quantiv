@@ -13,17 +13,19 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   freeze:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: main
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Setup Python
@@ -39,28 +41,13 @@ jobs:
         id: freeze_window
         run: python scripts/check_event_freeze_window.py --phase schedule
 
-      - name: Install verified rclone
+      - name: Set up authenticated R2
         if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
-        run: bash scripts/install_rclone.sh
-
-      - name: Configure R2
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/actions/setup-r2
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = $R2_ACCESS_KEY_ID
-          secret_access_key = $R2_SECRET_ACCESS_KEY
-          endpoint = https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com
-          region = auto
-          EOF
 
       - name: Materialize current production state
         if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
@@ -68,6 +55,14 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_REQUIRE_RUNTIME_STATE: '1'
         run: bash scripts/r2_pull.sh
+
+      - name: Materialize the pinned frontend release from R2
+        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_BIN: rclone
+          FRONTEND_RELEASE_REQUIRED: '1'
+        run: bash scripts/materialize_frontend_release.sh
 
       - name: Refresh event-day market inputs
         if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
@@ -130,11 +125,12 @@ jobs:
       - name: Rebuild public research from the eligible ledger
         if: steps.input_gate.outputs.ready == 'true'
         env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
           TWELVEDATA_REALIZED_FALLBACK: '0'
           MODEL_PUBLICATION_FORECAST_PATH: ${{ steps.scoring.outputs.forecast_path }}
         run: |
           python -u tools/build_frontend_data.py --verify-model-publication
-          python scripts/restore_reported_forecasts.py --apply
+          python scripts/restore_reported_forecasts.py --apply --r2-history
 
       - name: Persist publication receipts
         if: steps.input_gate.outputs.ready == 'true' && steps.model-publication.outputs.can_publish_ml == 'true'
@@ -142,19 +138,11 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: bash scripts/r2_push.sh --forecasts-only
 
-      - name: Commit refreshed public forecast artifacts
+      - name: Stage verified frontend publication for review
         if: steps.input_gate.outputs.ready == 'true'
-        run: |
-          set -euo pipefail
-          git config --local user.email "action@github.com"
-          git config --local user.name "Quantiv bot"
-          git add apps/frontend/public
-          if git diff --staged --quiet; then
-            echo "No public forecast changes"
-          else
-            git commit -m "event forecast freeze $(date -u +%Y-%m-%d)"
-            bash scripts/git_push_with_retry.sh origin main
-          fi
+        uses: ./.github/actions/stage-frontend-publication
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
       - name: Explain fail-closed no-op
         if: (steps.freeze_window.outputs.run != 'true' && github.event_name != 'workflow_dispatch') || steps.input_gate.outputs.ready == 'false'

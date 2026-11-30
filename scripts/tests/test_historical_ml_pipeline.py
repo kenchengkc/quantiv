@@ -360,7 +360,13 @@ def test_reassessment_workflow_uses_frozen_evidence_then_normal_activation():
     import yaml
     workflow = yaml.safe_load((pipeline.ROOT / ".github/workflows/historical-model-admission.yml").read_text())
     jobs = workflow["jobs"]
-    run = next(step for step in jobs["fit"]["steps"] if step.get("id") == "fit")["run"]
+    steps = jobs["fit"]["steps"]
+    profiles = next(step for step in steps if "materialize_frontend_release.sh" in step.get("run", ""))
+    evaluate = next(step for step in steps if step.get("id") == "fit")
+    assert profiles["if"] == "inputs.reassess_source_bundle_id == ''"
+    assert profiles["env"]["FRONTEND_RELEASE_REQUIRED"] == "1"
+    assert steps.index(profiles) < steps.index(evaluate)
+    run = evaluate["run"]
     assert 'historical_ml_pipeline.py reassess --bundle-id "$REASSESS_SOURCE"' in run
     assert "needs.fit.outputs.bundle_id" in jobs["activate"]["if"]
     activate = next(step for step in jobs["activate"]["steps"] if "historical_ml_pipeline.py activate" in step.get("run", ""))

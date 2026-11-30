@@ -13,6 +13,10 @@ def test_history_can_train_and_archive_before_any_live_forecast_gate():
     steps = _steps()
     pull = next(step for step in steps if step["name"] == "Pull verified production data from R2")
     assert pull["env"]["R2_HISTORICAL_TRAINING"] == "1"
+    profiles = next(step for step in steps if "materialize_frontend_release.sh" in step.get("run", ""))
+    training = next(step for step in steps if "apps/ml/feature_engineering.py" in step.get("run", ""))
+    assert profiles["env"]["FRONTEND_RELEASE_REQUIRED"] == "1"
+    assert steps.index(pull) < steps.index(profiles) < steps.index(training)
     assert not any("check_duckdb_freshness.py" in step.get("run", "") for step in steps)
     assert not any("independent_model_evaluation.py prepare" in step.get("run", "") for step in steps)
     archive = next(i for i, step in enumerate(steps) if "archive_model_candidate.py" in step.get("run", ""))

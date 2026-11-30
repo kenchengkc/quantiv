@@ -57,6 +57,12 @@ jobs:
       - uses: ./.github/actions/setup-historical-ml
       - name: Pull verified source and runtime state
         run: bash scripts/r2_pull.sh
+      - name: Materialize the published universe for calendar repair
+        if: inputs.refresh_calendar
+        env:
+          RCLONE_BIN: rclone
+          FRONTEND_RELEASE_REQUIRED: '1'
+        run: bash scripts/materialize_frontend_release.sh
       - name: Refresh genuine prices, corporate actions and market context
         env:
           REFRESH_CALENDAR: ${{ inputs.refresh_calendar }}
@@ -94,6 +100,12 @@ jobs:
       - uses: ./.github/actions/setup-historical-ml
       - name: Pull verified historical inputs and durable test reservations
         run: bash scripts/r2_pull.sh
+      - name: Restore published ticker profiles for training cohorts
+        if: inputs.reassess_source_bundle_id == ''
+        env:
+          RCLONE_BIN: rclone
+          FRONTEND_RELEASE_REQUIRED: '1'
+        run: bash scripts/materialize_frontend_release.sh
       - name: Evaluate frozen model admission
         id: fit
         env:
@@ -144,14 +156,19 @@ jobs:
     concurrency:
       group: daily-data-refresh-execution
       cancel-in-progress: false
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
+          persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/setup-historical-ml
+      - name: Materialize the pinned frontend release from R2
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_BIN: rclone
+          FRONTEND_RELEASE_REQUIRED: '1'
+        run: bash scripts/materialize_frontend_release.sh
       - name: Pull latest verified activation inputs
         run: bash scripts/r2_pull.sh
       - name: Restore recovered calendar reference
@@ -175,16 +192,11 @@ jobs:
           ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/historical_ml_pipeline.py activate --bundle-id "$CANDIDATE_BUNDLE_ID"
-      - name: Commit generated publication
-        run: |
-          set -euo pipefail
-          git config --local user.email "action@github.com"
-          git config --local user.name "Quantiv publication bot"
-          git add apps/frontend/public apps/frontend/lib/popular.ts
-          if ! git diff --staged --quiet; then
-            git commit -m "publish historically admitted ML forecasts"
-            bash scripts/git_push_with_retry.sh origin main
-          fi
+      - name: Stage verified frontend publication for review
+        uses: ./.github/actions/stage-frontend-publication
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+
       - name: Retain exact activation, monitoring and rollback controls
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

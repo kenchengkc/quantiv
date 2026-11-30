@@ -87,6 +87,10 @@ values = {
     "ARCHIVE_BYTES": str(archive["bytes"]),
     "SOURCE_REVISION": str(pointer.get("source_revision") or ""),
 }
+for key in ("file_count", "total_bytes"):
+    if type(pointer.get(key)) is not int or pointer[key] < 0:
+        raise SystemExit(f"invalid deployment pointer {key}")
+    values[key.upper()] = str(pointer[key])
 for key, value in values.items():
     print(f"{key}={shlex.quote(value)}")
 PY
@@ -142,9 +146,10 @@ ARCHIVE_LOCAL="$STAGE_DIR/$ARCHIVE_PATH"
 copy_object "$MANIFEST_PATH" "$MANIFEST_LOCAL"
 copy_object "$ARCHIVE_PATH" "$ARCHIVE_LOCAL"
 
-"$PYTHON_BIN" - "$MANIFEST_LOCAL" "$MANIFEST_SHA" "$MANIFEST_BYTES" "$ARCHIVE_LOCAL" "$ARCHIVE_SHA" "$ARCHIVE_BYTES" <<'PY'
+"$PYTHON_BIN" - "$MANIFEST_LOCAL" "$MANIFEST_SHA" "$MANIFEST_BYTES" "$ARCHIVE_LOCAL" "$ARCHIVE_SHA" "$ARCHIVE_BYTES" "$FILE_COUNT" "$TOTAL_BYTES" <<'PY'
 from pathlib import Path
 import hashlib
+import json
 import sys
 
 
@@ -159,6 +164,9 @@ def verify(path_s: str, expected_sha: str, expected_bytes: str, label: str) -> N
 
 verify(sys.argv[1], sys.argv[2], sys.argv[3], "frontend manifest")
 verify(sys.argv[4], sys.argv[5], sys.argv[6], "frontend archive")
+manifest = json.loads(Path(sys.argv[1]).read_bytes())
+if (manifest["file_count"], manifest["total_bytes"]) != (int(sys.argv[7]), int(sys.argv[8])):
+    raise SystemExit("deployment pointer disagrees with manifest inventory totals")
 PY
 
 # Reconstruct the mutable-pointer shape expected by the existing release verifier,
