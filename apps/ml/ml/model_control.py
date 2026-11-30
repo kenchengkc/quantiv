@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import mean_absolute_error
 
+from ml.evaluation_slices import numeric_column
 from ml.model_artifact import load_native_model, point_model_name, quantile_model_name
 from ml.model_bundle import DEFAULT_HORIZONS, DEFAULT_QUANTILES, verify_bundle_dir
 from ml.serving_capabilities import allowed_cohorts, intervals_admitted
@@ -1258,9 +1259,7 @@ def _outcome_slices(frame: pd.DataFrame, *, min_rows: int = 20) -> dict[str, Any
     sector = frame.get("__sector", pd.Series("Unknown", index=frame.index)).fillna(
         "Unknown"
     )
-    vix = pd.to_numeric(
-        frame.get("vix_current", pd.Series(np.nan, index=frame.index)), errors="coerce"
-    )
+    vix = numeric_column(frame, "vix_current")
     volatility = pd.Series(
         np.select(
             [vix < 15, vix.between(15, 25, inclusive="left"), vix >= 25],
@@ -1269,10 +1268,7 @@ def _outcome_slices(frame: pd.DataFrame, *, min_rows: int = 20) -> dict[str, Any
         ),
         index=frame.index,
     )
-    volume = pd.to_numeric(
-        frame.get("__dollar_volume", pd.Series(np.nan, index=frame.index)),
-        errors="coerce",
-    )
+    volume = numeric_column(frame, "__dollar_volume")
     liquidity = pd.Series(
         np.select(
             [
@@ -1285,9 +1281,7 @@ def _outcome_slices(frame: pd.DataFrame, *, min_rows: int = 20) -> dict[str, Any
         ),
         index=frame.index,
     )
-    dte = pd.to_numeric(
-        frame.get("dte", pd.Series(np.nan, index=frame.index)), errors="coerce"
-    )
+    dte = numeric_column(frame, "dte")
     dte_bucket = pd.Series(
         np.select(
             [
