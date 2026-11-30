@@ -1,16 +1,64 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+import subprocess
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 import scripts.restore_reported_forecasts as restore
+from scripts.frontend_release import build_release, write_deployment_pointer
 
 
 def _event(ticker: str, earnings_date: str, **extra) -> dict:
     return {"ticker": ticker, "earnings_date": earnings_date, **extra}
+
+
+def test_week_history_follows_merged_pins_after_eviction_and_rejects_corruption(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    public = repo / "apps/frontend/public"
+    public.mkdir(parents=True)
+    (repo / "scripts").symlink_to(restore.REPO_ROOT / "scripts", target_is_directory=True)
+    monkeypatch.setattr(restore, "REPO_ROOT", repo)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
+    def commit(stamp):
+        monkeypatch.setenv("GIT_AUTHOR_DATE", stamp)
+        monkeypatch.setenv("GIT_COMMITTER_DATE", stamp)
+        subprocess.run(["git", "add", "apps/"], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Release", "-c", "user.email=release@example.com",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "Update publication pin"],
+                       cwd=repo, check=True)
+
+    legacy = public / "weekly.json"
+    legacy.write_text("{}")
+    commit("2026-11-20T10:00:00+00:00")
+    legacy.unlink()
+    week = tmp_path / "source/weeks/2026-11-23.json"
+    week.parent.mkdir(parents=True)
+    remote = tmp_path / "remote"
+    pin = repo / "apps/frontend/frontend-release.json"
+    revisions = [("original", "2026-11-20T11:00:00+00:00"), ("updated", "2026-11-24T15:00:00+00:00")]
+    for value, stamp in revisions:
+        week.write_text(json.dumps({"events": [{"ticker": "A", "forecast_id": value}]}))
+        archive, _, _, _ = build_release(week.parents[1], remote)
+        write_deployment_pointer(remote, pin)
+        commit(stamp)
+
+    rclone = tmp_path / "rclone"
+    rclone.write_text('#!/bin/sh\nset -eu\ntest "$1" = copyto\ncp "$2" "$3"\n')
+    rclone.chmod(0o755)
+    monkeypatch.setenv("RCLONE_BIN", str(rclone))
+    monkeypatch.setenv("FRONTEND_R2_REMOTE", str(remote))
+    membership = {("A", "2026-11-24"): "bmo", ("B", "2026-12-01"): "amc"}
+    history = restore._pinned_week_history(membership, date(2026, 11, 24))
+    assert list(history) == [week.name]
+    assert [(json.loads(content)["events"][0]["forecast_id"], stamp)
+            for stamp, content in history[week.name]] == [(value, datetime.fromisoformat(stamp))
+                                                          for value, stamp in revisions]
+    archive.write_bytes(b"damaged")
+    with pytest.raises(subprocess.CalledProcessError):
+        restore._pinned_week_history(membership, date(2026, 11, 24))
 
 
 def test_reported_unavailable_row_cannot_publish_a_symbol_only_median(tmp_path, monkeypatch):
@@ -509,7 +557,7 @@ def test_daily_rebuild_resynchronizes_symbols_when_calendar_is_unchanged(tmp_pat
         assert restore.main() == 0
 
 
-def test_refresh_and_ci_validate_real_publication_before_commit():
+def test_refresh_and_ci_validate_real_publication_before_staging():
     import yaml
 
     root = Path(__file__).resolve().parents[2]
@@ -518,8 +566,9 @@ def test_refresh_and_ci_validate_real_publication_before_commit():
     commands = [step.get("run", "") for step in steps]
     gate = next(i for i, cmd in enumerate(commands) if "tools/validate_public_contracts.py" in cmd)
     restore_step = next(i for i, cmd in enumerate(commands) if "restore_reported_forecasts.py --apply" in cmd)
-    commit = next(i for i, cmd in enumerate(commands) if "git commit" in cmd)
-    assert restore_step < gate < commit
+    stage = next(i for i, step in enumerate(steps)
+                 if step.get("uses") == "./.github/actions/stage-frontend-publication")
+    assert restore_step < gate < stage
     assert not steps[gate].get("continue-on-error", False)
     ci = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
     assert any("tools/validate_public_contracts.py" in step.get("run", "")

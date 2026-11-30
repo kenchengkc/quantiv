@@ -1,0 +1,21 @@
+name: Set up R2
+description: Install verified rclone and configure the authenticated R2 remote.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        bash scripts/install_rclone.sh
+        : "${R2_ACCOUNT_ID:?}" "${R2_ACCESS_KEY_ID:?}" "${R2_SECRET_ACCESS_KEY:?}"
+        umask 077
+        mkdir -p ~/.config/rclone
+        cat > ~/.config/rclone/rclone.conf <<EOF
+        [r2]
+        type = s3
+        provider = Cloudflare
+        access_key_id = $R2_ACCESS_KEY_ID
+        secret_access_key = $R2_SECRET_ACCESS_KEY
+        endpoint = https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com
+        region = auto
+        EOF

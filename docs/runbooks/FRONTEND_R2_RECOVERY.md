@@ -6,9 +6,9 @@ This complements [`ARTIFACT_MATERIALIZATION.md`](ARTIFACT_MATERIALIZATION.md), w
 
 ## Trigger symptoms
 
-- `frontend-publication.yml` fails during build, upload, readback, pinning, or deployment;
+- `frontend-publication.yml` fails during immutable object verification or discovery promotion;
 - `materialize_frontend_release.sh` rejects the deployment pointer, manifest, archive, digest, size, or member verification;
-- R2 `frontend/current.json` disagrees with the source-controlled deployment pointer during the transitional architecture;
+- R2 `frontend/current.json` disagrees with the source-controlled deployment pointer;
 - the production app is healthy but its release/control snapshot identifies an older/unexpected frontend publication;
 - runtime-state R2 materialization fails at the start of a refresh.
 
@@ -17,7 +17,7 @@ This complements [`ARTIFACT_MATERIALIZATION.md`](ARTIFACT_MATERIALIZATION.md), w
 Record before changing pointers:
 
 - Git revision deployed by Vercel;
-- `apps/frontend/frontend-release.json` from that revision, if used by the current architecture;
+- `apps/frontend/frontend-release.json` from that revision;
 - R2 `frontend/current.json` identity;
 - referenced immutable frontend manifest/archive paths, SHA-256 values, and byte counts;
 - last successful frontend-publication workflow artifact;
@@ -28,9 +28,9 @@ Do not advance a pointer simply because an object has a later timestamp.
 
 ## Read a publication attempt
 
-The `frontend-publication-control` workflow artifact includes `attempt.json` with the checkout revision and outcome. `published` means a new deployment pointer passed remote readback. `unchanged` means the publisher verified the same Git pin, remote archive, manifest, and discovery pointer. The pin retains the revision that originally published those bytes. Use `attempt.json` to find the revision that ran the check.
+Each producer validates the generated files, uploads the immutable archive and manifest to R2, and reads them back. Its Actions artifact `frontend-publication-candidate-<attempt>` records the exact Git base revision, deployment pin, and any proposed ticker or popularity metadata. CI restores those verified release objects and checks their contents. The proposal workflow opens a pull request when there are changes. The existing pin and discovery timestamp survive an identical release. The optional Git changes are the two ticker lifecycle ledgers and `apps/frontend/lib/popular.ts`, whose weights also set provider fetch priority. The generated calendar, symbol files, research history and other public data are held in R2.
 
-A manual rerun performs the same verification. It restores missing immutable objects and repairs a missing or stale discovery pointer from the verified release. A successful remote repair records `repaired` and preserves the Git pin. If R2 promotion succeeded but the Git push failed, a retry verifies the stored release and pins its original publishing revision. This records `published` and leaves the existing discovery pointer intact. A failed validation, readback, or immutable byte comparison records `failed` if the publisher started. Check the workflow logs for the affected object.
+After the pin merges, Vercel downloads the immutable objects named in Git. The `Frontend publication release` workflow reads those objects independently, verifies that they reproduce the entire merged pin, then writes and reads back `frontend/current.json`. Its log reports `promoted` or `unchanged`. To retry discovery, dispatch that workflow on `main`. To retry a proposal, dispatch the proposal workflow with the successful producer's run ID. If another pin has already landed, rerun the producer on the new baseline.
 
 ## Immutable publication failure
 
@@ -39,7 +39,7 @@ If upload of an immutable archive or manifest fails:
 1. leave the current pointer unchanged;
 2. determine whether any immutable object was partially/fully uploaded;
 3. if the same content-derived key already exists, verify its bytes/digest rather than overwriting it;
-4. rebuild from the intended source revision/input corpus and rerun publication;
+4. rerun the producer with the intended inputs to stage and verify the immutable candidate;
 5. require successful remote readback before pointer promotion.
 
 A same-key/different-byte collision is an integrity incident. Do not use `--ignore-existing` or overwrite the object to continue.
@@ -83,7 +83,7 @@ Restoring an older validated release is preferable to combining files from multi
 
 A deliberate frontend rollback should select an exact previously verified deployment/release identity. Verify the immutable archive/manifest first, then deploy/materialize that identity. Do not repoint to an arbitrary historical `current.json` capture without verifying the referenced immutable objects.
 
-After rollback, confirm the public application reports the expected release ID and that production smoke passes.
+Submit the previously verified Git pin through a normal pull request and let CI verify its bytes. If its CI cache has expired, dispatch `Frontend publication release` on `main` with the original merged commit SHA in `cache_revision` before opening the rollback PR. After rollback, confirm the public application reports the expected release ID and that production smoke passes.
 
 ## Verification
 

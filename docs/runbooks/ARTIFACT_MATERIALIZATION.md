@@ -52,9 +52,7 @@ at 15-second intervals by default), then inspect the deployment rather than
 changing the expected pointer to whatever happens to be live. New main pushes
 cancel superseded smoke runs. A deliberate production rollback requires verifying
 against its explicitly selected Git-pinned release, not bypassing identity checks.
-The smoke workflow also follows successful `Frontend publication release` runs:
-their bot commits do not trigger another push workflow. That path checks out main
-after producer completion, rather than the producer's pre-publication head SHA.
+The smoke workflow also follows successful discovery promotions and repairs. It checks out the merged pin on `main` and verifies the hosted release against that pin.
 
 Run offline verifier regressions with
 `node --test scripts/tests/verify_frontend_publication.test.mjs` and materializer

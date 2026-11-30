@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Publish the generated frontend corpus as an immutable, content-addressed R2 release.
-# The immutable archive and manifest are uploaded first; current.json is the only
-# mutable R2 object and is written last after local verification. After R2 readback
-# succeeds, write a tiny source-controlled deployment pointer that pins the exact
-# immutable manifest/archive digests for deterministic Vercel materialization.
+# Producers use --candidate-only to upload and read back both immutable objects
+# before submitting a pin for review. Promotion of discovery follows its merge.
 
 set -euo pipefail
+
+if [[ $# -gt 1 || ($# -eq 1 && "$1" != "--candidate-only") ]]; then
+  echo "usage: $0 [--candidate-only]" >&2
+  exit 2
+fi
 
 PUBLIC_DIR="${PUBLIC_DIR:-apps/frontend/public}"
 STAGE_DIR="${FRONTEND_RELEASE_DIR:-data/frontend_publication}"
@@ -43,6 +46,6 @@ trap record_attempt EXIT
 RESULT=$("$PYTHON_BIN" scripts/frontend_release.py publish \
   --output-dir "$STAGE_DIR" \
   --deployment-pointer "$DEPLOYMENT_POINTER" \
-  --remote "$REMOTE/frontend")
+  --remote "$REMOTE/frontend" "$@")
 OUTCOME="$RESULT"
 echo "Frontend publication $OUTCOME (source $SOURCE_REVISION)"

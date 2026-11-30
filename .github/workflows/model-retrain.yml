@@ -29,26 +29,12 @@ jobs:
       - name: Install Python dependencies
         run: pip install --require-hashes -r requirements.txt
 
-      - name: Install verified rclone
-        run: bash scripts/install_rclone.sh
-
-      - name: Configure R2
+      - name: Set up authenticated R2
+        uses: ./.github/actions/setup-r2
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.config/rclone
-          cat > ~/.config/rclone/rclone.conf <<EOF
-          [r2]
-          type = s3
-          provider = Cloudflare
-          access_key_id = $R2_ACCESS_KEY_ID
-          secret_access_key = $R2_SECRET_ACCESS_KEY
-          endpoint = https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com
-          region = auto
-          EOF
 
       - name: Pull verified production data from R2
         env:
@@ -64,6 +50,13 @@ jobs:
         run: |
           python scripts/verify_historical_training_gate.py \
             --report data/validation/historical_training_admission.json
+
+      - name: Restore published ticker profiles for training cohorts
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RCLONE_BIN: rclone
+          FRONTEND_RELEASE_REQUIRED: "1"
+        run: bash scripts/materialize_frontend_release.sh
 
       - name: Build ML training parquet
         run: |

@@ -8,6 +8,11 @@
 *.sqlite
 *.sqlite3
 
+# Local deployment uploads also restore the generated publication from R2.
+apps/frontend/public/*
+!apps/frontend/public/brand/
+!apps/frontend/public/brand/**
+
 # Python virtual env
 .venv/
 venv/

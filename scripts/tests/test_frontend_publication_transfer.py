@@ -67,11 +67,11 @@ if dst.startswith("test:") and dst.endswith(os.getenv("CORRUPT_UPLOAD", "unused"
 """)
     rclone.chmod(0o755)
 
-    def run(revision, *, success=True, deny_read=False, metadata_tie=False, corrupt_upload="unused", empty_prefix=False):
+    def run(revision, *, candidate=False, success=True, deny_read=False, metadata_tie=False, corrupt_upload="unused", empty_prefix=False):
         writes.write_text("")
         (tmp_path / "validated").unlink(missing_ok=True)
         result = subprocess.run(
-            ["bash", str(ROOT / "scripts/r2_push_frontend.sh")],
+            ["bash", str(ROOT / "scripts/r2_push_frontend.sh"), *(["--candidate-only"] if candidate else [])],
             cwd=tmp_path,
             env={
                 **os.environ,
@@ -225,3 +225,66 @@ def test_absent_s3_keys_may_return_success_without_downloading_a_file(publicatio
     run, _, remote, pin = publication
     assert run("first-release", empty_prefix=True)[-1].endswith("/current.json")
     assert json.loads(pin.read_text())["release_id"] == json.loads((remote / "current.json").read_text())["release_id"]
+
+
+def test_candidate_handoff_never_advances_discovery(publication):
+    run, public, remote, pin = publication
+    run("deployed")
+    previous_pointer = (remote / "current.json").read_bytes()
+    deployed_pin = pin.read_bytes()
+    (public / "weekly.json").write_text('{"week":2}')
+
+    writes = run("producer", candidate=True)
+    proposed = json.loads(pin.read_text())
+    assert proposed["source_revision"] == "producer"
+    assert writes == [f"test:/frontend/{proposed[name]['path']}" for name in ("archive", "manifest")]
+    assert (remote / "current.json").read_bytes() == previous_pointer
+
+    pin.write_bytes(deployed_pin)
+    assert run("producer", candidate=True) == []
+    assert json.loads(pin.read_text()) == proposed
+    assert (remote / "current.json").read_bytes() == previous_pointer
+
+    pin.write_bytes(deployed_pin)
+    (remote / proposed["archive"]["path"]).write_bytes(b"bad archive")
+    run("retry", candidate=True, success=False)
+    assert pin.read_bytes() == deployed_pin
+    assert (remote / "current.json").read_bytes() == previous_pointer
+
+
+@pytest.mark.parametrize("damage", [None, "missing archive", "modified manifest", "wrong pin"])
+def test_promote_only_uses_verified_remote_objects(publication, tmp_path, damage):
+    run, public, remote, pin = publication
+    run("original")
+    original_discovery = (remote / "current.json").read_bytes()
+    (public / "weekly.json").write_text('{"week":2}')
+    run("next", candidate=True)
+    candidate = json.loads(pin.read_bytes())
+    if damage == "missing archive":
+        (remote / candidate["archive"]["path"]).unlink()
+    elif damage == "modified manifest":
+        with (remote / candidate["manifest"]["path"]).open("a") as manifest:
+            manifest.write(" ")
+    elif damage == "wrong pin":
+        pin.write_text(json.dumps({**candidate, "total_bytes": 0}))
+
+    def promote():
+        return subprocess.run(
+            [sys.executable, str(ROOT / "scripts/frontend_release.py"), "promote",
+             "--remote", "test:/frontend", "--deployment-pointer", str(pin)],
+            cwd=tmp_path, env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            capture_output=True, text=True,
+        )
+
+    (tmp_path / "writes").write_text("")
+    result = promote()
+    if damage is not None:
+        assert result.returncode != 0
+        assert (remote / "current.json").read_bytes() == original_discovery
+        assert not (tmp_path / "writes").read_text()
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == "promoted"
+        assert json.loads((remote / "current.json").read_text())["release_id"] == candidate["release_id"]
+        assert promote().stdout.strip() == "unchanged"
+        assert (tmp_path / "writes").read_text().splitlines() == ["test:/frontend/current.json"]

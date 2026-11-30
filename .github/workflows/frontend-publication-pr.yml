@@ -1,0 +1,136 @@
+name: Frontend publication pull request
+
+on:
+  workflow_run:
+    workflows: ["Daily data refresh", "Event forecast freeze", "Historical model admission", "Refresh ticker names"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      producer_run_id:
+        description: Successful main-branch producer run to retry
+        required: true
+        type: string
+
+concurrency:
+  group: frontend-publication-pr-${{ github.event.workflow_run.id || inputs.producer_run_id }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  checks: read
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRODUCER_RUN_ID: ${{ github.event.workflow_run.id || inputs.producer_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify producer attempt and prepare review branch
+        id: candidate
+        env:
+          EVENT_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          args=(--run-id "$PRODUCER_RUN_ID")
+          if [[ -n "$EVENT_ATTEMPT" ]]; then args+=(--attempt "$EVENT_ATTEMPT"); fi
+          python3 scripts/frontend_publication_candidate.py "${args[@]}"
+
+      - name: Open or recover the publication pull request
+        if: steps.candidate.outputs.branch != ''
+        id: pr
+        env:
+          BRANCH: ${{ steps.candidate.outputs.branch }}
+          HEAD_SHA: ${{ steps.candidate.outputs.head }}
+        run: |
+          set -euo pipefail
+          pr=$(gh pr list --head "$BRANCH" --base main --state all --json number,state,isCrossRepository,headRefOid \
+            --jq '.[] | select(.isCrossRepository == false)')
+          state=$(jq -rs 'first.state // ""' <<< "$pr")
+          if [[ "$state" == MERGED ]]; then
+            echo 'merged=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ -z "$HEAD_SHA" ]]; then
+            echo "Candidate files already match main."
+            exit 0
+          fi
+          if [[ -z "$state" ]]; then
+            printf 'Publish the verified frontend candidate from [producer run %s](%s/%s/actions/runs/%s).\n' \
+              "$PRODUCER_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PRODUCER_RUN_ID" > "$RUNNER_TEMP/publication-body.md"
+            gh pr create --base main --head "$BRANCH" --title 'Publish verified frontend release' --body-file "$RUNNER_TEMP/publication-body.md"
+            number=$(gh pr view "$BRANCH" --json number --jq '.number')
+          elif [[ "$state" == OPEN && "$(jq -rs 'first.headRefOid' <<< "$pr")" == "$HEAD_SHA" ]]; then
+            number=$(jq -rs 'first.number' <<< "$pr")
+          else
+            echo 'Existing publication pull request was closed or its head changed.' >&2
+            exit 1
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch and await CI and Security on the proposed revision
+        if: steps.pr.outputs.number != ''
+        env:
+          BRANCH: ${{ steps.candidate.outputs.branch }}
+          HEAD_SHA: ${{ steps.candidate.outputs.head }}
+        run: |
+          set -euo pipefail
+          runs=()
+          for workflow in ci.yml security.yml; do
+            run=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/dispatches" \
+              -f "ref=$BRANCH" --jq '.workflow_run_id')
+            [[ "$run" =~ ^[0-9]+$ ]]
+            runs+=("$run")
+          done
+          for run in "${runs[@]}"; do
+            gh run watch "$run" --interval 45 --exit-status
+            result=$(gh run view "$run" --json headSha,conclusion)
+            jq -e --arg sha "$HEAD_SHA" '.headSha == $sha and .conclusion == "success"' <<< "$result"
+          done
+
+      - name: Merge through the normal checked pull request
+        if: steps.pr.outputs.number != ''
+        id: merge
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.candidate.outputs.head }}
+        run: |
+          set -euo pipefail
+          # A second candidate can merge while checks run. Keep its new pin
+          # even when this PR only changed generated metadata.
+          git fetch --no-tags origin refs/heads/main
+          mapfile -t paths < <(git diff --name-only "$HEAD_SHA^" "$HEAD_SHA")
+          for path in apps/frontend/frontend-release.json "${paths[@]}"; do
+            if ! git diff --quiet "$HEAD_SHA^" FETCH_HEAD -- "$path" &&
+               ! git diff --quiet "$HEAD_SHA" FETCH_HEAD -- "$path"; then
+              echo "Publication input changed while checks ran: $path" >&2
+              exit 1
+            fi
+          done
+          if [[ "$(gh pr view "$PR" --json mergeStateStatus --jq '.mergeStateStatus')" == CLEAN ]]; then
+            gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
+          else
+            gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD_SHA"
+          fi
+          if [[ "$(gh pr view "$PR" --json state --jq '.state')" == MERGED ]]; then
+            echo 'merged=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Reconcile discovery from merged main
+        if: steps.pr.outputs.merged == 'true' || steps.merge.outputs.merged == 'true'
+        run: gh workflow run frontend-publication.yml --ref main

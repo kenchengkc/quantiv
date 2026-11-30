@@ -302,3 +302,17 @@ def test_npm_lifecycle_preserves_pinned_bytes_and_supports_legacy_preview(
             preview = json.loads(history)
             assert preview["schema"] == "quantiv.historical-event-universe.preview.v1"
             assert preview["source"]["symbol_payloads"] == 1
+
+
+
+@pytest.mark.parametrize("field", ["file_count", "total_bytes"])
+def test_mismatched_git_inventory_totals_cannot_attest(publication, field):
+    p = publication
+    pin = json.loads(p.pin.read_bytes())
+    pin[field] += 1
+    p.pin.write_text(json.dumps(pin))
+    _install_old_publication(p.public)
+    result = p.run(VERCEL_ENV="production")
+    assert result.returncode != 0
+    assert "inventory totals" in result.stderr
+    assert not (p.public / PUBLIC_MANIFEST).exists()

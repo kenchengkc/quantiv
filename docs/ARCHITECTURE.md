@@ -37,7 +37,8 @@ flowchart TB
     RAILWAY["Railway FastAPI — optional"]
     NEON[(Neon Postgres)]
 
-    PUB --> VERCEL
+    PUB -->|Verified immutable release| R2
+    R2 -->|Git-pinned frontend release| VERCEL
     VERCEL <-->|Watchlists| NEON
     VERCEL -->|HMAC spot update| RAILWAY
     R2 -->|Parquet and models| RAILWAY
@@ -70,7 +71,8 @@ Provider data
 → integrity checks
 → DuckDB views
 → ML scoring
-→ frontend JSON
+→ immutable frontend release in R2
+→ checked deployment pointer in Git
 → Next.js on Vercel
 ```
 
@@ -148,7 +150,7 @@ Protected cron routes use `CRON_SECRET` and `BROAD_REFRESH_SECRET`.
 | Service | Role | Required? |
 |---|---|---|
 | Vercel | Next.js app, API routes, and static JSON | Yes for hosted web deployment |
-| Cloudflare R2 | Parquet datasets and model artifacts | Yes for the hosted data pipeline |
+| Cloudflare R2 | Parquet datasets and immutable model and frontend releases | Yes for the hosted data pipeline |
 | GitHub Actions | Validation, refresh, publication, and model workflows | Yes for automated refreshes |
 | Upstash Redis | Quote cache and interest rankings | Required for live quotes |
 | Finnhub | Earnings overlay and regular-hours quote source | Required for the primary quote workflow |
@@ -234,8 +236,9 @@ Pull R2 artifacts
 → import forecasts
 → update market-cap and popularity metadata
 → generate frontend JSON
-→ commit generated artifacts
-→ redeploy Vercel
+→ upload and verify immutable frontend release in R2
+→ merge the checked deployment pointer
+→ redeploy Vercel and verify the public release
 ```
 
 Sunday runs may retrain a signed LightGBM challenger. Mandatory walk-forward,
