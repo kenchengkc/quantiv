@@ -64,7 +64,7 @@ jobs:
             console.log('OK: ' + nameCount + ' ticker names, ' + exchangeCount + ' ticker exchanges');
           "
 
-      - name: Stage verified frontend publication for review
+      - name: Stage verified frontend publication
         uses: ./.github/actions/stage-frontend-publication
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}

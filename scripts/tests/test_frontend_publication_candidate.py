@@ -33,7 +33,7 @@ def test_verifies_dedicated_producer_main_repo_and_exact_attempt(override):
         candidate.verify_run({**run, **override}, "owner/repo", 123, 2)
 
 
-def test_archive_requires_digest_and_only_proposal_files():
+def test_archive_requires_digest_and_only_candidate_files():
     base = "f" * 40
     def archive(extra=None):
         data = io.BytesIO()
@@ -57,7 +57,6 @@ def test_archive_requires_digest_and_only_proposal_files():
 def test_missing_artifact_distinguishes_noop_from_failed_handoff(monkeypatch, tmp_path, stage):
     monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
-    monkeypatch.setattr(candidate, "command", lambda *_args: b"[]")
     answers = iter([run_data(), {"artifacts": []}, {"total_count": 1, "jobs": [{
         "steps": [{"name": candidate.STAGE_STEP, "conclusion": stage}],
     }]}])
@@ -70,43 +69,102 @@ def test_missing_artifact_distinguishes_noop_from_failed_handoff(monkeypatch, tm
     assert not (tmp_path / "output").exists()
 
 
-def test_proposal_push_retry_and_stale_main(tmp_path, monkeypatch):
-    def git(*args):
-        return subprocess.check_output(["git", *args], text=True).strip()
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True).strip()
 
-    repo = tmp_path / "checkout"
-    repo.mkdir()
-    monkeypatch.chdir(repo)
-    git("init", "--bare", "-b", "main", str(tmp_path / "origin"))
+
+@pytest.fixture
+def main_checkout(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
     git("init", "-b", "main")
     git("config", "user.name", "Fixture")
     git("config", "user.email", "fixture@example.test")
-    git("remote", "add", "origin", str(tmp_path / "origin"))
     pin = Path(candidate.PIN)
     pin.parent.mkdir(parents=True)
     pin.write_text(json.dumps({"release_id": "1" * 64}))
+    metadata = Path("config/ticker_renames.json")
+    metadata.parent.mkdir()
+    metadata.write_text("{}")
     git("add", ".")
     git("commit", "-m", "base")
-    base = git("rev-parse", "HEAD")
-    git("push", "origin", "main")
-    branch = "automation/frontend-publication-123-2"
-    proposal = {candidate.PIN: json.dumps({"release_id": "2" * 64, "source_revision": base}).encode()}
+    return git("rev-parse", "HEAD"), pin, metadata
 
-    git("checkout", "--detach", "main")
-    assert candidate.prepare_branch(branch, base, base, {candidate.PIN: pin.read_bytes()}) is None
-    head = candidate.prepare_branch(branch, base, base, proposal)
-    assert git("ls-remote", "origin", f"refs/heads/{branch}").split()[0] == head
-    assert git("ls-remote", "origin", "refs/heads/main").split()[0] == base
 
-    git("checkout", "main")
+def test_verified_candidate_stages_only_changed_files_and_retries_as_noop(main_checkout):
+    base, pin, metadata = main_checkout
     Path("unrelated").touch()
-    git("add", ".")
-    git("commit", "-m", "unrelated")
-    assert candidate.prepare_branch(branch, base, base, proposal) == head
+    git("add", "unrelated")
+    git("commit", "-m", "unrelated advance")
+    head = git("rev-parse", "HEAD")
+    Path("unrelated").write_text("working copy")
+    files = {
+        candidate.PIN: json.dumps({"release_id": "2" * 64, "source_revision": base}).encode(),
+        str(metadata): metadata.read_bytes(),
+    }
 
-    git("reset", "--hard")
-    git("checkout", "main")
+    assert candidate.stage_candidate(base, base, files)
+    assert git("diff", "--cached", "--name-only") == candidate.PIN
+    assert pin.read_bytes() == files[candidate.PIN]
+    assert git("rev-parse", "HEAD") == head
+
+    git("commit", "-m", "published")
+    assert not candidate.stage_candidate(base, base, files)
+    assert git("diff", "--cached", "--name-only") == ""
+
+
+def test_metadata_only_candidate_preserves_the_pin(main_checkout):
+    base, pin, metadata = main_checkout
+    files = {candidate.PIN: pin.read_bytes(), str(metadata): b'{"renames": {}}'}
+    assert candidate.stage_candidate(base, base, files)
+    assert git("diff", "--cached", "--name-only") == str(metadata)
+
+
+def test_stale_pin_rejects_metadata_changes_before_any_write(main_checkout):
+    base, pin, metadata = main_checkout
+    files = {str(metadata): b'{"renames": {}}', candidate.PIN: pin.read_bytes()}
     pin.write_text(json.dumps({"release_id": "3" * 64}))
     git("commit", "-am", "newer publication")
     with pytest.raises(ValueError, match="stale"):
-        candidate.prepare_branch(branch, base, base, proposal)
+        candidate.stage_candidate(base, base, files)
+    assert metadata.read_bytes() == b"{}"
+    assert git("diff", "--cached", "--name-only") == ""
+
+
+def test_changed_pin_must_name_the_verified_producer_base(main_checkout):
+    base, _, _ = main_checkout
+    files = {candidate.PIN: json.dumps({"release_id": "2" * 64, "source_revision": "e" * 40}).encode()}
+    with pytest.raises(ValueError, match="source revision"):
+        candidate.stage_candidate(base, base, files)
+
+
+def test_trusted_attempt_signals_the_shared_push_action(main_checkout, monkeypatch, tmp_path):
+    base, pin, metadata = main_checkout
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as output:
+        output.writestr(candidate.BASE, base)
+        output.writestr(candidate.PIN, pin.read_bytes())
+        output.writestr(str(metadata), '{"renames": {}}')
+    archive = data.getvalue()
+    endpoint = "repos/owner/repo/actions/runs/123"
+    artifact = {
+        "id": 456, "name": "frontend-publication-candidate-2", "expired": False,
+        "digest": "sha256:" + hashlib.sha256(archive).hexdigest(),
+    }
+    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
+    outputs = tmp_path / "outputs"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+    answers = {endpoint: {**run_data(), "head_sha": base},
+               f"{endpoint}/artifacts?name={artifact['name']}": {"artifacts": [artifact]}}
+    monkeypatch.setattr(candidate, "api", answers.__getitem__)
+    command = candidate.command
+
+    def github_zip_or_git(*args):
+        if args[0] == "git":
+            return command(*args)
+        assert args == ("gh", "api", "repos/owner/repo/actions/artifacts/456/zip")
+        return archive
+
+    monkeypatch.setattr(candidate, "command", github_zip_or_git)
+    candidate.prepare(123, 2)
+    assert outputs.read_text() == "changed=true\n"
+    assert git("diff", "--cached", "--name-only") == str(metadata)

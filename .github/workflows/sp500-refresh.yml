@@ -3,8 +3,7 @@ name: Refresh S&P 500 constituents
 # Maintains lib/data/sp500-constituents.json as reviewed reference data.
 # Upstream data is treated as untrusted: the updater validates schema,
 # effective dates, row count, unique symbols, known GICS sectors and bounded
-# membership churn. Changes are proposed through one bot PR rather than
-# committed directly to main.
+# membership churn. CI and Security verify each proposed commit before publication.
 
 on:
   schedule:
@@ -23,9 +22,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
-      pull-requests: write
+      actions: write
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 90
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -43,65 +42,13 @@ jobs:
           python scripts/update_sp500_constituents.py \
             --summary-file "$RUNNER_TEMP/sp500-summary.md"
 
-      - name: Stop when snapshot is unchanged
-        id: changed
+      - name: Stage validated constituents
         run: |
-          if git diff --quiet -- lib/data/sp500-constituents.json; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "S&P 500 reference already matches the validated upstream snapshot."
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Commit validated snapshot to automation branch
-        if: steps.changed.outputs.changed == 'true'
-        env:
-          BRANCH: automation/sp500-refresh
-        run: |
-          set -euo pipefail
-          git config user.name 'quantiv-bot'
-          git config user.email 'quantiv-bot@users.noreply.github.com'
-          git fetch origin "$BRANCH:refs/remotes/origin/$BRANCH" || true
-          git switch -C "$BRANCH"
-          git add lib/data/sp500-constituents.json
+          git add -- lib/data/sp500-constituents.json
           git diff --staged --check
-          git commit -m "chore(data): refresh S&P 500 constituents"
-          git push --force-with-lease origin "HEAD:$BRANCH"
+          cat "$RUNNER_TEMP/sp500-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Open or update refresh PR
-        if: steps.changed.outputs.changed == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: automation/sp500-refresh
-        run: |
-          set -euo pipefail
-          {
-            echo "Automated monthly refresh of Quantiv's S&P 500 reference universe."
-            echo
-            echo "Source: \`datasets/s-and-p-500-companies\` current constituent CSV."
-            echo "The updater fails closed on malformed schema, premature effective dates, implausible row count, duplicate symbols, unknown GICS sectors, or excessive membership churn."
-            echo
-            cat "$RUNNER_TEMP/sp500-summary.md"
-          } > "$RUNNER_TEMP/sp500-pr-body.md"
-
-          pr_number="$(
-            gh pr list \
-              --repo "$GITHUB_REPOSITORY" \
-              --head "$BRANCH" \
-              --state open \
-              --json number \
-              --jq '.[0].number // empty'
-          )"
-          if [ -n "$pr_number" ]; then
-            gh pr edit "$pr_number" \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "chore(data): refresh S&P 500 constituents" \
-              --body-file "$RUNNER_TEMP/sp500-pr-body.md"
-          else
-            gh pr create \
-              --repo "$GITHUB_REPOSITORY" \
-              --base main \
-              --head "$BRANCH" \
-              --title "chore(data): refresh S&P 500 constituents" \
-              --body-file "$RUNNER_TEMP/sp500-pr-body.md"
-          fi
+      - name: Publish the checked constituent snapshot
+        uses: ./.github/actions/push-checked-main
+        with:
+          message: "chore(data): refresh S&P 500 constituents"

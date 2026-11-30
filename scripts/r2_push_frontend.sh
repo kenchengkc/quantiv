@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Publish the generated frontend corpus as an immutable, content-addressed R2 release.
 # Producers use --candidate-only to upload and read back both immutable objects
-# before submitting a pin for review. Promotion of discovery follows its merge.
+# before checking the pin and pushing it to main. Discovery advances afterward.
 
 set -euo pipefail
 

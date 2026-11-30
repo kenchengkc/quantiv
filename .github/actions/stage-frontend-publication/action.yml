@@ -3,7 +3,7 @@ description: Upload the producer's immutable release and pass its verified pin t
 runs:
   using: composite
   steps:
-    - name: Stage candidate objects and prepare the exact changes for review
+    - name: Stage candidate objects and prepare the exact changes for publication
       shell: bash
       run: |
         set -euo pipefail
@@ -20,7 +20,7 @@ runs:
             cp "$path" "$handoff/$path"
           fi
         done
-    - name: Cache the verified candidate for pull request checks
+    - name: Cache the verified candidate for CI
       uses: ./.github/actions/cache-frontend-release
       with:
         objects: data/frontend_publication

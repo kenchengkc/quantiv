@@ -28,9 +28,11 @@ Do not advance a pointer simply because an object has a later timestamp.
 
 ## Read a publication attempt
 
-Each producer validates the generated files, uploads the immutable archive and manifest to R2, and reads them back. Its Actions artifact `frontend-publication-candidate-<attempt>` records the exact Git base revision, deployment pin, and any proposed ticker or popularity metadata. CI restores those verified release objects and checks their contents. The proposal workflow opens a pull request when there are changes and requests automatic merge of its exact head commit. With GitHub's built-in workflow token, a maintainer selects **Approve workflows to run** on a new bot pull request. This starts CI and Security on the proposed merge. The protected branch waits for the required jobs to pass. The existing pin and discovery timestamp survive an identical release. The optional Git changes are the two ticker lifecycle ledgers and `apps/frontend/lib/popular.ts`, whose weights also set provider fetch priority. The generated calendar, symbol files, research history and other public data are held in R2.
+Each producer validates the generated files, uploads the immutable archive and manifest to R2, and reads them back. Its Actions artifact `frontend-publication-candidate-<attempt>` records the exact Git base revision, deployment pin, and any proposed ticker or popularity metadata.
 
-After the pin merges, Vercel downloads the immutable objects named in Git. The `Frontend publication release` workflow reads those objects independently, verifies that they reproduce the entire merged pin, then writes and reads back `frontend/current.json`. A successful Vercel production deployment also triggers reconciliation, including when GitHub suppresses the bot’s push event. Each reconciliation checks out current `main`. Its log reports `promoted` or `unchanged`. To retry discovery, dispatch that workflow on `main`. To retry a proposal, dispatch the proposal workflow with the successful producer's run ID. If another pin has already landed, rerun the producer on the new baseline.
+The publisher verifies the handoff and stages the proposed Git files on top of current `main`. If any files change, it runs CI and Security against the proposed commit on a temporary validation branch. After both pass it pushes that exact commit directly to `main`. An identical release preserves the pin and the discovery timestamp. The optional Git changes are the two ticker lifecycle ledgers and `apps/frontend/lib/popular.ts`, whose weights also set provider fetch priority. The generated calendar, symbol files and research history stay in R2.
+
+Vercel downloads the immutable objects named in the Git pin. The `Frontend publication release` workflow checks out current `main`, verifies that the R2 objects reproduce that pin, then writes and reads back `frontend/current.json`. The publisher starts this workflow after it pushes, and a successful Vercel production deployment also triggers reconciliation. The log reports `promoted` or `unchanged`. To retry discovery, dispatch that workflow on `main`. To retry publication, dispatch `frontend-publication-candidate.yml` with the successful producer's run ID. If a newer pin superseded its inputs, rerun the producer on the new baseline.
 
 ## Immutable publication failure
 
@@ -83,7 +85,7 @@ Restoring an older validated release is preferable to combining files from multi
 
 A deliberate frontend rollback should select an exact previously verified deployment/release identity. Verify the immutable archive/manifest first, then deploy/materialize that identity. Do not repoint to an arbitrary historical `current.json` capture without verifying the referenced immutable objects.
 
-Submit the previously verified Git pin through a normal pull request and let CI verify its bytes. If its CI cache has expired, dispatch `Frontend publication release` on `main` with the original merged commit SHA in `cache_revision` before opening the rollback PR. After rollback, confirm the public application reports the expected release ID and that production smoke passes.
+Verify the previously published Git pin and push it to `main`. To prepare the CI cache for that pin, dispatch `Frontend publication release` on `main` with its historical commit SHA in `cache_revision`. After rollback, confirm the public application reports the selected release ID and production smoke passes.
 
 ## Verification
 

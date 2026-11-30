@@ -1,4 +1,4 @@
-"""Validate one trusted producer attempt and push its proposed files to a review branch."""
+"""Validate one trusted producer attempt and stage its verified publication files on the main checkout."""
 
 import argparse
 import hashlib
@@ -17,7 +17,7 @@ PRODUCERS = {
     ".github/workflows/historical-model-admission.yml",
     ".github/workflows/refresh-ticker-names.yml",
 }
-STAGE_STEP = "Stage verified frontend publication for review"
+STAGE_STEP = "Stage verified frontend publication"
 PIN = "apps/frontend/frontend-release.json"
 BASE = "base-revision.txt"
 PATHS = {PIN, "config/ticker_renames.json", "config/delisted_tickers.json", "apps/frontend/lib/popular.ts"}
@@ -69,8 +69,8 @@ def ancestor(older, newer):
     subprocess.run(["git", "merge-base", "--is-ancestor", older, newer], check=True)
 
 
-def prepare_branch(branch, producer_sha, base, files):
-    """Start at current main, allow unrelated main advances, and reject stale inputs."""
+def stage_candidate(producer_sha, base, files):
+    """Validate every input against main before writing any candidate changes."""
     main = command("git", "rev-parse", "HEAD").decode().strip()
     ancestor(producer_sha, base)
     ancestor(base, main)
@@ -79,41 +79,20 @@ def prepare_branch(branch, producer_sha, base, files):
         raise ValueError("Invalid frontend release ID")
     if files[PIN] != command("git", "show", f"{base}:{PIN}") and pointer.get("source_revision") != base:
         raise ValueError("Changed deployment pointer belongs to a different source revision")
-    changed = False
+    changed = {}
     for path, content in files.items():
-        if content != command("git", "show", f"{main}:{path}"):
-            if command("git", "diff", base, main, "--", path):
-                raise ValueError(f"Candidate is stale: {path} changed on main after the producer checkout")
-            changed = True
+        if content == command("git", "show", f"{main}:{path}"):
+            continue
+        if command("git", "diff", base, main, "--", path):
+            raise ValueError(f"Candidate is stale: {path} changed on main after the producer checkout")
+        changed[path] = content
+
     if not changed:
-        return None
-
-    ref = f"refs/heads/{branch}"
-    existing = command("git", "ls-remote", "origin", ref).decode().split()
-    parent = main
-    if existing:
-        # Reconstruct the expected tree on the original trusted parent. A retry
-        # can reuse a branch only if its entire tree still matches that proposal.
-        command("git", "fetch", "--no-tags", "origin", ref)
-        parents = command("git", "rev-list", "--parents", "-n1", "FETCH_HEAD").decode().split()
-        if len(parents) != 2 or parents[0] != existing[0]:
-            raise ValueError("Unexpected existing publication branch")
-        ancestor(base, parents[1])
-        ancestor(parents[1], main)
-        parent = parents[1]
-    command("git", "checkout", "--detach", parent)
-
-    for path, content in files.items():
+        return False
+    for path, content in changed.items():
         Path(path).write_bytes(content)
-    command("git", "add", "--", *files)
-    if existing:
-        if command("git", "write-tree").strip() != command("git", "rev-parse", "FETCH_HEAD^{tree}").strip():
-            raise ValueError("Existing publication branch differs from the candidate")
-        return existing[0]
-    command("git", "-c", "user.name=Quantiv publication bot", "-c", "user.email=action@github.com",
-            "commit", "-m", f"Publish frontend release {pointer['release_id'][:12]}")
-    command("git", "push", "origin", f"HEAD:{ref}")
-    return command("git", "rev-parse", "HEAD").decode().strip()
+    command("git", "add", "--", *changed)
+    return True
 
 
 def prepare(run_id, attempt):
@@ -122,21 +101,12 @@ def prepare(run_id, attempt):
     run = api(endpoint)
     verify_run(run, repository, run_id, attempt)
     attempt = run["run_attempt"]
-    branch = f"automation/frontend-publication-{run_id}-{attempt}"
-    output = Path(os.environ["GITHUB_OUTPUT"])
-    merged = json.loads(command("gh", "pr", "list", "--head", branch, "--base", "main",
-                                "--state", "merged", "--json", "isCrossRepository"))
-    if any(not pr["isCrossRepository"] for pr in merged):
-        with output.open("a") as handle:
-            print(f"branch={branch}", file=handle)
-        return
-
     name = f"frontend-publication-candidate-{attempt}"
     artifacts = api(f"{endpoint}/artifacts?name={name}")["artifacts"]
     if not artifacts:
         jobs = api(f"{endpoint}/attempts/{attempt}/jobs?per_page=100")
         if not jobs["jobs"] or len(jobs["jobs"]) != jobs["total_count"] or any(
-            step["name"] == STAGE_STEP and step["conclusion"] != "skipped"
+            step["name"].startswith(STAGE_STEP) and step["conclusion"] != "skipped"
             for job in jobs["jobs"] for step in job.get("steps", [])
         ):
             raise ValueError("Producer staged a candidate but its artifact is missing")
@@ -147,9 +117,11 @@ def prepare(run_id, attempt):
     artifact = artifacts[0]
     archive = command("gh", "api", f"repos/{repository}/actions/artifacts/{int(artifact['id'])}/zip")
     base, files = unpack(archive, artifact["digest"])
-    head = prepare_branch(branch, run["head_sha"], base, files)
-    with output.open("a") as handle:
-        print(f"branch={branch}", f"head={head or ''}", sep="\n", file=handle)
+    if stage_candidate(run["head_sha"], base, files):
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            print("changed=true", file=output)
+    else:
+        print("Candidate files already match main.")
 
 
 if __name__ == "__main__":

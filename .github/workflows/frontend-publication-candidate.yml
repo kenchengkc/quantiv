@@ -1,0 +1,61 @@
+name: Publish frontend candidate
+
+on:
+  workflow_run:
+    workflows: ["Daily data refresh", "Event forecast freeze", "Historical model admission", "Refresh ticker names"]
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      producer_run_id:
+        description: Successful main-branch producer run to retry
+        required: true
+        type: string
+
+concurrency:
+  group: frontend-publication-candidate-${{ github.event.workflow_run.id || inputs.producer_run_id }}
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: write
+
+jobs:
+  publish:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRODUCER_RUN_ID: ${{ github.event.workflow_run.id || inputs.producer_run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Verify producer attempt and stage changed files
+        id: candidate
+        env:
+          EVENT_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          args=(--run-id "$PRODUCER_RUN_ID")
+          if [[ -n "$EVENT_ATTEMPT" ]]; then args+=(--attempt "$EVENT_ATTEMPT"); fi
+          python3 scripts/frontend_publication_candidate.py "${args[@]}"
+
+      - name: Check and push the exact publication commit to main
+        if: steps.candidate.outputs.changed == 'true'
+        id: publish
+        uses: ./.github/actions/push-checked-main
+        with:
+          message: Publish verified frontend release
+          guard-path: apps/frontend/frontend-release.json
+
+      - name: Reconcile discovery from published main
+        if: steps.publish.outputs.pushed == 'true'
+        run: gh workflow run frontend-publication.yml --ref main

@@ -138,7 +138,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: bash scripts/r2_push.sh --forecasts-only
 
-      - name: Stage verified frontend publication for review
+      - name: Stage verified frontend publication
         if: steps.input_gate.outputs.ready == 'true'
         uses: ./.github/actions/stage-frontend-publication
         env:

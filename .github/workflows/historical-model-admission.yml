@@ -192,7 +192,7 @@ jobs:
           ADMIN_API_KEY: ${{ secrets.ADMIN_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python scripts/historical_ml_pipeline.py activate --bundle-id "$CANDIDATE_BUNDLE_ID"
-      - name: Stage verified frontend publication for review
+      - name: Stage verified frontend publication
         uses: ./.github/actions/stage-frontend-publication
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}

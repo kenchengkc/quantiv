@@ -1,0 +1,24 @@
+name: Push checked changes to main
+description: Run CI and Security on the staged change and fast-forward main to the verified commit.
+inputs:
+  message:
+    description: Commit message for the staged change
+    required: true
+  guard-path:
+    description: Additional tracked input whose contents must still match the proposal or its base
+    required: false
+outputs:
+  pushed:
+    description: Whether this run advanced main to a verified commit
+    value: ${{ steps.push.outputs.pushed }}
+runs:
+  using: composite
+  steps:
+    - name: Check and push the exact staged change
+      id: push
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        COMMIT_MESSAGE: ${{ inputs.message }}
+        GUARD_PATH: ${{ inputs.guard-path }}
+      run: python3 scripts/push_checked_main.py

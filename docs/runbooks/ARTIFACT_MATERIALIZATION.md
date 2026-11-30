@@ -27,7 +27,7 @@ Both `npm run dev` and `npm run build` first restore the release pinned in `apps
 
 ## CI checkout data
 
-CI on `main` downloads both immutable objects from R2 and verifies them on every run. It saves only those two public release objects in a GitHub Actions cache keyed by the SHA-256 of the Git deployment pointer. Publication seeds the same default-branch cache for a candidate pin before its pull request runs. Frontend, browser and data-contract jobs retrieve the exact cache entry and verify the release again. These jobs and pull requests receive no R2 credentials.
+CI on `main` downloads both immutable objects from R2 and verifies them on every run. It saves only those two public release objects in a GitHub Actions cache keyed by the SHA-256 of the Git deployment pointer. Publication seeds the same default-branch cache for a candidate pin before CI tests the proposed commit. Frontend, browser and data-contract jobs retrieve the exact cache entry and verify the release again. These jobs and pull requests receive no R2 credentials.
 
 A cache miss stops the affected check. For a pull request on the current pin, run the **CI** workflow on `main` to repopulate its cache, then rerun the failed check. For a fork based on an older pin, update the branch to the current pin. For a proposed publication pin, rerun its trusted producer to verify and cache the exact candidate. For a cache entry with damaged bytes, delete that exact cache entry before reseeding.
 
@@ -52,7 +52,7 @@ at 15-second intervals by default), then inspect the deployment rather than
 changing the expected pointer to whatever happens to be live. New main pushes
 cancel superseded smoke runs. A deliberate production rollback requires verifying
 against its explicitly selected Git-pinned release, not bypassing identity checks.
-The smoke workflow also follows successful discovery promotions and repairs. It checks out the merged pin on `main` and verifies the hosted release against that pin.
+The smoke workflow also follows successful discovery promotions and repairs. It checks out the pin on `main` and verifies the hosted release against that pin.
 
 Run offline verifier regressions with
 `node --test scripts/tests/verify_frontend_publication.test.mjs` and materializer

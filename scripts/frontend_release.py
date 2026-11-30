@@ -310,7 +310,7 @@ def _promote_discovery(current_path: Path, current: dict, remote: str, readback:
 
 
 def promote_pinned_release(deployment_pointer: Path, remote: str) -> str:
-    """Advance discovery only when the stored objects reproduce the entire merged Git pin."""
+    """Advance discovery only when the stored objects reproduce the entire Git deployment pin."""
     pin = json.loads(deployment_pointer.read_text())
     release_id = pin["release_id"]
     if not isinstance(release_id, str) or not re.fullmatch(r"[a-f0-9]{64}", release_id):
@@ -334,7 +334,7 @@ def promote_pinned_release(deployment_pointer: Path, remote: str) -> str:
         pointer_path = root / "current.json"
         _atomic_json(pointer_path, current)
         if _verified_deployment_pointer(root, current.get("source_revision")) != pin:
-            raise RuntimeError("merged frontend deployment pointer disagrees with verified R2 objects")
+            raise RuntimeError("frontend deployment pointer disagrees with verified R2 objects")
         previous = _promote_discovery(pointer_path, current, remote, root / "readback",
                                       revision_pinned=True)
         return "unchanged" if previous is not None else "promoted"

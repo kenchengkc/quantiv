@@ -237,7 +237,7 @@ Pull R2 artifacts
 → update market-cap and popularity metadata
 → generate frontend JSON
 → upload and verify immutable frontend release in R2
-→ merge the checked deployment pointer
+→ push the checked deployment pointer to main
 → redeploy Vercel and verify the public release
 ```
 

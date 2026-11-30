@@ -256,7 +256,7 @@ For recovery, use `scripts/restore_reported_forecasts.py --apply --today YYYY-MM
 with the affected release's date, then run `tools/validate_public_contracts.py`.
 Review the generated diff and preserve frozen forecast identities and realized
 results. Run the provider-free recovery workflow to stage the corrected release
-from saved data. Merge its checked deployment-pointer pull request.
+from saved data. The publisher pushes the deployment pointer after CI and Security pass.
 Verify the live release manifest and the affected calendar and symbol files.
 
 ## Options-only catch-up after a delayed source update

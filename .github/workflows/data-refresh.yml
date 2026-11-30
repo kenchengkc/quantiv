@@ -495,7 +495,7 @@ jobs:
             "${ARGS[@]}"
           python scripts/check_ticker_identity.py --warn-only
 
-      - name: Stage verified frontend publication for review
+      - name: Stage verified frontend publication
         uses: ./.github/actions/stage-frontend-publication
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
@@ -888,7 +888,7 @@ jobs:
       - name: Gate — validate recovered frontend publication contracts
         run: bash scripts/run_provider_free.sh python tools/validate_public_contracts.py
 
-      - name: Stage verified frontend publication for review
+      - name: Stage verified frontend publication
         uses: ./.github/actions/stage-frontend-publication
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
