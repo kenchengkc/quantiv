@@ -1,37 +1,37 @@
 {
-  "deduplicated_event_count": 28,
-  "event_count": 231,
+  "deduplicated_event_count": 7,
+  "event_count": 166,
   "integrity": {
-    "baseline_sha256": "440ec15a0f63d9e88580fbbb296a38a41be1257917770bf9124695296b8e9a8d",
+    "baseline_sha256": "549b0557ec4f91e7b5b11c0fbcf1ba7856321444323525c1705d516c21f3a56d",
     "status": "passed",
-    "stdout_sha256": "710e7e388b67ae344824df4202a5453e32c0c913fc4b3b63cfc829db94ba06a8"
+    "stdout_sha256": "e119dd7cce4b88f74474264e564a8badeef81b48d3f978625f8b784066b9d342"
   },
-  "observed_at": "2026-11-29T07:10:36Z",
-  "receipt_id": "0401c898864b3774608c81d8d281025c8275a428561cd24e88dd0e9952544161",
-  "release_id": "cccb20fa5211d8ea329d4a4900f2b7e96b96adfa61555d1204b7be49b37f2d68",
+  "observed_at": "2026-11-30T07:12:43Z",
+  "receipt_id": "dec4759d9ee14180334508061550d804957321c96be015ec5aa8a82df4c606ac",
+  "release_id": "e37472d0291acdff9d9010c8b3a06fbbc3df96baa60af357f056464230af2c2d",
   "schema": "quantiv.calendar-reference-receipt.v1",
   "source_evidence": [
     {
       "date_max": "2028-10-10",
       "date_min": "2020-01-22",
-      "metadata_sha256": "8bdee044af7c00c133dd05bff49fca6b8430e5233baa733bdb4613bcaca47ba7",
-      "observed_at": "2026-11-29T07:10:26.707903Z",
+      "metadata_sha256": "51a94a8319d2dadfbb352208305216c37183e74dbc266f7043ea883d5f47b36e",
+      "observed_at": "2026-11-30T07:12:33.555393Z",
       "provider": "dolthub",
-      "rows": 129306,
+      "rows": 129307,
       "symbols": 7426
     },
     {
-      "from": "2026-10-30",
-      "metadata_sha256": "fc0c3c7e66f31ac9c8371bb87a1b5f30a8856b97491b184c636962c3c6b18220",
-      "observed_at": "2026-11-29T07:10:36Z",
+      "from": "2026-10-31",
+      "metadata_sha256": "e3e75945d169a835c9d33883d6c9d5f6b4d6a42dd547aa646a9cc8f58b0daf80",
+      "observed_at": "2026-11-30T07:12:43Z",
       "provider": "fmp",
-      "to": "2027-01-28"
+      "to": "2027-01-29"
     }
   ],
   "source_file": {
     "path": "data/earnings_calendar.csv",
-    "sha256": "549b0557ec4f91e7b5b11c0fbcf1ba7856321444323525c1705d516c21f3a56d"
+    "sha256": "0d69dbcb62a11f6998cf35bc7e60e7dc788d15feedf26f19a9cead9f7031db7e"
   },
-  "source_revision": "e324117aa329b5943c6b9dd93ff7b41f1c5bfed8",
-  "universe_id": "2dd0494558dccb5987d2fb83b29287bdd197c23edd61ce3669d97189c0ae0a29"
+  "source_revision": "4c57b70e6f6953faf9a772ded842331c7feb40fe",
+  "universe_id": "e1252e4a16a2e523cf5fa6e648e0863035c92a8aaeac653036601a4516bc03a9"
 }
