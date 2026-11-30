@@ -88,7 +88,7 @@ Per-symbol pages may continue to retain only a small recent history for display.
 
 ### Preview migration path
 
-Frontend prebuild preserves an existing source-level artifact verbatim. If an older frontend release has no source-level artifact, `build-research-history.mjs` may construct a temporary symbol-derived preview using schema `quantiv.historical-event-universe.preview.v1`. That preview explicitly declares:
+Frontend prebuild preserves every pinned file, including any existing research history. For a legacy release that omits `research-history.json`, it derives a display preview from the verified symbol data. Developers can also generate this preview from an explicit local fixture. The preview uses schema `quantiv.historical-event-universe.preview.v1` and records its limited coverage in the source metadata.
 
 ```json
 {

@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 # Materialize the exact Git-pinned frontend publication from private R2.
 #
-# Transition behavior: while generated JSON is still source-controlled, builds
-# without R2 read credentials use that checked-in corpus. Once the generated
-# corpus is removed, the fallback disappears automatically and missing R2 access
-# becomes fail-closed. Set FRONTEND_RELEASE_REQUIRED=1 to force fail-closed mode
-# before source-control eviction (useful for staging verification).
+# Local development and offline tests can explicitly use an existing fixture.
 
 set -euo pipefail
 umask 077
@@ -17,21 +13,25 @@ DEPLOYMENT_POINTER="${FRONTEND_DEPLOYMENT_POINTER:-$REPO_ROOT/apps/frontend/fron
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 R2_BUCKET="${R2_BUCKET:-quantiv-data}"
 FRONTEND_R2_REMOTE="${FRONTEND_R2_REMOTE:-r2:${R2_BUCKET}/frontend}"
-REQUIRED="${FRONTEND_RELEASE_REQUIRED:-0}"
 RCLONE_BIN="${RCLONE_BIN:-}"
+OBJECTS_DIR="${FRONTEND_RELEASE_OBJECTS_DIR:-}"
+REQUIRE_R2=0
+if [[ "${FRONTEND_RELEASE_REQUIRED:-}" == 1 || "${VERCEL:-}" == 1 ||
+      "${VERCEL_ENV:-development}" != development || "${VERCEL_TARGET_ENV:-development}" != development ||
+      "${NODE_ENV:-}" == production || "${ENVIRONMENT:-}" == production ]]; then
+  REQUIRE_R2=1
+  OBJECTS_DIR=""
+fi
 
-fallback_available() {
-  [ -f "$PUBLIC_DIR/weekly.json" ] && [ -d "$PUBLIC_DIR/symbols" ]
-}
+# Only the end of a successful materialization may attest this build.
+rm -f "$PUBLIC_DIR/frontend-release-manifest.json"
 
 fallback_or_fail() {
   local reason="$1"
-  if [ "$REQUIRED" != "1" ] && fallback_available; then
-    # A local fallback is not proof that the Git-pinned release was restored.
-    # Do not carry a previous build's attestation into an unverified build.
-    rm -f "$PUBLIC_DIR/frontend-release-manifest.json"
-    echo "Frontend R2 materialization skipped: $reason; using source-controlled publication fallback."
-    return 0
+  if [[ "${FRONTEND_RELEASE_ALLOW_LOCAL_FALLBACK:-}" == 1 && "$REQUIRE_R2" == 0 && -z "$OBJECTS_DIR" &&
+        -f "$PUBLIC_DIR/weekly.json" && -d "$PUBLIC_DIR/symbols" ]]; then
+    echo "Using unverified local frontend publication: $reason" >&2
+    exit 0
   fi
   echo "Frontend R2 materialization required but unavailable: $reason" >&2
   exit 1
@@ -39,27 +39,16 @@ fallback_or_fail() {
 
 if [ ! -f "$DEPLOYMENT_POINTER" ]; then
   fallback_or_fail "deployment pointer missing at $DEPLOYMENT_POINTER"
-  exit 0
 fi
 
 if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
   fallback_or_fail "Python interpreter '$PYTHON_BIN' is unavailable"
-  exit 0
-fi
-
-# Tests and controlled environments may inject an already-configured rclone
-# implementation. Hosted builds use dedicated read-only R2 credentials.
-if [ -z "$RCLONE_BIN" ]; then
-  if [ -z "${R2_ACCOUNT_ID:-}" ] || [ -z "${R2_ACCESS_KEY_ID:-}" ] || [ -z "${R2_SECRET_ACCESS_KEY:-}" ]; then
-    fallback_or_fail "R2 read credentials are not configured"
-    exit 0
-  fi
 fi
 
 # Validate the Git control object before making any remote request. Object paths
 # are deterministic functions of release_id, preventing the pointer from being
 # abused as an arbitrary R2 path selector.
-eval "$("$PYTHON_BIN" - "$DEPLOYMENT_POINTER" <<'PY'
+pointer_values="$("$PYTHON_BIN" - "$DEPLOYMENT_POINTER" <<'PY'
 import json
 from pathlib import Path
 import re
@@ -86,7 +75,7 @@ for label, payload in (("manifest", manifest), ("archive", archive)):
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
         raise SystemExit(f"invalid {label} SHA-256")
     size = payload.get("bytes")
-    if not isinstance(size, int) or size <= 0:
+    if type(size) is not int or size <= 0:
         raise SystemExit(f"invalid {label} byte count")
 values = {
     "RELEASE_ID": release_id,
@@ -102,14 +91,28 @@ for key, value in values.items():
     print(f"{key}={shlex.quote(value)}")
 PY
 )"
+eval "$pointer_values"
+
+# A preconfigured rclone may supply its own credentials.
+if [[ -z "$OBJECTS_DIR" && -z "$RCLONE_BIN" &&
+      ( -z "${R2_ACCOUNT_ID:-}" || -z "${R2_ACCESS_KEY_ID:-}" || -z "${R2_SECRET_ACCESS_KEY:-}" ) ]]; then
+  fallback_or_fail "R2 read credentials are not configured"
+fi
 
 TMP_ROOT="$(mktemp -d -t quantiv-frontend-release.XXXXXX)"
-trap 'rm -rf "$TMP_ROOT"' EXIT
+cleanup() {
+  local status=$?
+  rm -rf "$TMP_ROOT"
+  if [ "$status" != 0 ]; then
+    rm -f "$PUBLIC_DIR/frontend-release-manifest.json"
+  fi
+}
+trap cleanup EXIT
 STAGE_DIR="$TMP_ROOT/release"
 mkdir -p "$STAGE_DIR/$(dirname "$MANIFEST_PATH")" "$STAGE_DIR/$(dirname "$ARCHIVE_PATH")"
 
 RCLONE_CONFIG=""
-if [ -z "$RCLONE_BIN" ]; then
+if [[ -z "$OBJECTS_DIR" && -z "$RCLONE_BIN" ]]; then
   RCLONE_INSTALL_DIR="$TMP_ROOT/bin" GITHUB_PATH=/dev/null bash "$REPO_ROOT/scripts/install_rclone.sh"
   RCLONE_BIN="$TMP_ROOT/bin/rclone"
   RCLONE_CONFIG="$TMP_ROOT/rclone.conf"
@@ -124,18 +127,20 @@ region = auto
 EOF
 fi
 
-rclone_copyto() {
-  if [ -n "$RCLONE_CONFIG" ]; then
-    "$RCLONE_BIN" --config "$RCLONE_CONFIG" copyto "$1" "$2"
+copy_object() {
+  if [ -n "$OBJECTS_DIR" ]; then
+    cp "$OBJECTS_DIR/$1" "$2"
+  elif [ -n "$RCLONE_CONFIG" ]; then
+    "$RCLONE_BIN" --config "$RCLONE_CONFIG" copyto "$FRONTEND_R2_REMOTE/$1" "$2"
   else
-    "$RCLONE_BIN" copyto "$1" "$2"
+    "$RCLONE_BIN" copyto "$FRONTEND_R2_REMOTE/$1" "$2"
   fi
 }
 
 MANIFEST_LOCAL="$STAGE_DIR/$MANIFEST_PATH"
 ARCHIVE_LOCAL="$STAGE_DIR/$ARCHIVE_PATH"
-rclone_copyto "$FRONTEND_R2_REMOTE/$MANIFEST_PATH" "$MANIFEST_LOCAL"
-rclone_copyto "$FRONTEND_R2_REMOTE/$ARCHIVE_PATH" "$ARCHIVE_LOCAL"
+copy_object "$MANIFEST_PATH" "$MANIFEST_LOCAL"
+copy_object "$ARCHIVE_PATH" "$ARCHIVE_LOCAL"
 
 "$PYTHON_BIN" - "$MANIFEST_LOCAL" "$MANIFEST_SHA" "$MANIFEST_BYTES" "$ARCHIVE_LOCAL" "$ARCHIVE_SHA" "$ARCHIVE_BYTES" <<'PY'
 from pathlib import Path
@@ -173,9 +178,13 @@ if sys.argv[4]:
 Path(sys.argv[1]).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
 PY
 
-"$PYTHON_BIN" "$REPO_ROOT/scripts/frontend_release.py" verify --output-dir "$STAGE_DIR"
 "$PYTHON_BIN" "$REPO_ROOT/scripts/frontend_release.py" materialize \
   --output-dir "$STAGE_DIR" \
   --public-dir "$PUBLIC_DIR"
 
-echo "Materialized Git-pinned frontend release $RELEASE_ID from $FRONTEND_R2_REMOTE"
+if [ -n "${FRONTEND_RELEASE_SAVE_OBJECTS_DIR:-}" ]; then
+  mkdir -p "$FRONTEND_RELEASE_SAVE_OBJECTS_DIR/manifests" "$FRONTEND_RELEASE_SAVE_OBJECTS_DIR/releases"
+  cp "$MANIFEST_LOCAL" "$FRONTEND_RELEASE_SAVE_OBJECTS_DIR/$MANIFEST_PATH"
+  cp "$ARCHIVE_LOCAL" "$FRONTEND_RELEASE_SAVE_OBJECTS_DIR/$ARCHIVE_PATH"
+fi
+echo "Materialized Git-pinned frontend release $RELEASE_ID from ${OBJECTS_DIR:-$FRONTEND_R2_REMOTE}"
