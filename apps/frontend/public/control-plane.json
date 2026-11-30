@@ -2,22 +2,22 @@
   "data": {
     "contract_rejection_rate": 0.402184,
     "contracts": 91560,
-    "corporate_action_rows": 63038,
+    "corporate_action_rows": 63207,
     "corporate_action_status": "enforced",
     "covered_events": 55,
     "decision_group_rejection_rate": 0.191176,
     "decision_groups": 68,
     "decision_scope": "end_of_day_research",
     "display_forecast_coverage_pct": 1.0,
-    "display_forecast_covered_events": 111,
-    "display_forecast_events": 111,
+    "display_forecast_covered_events": 117,
+    "display_forecast_events": 117,
     "display_forecast_method_mix": {
-      "historical": 21,
+      "historical": 22,
       "historical_prior": 0,
-      "ml": 54,
+      "ml": 60,
       "ml_unavailable": 0,
       "options_indicative": 0,
-      "options_math": 30,
+      "options_math": 29,
       "straddle_implied": 6
     },
     "duplicate_rows": 0,
@@ -40,7 +40,7 @@
   "exceptions": [
     {
       "code": "upcoming_events_outside_option_universe",
-      "count": 265,
+      "count": 279,
       "severity": "warning",
       "summary": "Calendar events fall outside the current options decision universe"
     },
@@ -55,9 +55,15 @@
       "count": 13,
       "severity": "warning",
       "summary": "One or more model horizons lack sufficient eligible option coverage"
+    },
+    {
+      "code": "retired_source_symbols_quarantined",
+      "count": 1,
+      "severity": "warning",
+      "summary": "Latest source quotes for retired symbols are excluded from the decision universe"
     }
   ],
-  "generated_at": "2026-11-29T08:10:06.898451+00:00",
+  "generated_at": "2026-11-30T08:08:13.861943+00:00",
   "model": {
     "challenger_present": true,
     "champion_active": true,
@@ -65,17 +71,17 @@
     "drift_status": "warning",
     "fallback_bundle_available": true,
     "hard_missing_features": null,
-    "monitored_at": "2026-11-29T07:56:24.835147+00:00",
-    "outcome_common_rows": 18,
-    "outcome_evaluated_at": "2026-11-22T20:29:32.699213+00:00",
-    "outcome_evaluations": 11,
+    "monitored_at": "2026-11-30T07:56:26.763173+00:00",
+    "outcome_common_rows": 51,
+    "outcome_evaluated_at": "2026-11-30T01:52:13.055781+00:00",
+    "outcome_evaluations": 12,
     "outcome_minimum_rows": 30,
-    "outcome_status": "insufficient_data",
+    "outcome_status": "passed",
     "publication_coverage": {
-      "candidate_events": 63,
-      "candidate_rows": 63,
-      "eligible_events": 63,
-      "eligible_rows": 63,
+      "candidate_events": 61,
+      "candidate_rows": 61,
+      "eligible_events": 61,
+      "eligible_rows": 61,
       "held_events": 0,
       "held_rows": 0
     },
