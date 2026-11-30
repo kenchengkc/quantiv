@@ -239,7 +239,7 @@ def test_drift_and_realized_outcomes_drive_a_conservative_rollback(
     assert result["rollback_reasons"]["comparison_materially_better"] is True
 
 
-def test_realized_outcomes_keep_optionless_ml_rows_out_of_straddle_comparison(
+def test_realized_outcomes_preserve_optionless_rows_and_nullable_slice_counts(
     tmp_path: Path,
 ) -> None:
     events = pd.date_range("2026-02-01", periods=30, freq="D")
@@ -280,9 +280,13 @@ def test_realized_outcomes_keep_optionless_ml_rows_out_of_straddle_comparison(
             "__earnings_date": events,
             "target": 0.05,
             "__sector": "Technology",
-            "__dollar_volume": 200_000_000.0,
-            "dte": 7,
-            "vix_current": 20.0,
+            "__dollar_volume": pd.array(
+                [19_999_999, 20_000_000, 99_999_999, 100_000_000, None]
+                + [200_000_000] * 25,
+                dtype="Int64",
+            ),
+            "dte": pd.array([3, 4, 7, 8, 14, 15, 30, 31, None] + [7] * 21, dtype="Int32"),
+            "vix_current": pd.array([14.9, 15, 24.9, 25, None] + [20] * 25, dtype="Float64"),
         }
     ).to_parquet(training_dir / "training_T1.parquet", index=False)
 
@@ -308,9 +312,21 @@ def test_realized_outcomes_keep_optionless_ml_rows_out_of_straddle_comparison(
     assert champion["rows"] == 30
     assert champion["baseline_rows"] == 20
     assert champion["optionless_rows"] == 10
+    assert result["rollback_recommended"] is True
     assert np.isclose(champion["mae"], 0.09)
     assert np.isclose(champion["baseline_comparable_model_mae"], 0.01)
     assert np.isclose(champion["baseline_straddle_mae"], 0.0)
+
+    expected_counts = {
+        "dte": {"0–3": 1, "4–7": 23, "8–14": 2, "15–30": 2, ">30": 1, "unavailable": 1},
+        "volatility_regime": {
+            "low VIX (<15)": 1, "normal VIX (15–25)": 27, "high VIX (≥25)": 1, "VIX unavailable": 1,
+        },
+        "liquidity": {"lower": 1, "medium": 2, "higher": 26, "unavailable": 1},
+    }
+    for dimension, counts in expected_counts.items():
+        cohorts = result["calibration_slices"][dimension]
+        assert {bucket: metrics["rows"] for bucket, metrics in cohorts.items()} == counts
 
 
 def test_realized_outcomes_allow_fully_optionless_common_rows(tmp_path: Path) -> None:

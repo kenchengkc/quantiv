@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Tuple
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMRegressor, early_stopping, log_evaluation
+from ml.evaluation_slices import numeric_column
 from ml.model_artifact import save_native_model
 from ml.model_protocol import CAUSAL_FEATURE_PROTOCOL, feature_protocol, target_protocol
 from ml.model_bundle import DAILY_HORIZONS
@@ -165,13 +166,6 @@ def _validation_slice_report(
     *,
     min_rows: int = 20,
 ) -> dict[str, Any]:
-    def numeric_column(frame: pd.DataFrame, name: str) -> pd.Series:
-        values = frame[name] if name in frame else pd.Series(np.nan, index=frame.index)
-        # Nullable Parquet integers produce nullable boolean comparisons, which
-        # NumPy cannot select on. Preserve missing observations as float NaNs so
-        # they reach the existing unavailable buckets and baseline exclusions.
-        return pd.to_numeric(values, errors="coerce").astype(float)
-
     sector = val_frame.get("__sector", pd.Series("Unknown", index=val_frame.index)).map(_broad_sector)
     vix = numeric_column(X_val, "vix_current")
     volatility_regime = pd.Series(
