@@ -17,8 +17,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  actions: write
-  checks: read
+  actions: read
   contents: write
   pull-requests: write
 
@@ -31,7 +30,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')))
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       PRODUCER_RUN_ID: ${{ github.event.workflow_run.id || inputs.producer_run_id }}
@@ -62,7 +61,7 @@ jobs:
             --jq '.[] | select(.isCrossRepository == false)')
           state=$(jq -rs 'first.state // ""' <<< "$pr")
           if [[ "$state" == MERGED ]]; then
-            echo 'merged=true' >> "$GITHUB_OUTPUT"
+            echo "Publication pull request already merged."
             exit 0
           fi
           if [[ -z "$HEAD_SHA" ]]; then
@@ -72,6 +71,8 @@ jobs:
           if [[ -z "$state" ]]; then
             printf 'Publish the verified frontend candidate from [producer run %s](%s/%s/actions/runs/%s).\n' \
               "$PRODUCER_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PRODUCER_RUN_ID" > "$RUNNER_TEMP/publication-body.md"
+            echo >> "$RUNNER_TEMP/publication-body.md"
+            echo 'If GitHub requests approval to run workflows, select **Approve workflows to run**. CI and Security must pass before this release merges.' >> "$RUNNER_TEMP/publication-body.md"
             gh pr create --base main --head "$BRANCH" --title 'Publish verified frontend release' --body-file "$RUNNER_TEMP/publication-body.md"
             number=$(gh pr view "$BRANCH" --json number --jq '.number')
           elif [[ "$state" == OPEN && "$(jq -rs 'first.headRefOid' <<< "$pr")" == "$HEAD_SHA" ]]; then
@@ -82,37 +83,14 @@ jobs:
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
 
-      - name: Dispatch and await CI and Security on the proposed revision
+      - name: Queue the exact revision for a protected merge
         if: steps.pr.outputs.number != ''
-        env:
-          BRANCH: ${{ steps.candidate.outputs.branch }}
-          HEAD_SHA: ${{ steps.candidate.outputs.head }}
-        run: |
-          set -euo pipefail
-          runs=()
-          for workflow in ci.yml security.yml; do
-            run=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
-              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/dispatches" \
-              -f "ref=$BRANCH" --jq '.workflow_run_id')
-            [[ "$run" =~ ^[0-9]+$ ]]
-            runs+=("$run")
-          done
-          for run in "${runs[@]}"; do
-            gh run watch "$run" --interval 45 --exit-status
-            result=$(gh run view "$run" --json headSha,conclusion)
-            jq -e --arg sha "$HEAD_SHA" '.headSha == $sha and .conclusion == "success"' <<< "$result"
-          done
-
-      - name: Merge through the normal checked pull request
-        if: steps.pr.outputs.number != ''
-        id: merge
         env:
           PR: ${{ steps.pr.outputs.number }}
           HEAD_SHA: ${{ steps.candidate.outputs.head }}
         run: |
           set -euo pipefail
-          # A second candidate can merge while checks run. Keep its new pin
-          # even when this PR only changed generated metadata.
+          # Reject a stale baseline when recovering an existing proposal.
           git fetch --no-tags origin refs/heads/main
           mapfile -t paths < <(git diff --name-only "$HEAD_SHA^" "$HEAD_SHA")
           for path in apps/frontend/frontend-release.json "${paths[@]}"; do
@@ -122,15 +100,15 @@ jobs:
               exit 1
             fi
           done
+          # --auto can merge immediately on an unprotected branch.
+          gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" | jq -e '
+            any(.[]; .type == "pull_request") and
+            any(.[];
+              .type == "required_status_checks" and .parameters.strict_required_status_checks_policy and
+              (.parameters.required_status_checks |
+                any(.context | startswith("Frontend (")) and any(.context | startswith("CodeQL ("))))'
           if [[ "$(gh pr view "$PR" --json mergeStateStatus --jq '.mergeStateStatus')" == CLEAN ]]; then
             gh pr merge "$PR" --squash --match-head-commit "$HEAD_SHA"
           else
             gh pr merge "$PR" --auto --squash --match-head-commit "$HEAD_SHA"
           fi
-          if [[ "$(gh pr view "$PR" --json state --jq '.state')" == MERGED ]]; then
-            echo 'merged=true' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Reconcile discovery from merged main
-        if: steps.pr.outputs.merged == 'true' || steps.merge.outputs.merged == 'true'
-        run: gh workflow run frontend-publication.yml --ref main

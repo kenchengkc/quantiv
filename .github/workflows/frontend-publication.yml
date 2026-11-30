@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: [apps/frontend/frontend-release.json]
+  deployment_status:
   workflow_dispatch:
     inputs:
       cache_revision:
@@ -13,10 +14,6 @@ on:
   schedule:
     # Recover delayed automatic merges whose bot token suppresses a push event.
     - cron: "47 9 * * *"
-
-concurrency:
-  group: frontend-publication-discovery
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -48,7 +45,13 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'quantiv-data' }}
 
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name != 'deployment_status' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'deployment_status' && github.event.deployment.environment == 'Production' &&
+       github.event.deployment.creator.login == 'vercel[bot]' && github.event.deployment_status.state == 'success')
+    concurrency:
+      group: frontend-publication-discovery
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
