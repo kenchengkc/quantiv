@@ -11,11 +11,14 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_only_a_merged_pin_or_explicit_main_repair_can_advance_discovery():
     workflow = yaml.safe_load((ROOT / ".github/workflows/frontend-publication.yml").read_text())
     triggers = workflow[True]
-    assert set(triggers) == {"push", "workflow_dispatch", "schedule"}
+    assert set(triggers) == {"push", "workflow_dispatch", "schedule", "deployment_status"}
     assert triggers["push"] == {"branches": ["main"], "paths": ["apps/frontend/frontend-release.json"]}
     assert workflow["permissions"] == {"contents": "read"}
     publish = workflow["jobs"]["publish"]
-    assert publish["if"] == "github.ref == 'refs/heads/main'"
+    assert "github.ref == 'refs/heads/main'" in publish["if"]
+    assert "github.event.deployment.creator.login == 'vercel[bot]'" in publish["if"]
+    assert "github.event.deployment.environment == 'Production'" in publish["if"]
+    assert "github.event.deployment_status.state == 'success'" in publish["if"]
     assert publish["steps"][0]["with"]["ref"] == "main"
     assert "frontend_release.py promote" in publish["steps"][-1]["run"]
 
