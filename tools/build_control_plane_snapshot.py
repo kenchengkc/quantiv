@@ -22,6 +22,7 @@ ML_PACKAGE_ROOT = REPO_ROOT / "apps" / "ml"
 if str(ML_PACKAGE_ROOT) not in sys.path:
     sys.path.insert(0, str(ML_PACKAGE_ROOT))
 
+from ml.data_reconciliation import warning_is_standing  # noqa: E402
 from ml.model_bundle import ModelBundleError, verify_outcome_receipt  # noqa: E402
 
 try:  # package import under pytest / repo-root execution
@@ -80,30 +81,8 @@ def _read_verified_outcomes(
     return _read(report_path), _read(history_path)
 
 
-# Keep in sync with apps/ml/ml/data_reconciliation.py standing-warning codes.
-STANDING_WARNING_CODES = frozenset(
-    {
-        "upcoming_events_outside_option_universe",
-        "option_chain_diagnostics_above_limit",
-        "retired_source_symbols_quarantined",
-    }
-)
-COVERAGE_FLOOR_WARNING_CODES = frozenset(
-    {
-        "upcoming_events_without_option_chain",
-        "forecast_horizon_coverage_below_limit",
-    }
-)
 # Matches apps/ml/ml/model_control.py feature_drift_report(min_rows=100).
 DRIFT_MATERIAL_ROWS = 100
-
-
-def _warning_is_standing(code: str, event_coverage: dict[str, Any] | None = None) -> bool:
-    if code in STANDING_WARNING_CODES:
-        return True
-    if code in COVERAGE_FLOOR_WARNING_CODES:
-        return (event_coverage or {}).get("status") != "failed"
-    return False
 
 
 def _status(*values: str | None) -> str:
@@ -181,7 +160,7 @@ def _data_status(reconciliation: dict[str, Any]) -> str:
         for item in (reconciliation.get("exceptions") or [])
         if isinstance(item, dict)
         and item.get("severity") == "warning"
-        and not _warning_is_standing(str(item.get("code") or ""), event_coverage)
+        and not warning_is_standing(str(item.get("code") or ""), event_coverage)
     ]
     return "advisory" if actionable else "passed"
 
