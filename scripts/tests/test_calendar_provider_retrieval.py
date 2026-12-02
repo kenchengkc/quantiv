@@ -1,7 +1,9 @@
 """Calendar retrieval must cover the requested window without silent truncation."""
+import json
 from datetime import date
 
 import pytest
+from requests import Response
 
 import reconcile_earnings_calendar as calendar
 
@@ -103,3 +105,44 @@ def test_fmp_requests_future_window_and_reporting_times(monkeypatch):
     rows, meta = calendar.fetch_fmp_calendar(date(2026, 10, 21), date(2026, 11, 13), "test")
     assert rows == [{"provider": "fmp_calendar", "symbol": "AAA", "date": "2026-10-22", "timing": "amc"}]
     assert meta["rows"] == 1
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    (json.dumps({"Information": "Your API key as fake-echo exceeded its daily limit. Upgrade to premium."}),
+     {"status": "error", "error": "quota_limited"}),
+    ("Your API key as fake-echo exceeded its daily rate limit.",
+     {"status": "error", "error": "quota_limited"}),
+    ("symbol,reportDate\n", {"status": "ok", "rows": 0}),
+    ("symbol,reportDate\nAAA,2026-10-21\n", {"status": "ok", "rows": 1}),
+])
+def test_alphavantage_calendar_reports_safe_csv_or_notice(monkeypatch, body, expected):
+    day = date(2026, 10, 21)
+    response = Response()
+    response.status_code = 200
+    response._content = body.encode()
+    monkeypatch.setattr(calendar.requests, "get", lambda *a, **k: response)
+
+    rows, meta = calendar.fetch_alphavantage_calendar(day, day, "fake-echo")
+
+    assert meta == {"http_status": 200, **expected}
+    assert [row["symbol"] for row in rows] == (["AAA"] if expected.get("rows") else [])
+
+
+@pytest.mark.parametrize(("fetch", "status", "payload", "expected"), [
+    (calendar.fetch_alphavantage_announcements, 200,
+     {"Note": "Your API key as fake-echo exceeded its daily quota. Subscribe to premium."}, "quota_limited"),
+    (calendar.fetch_twelvedata_announcements, 200,
+     {"status": "error", "message": "This symbol requires a premium subscription for fake-echo."}, "entitlement_denied"),
+    (calendar.fetch_alphavantage_announcements, 403,
+     {"error": "Access forbidden for fake-echo."}, "HTTP 403"),
+])
+def test_news_errors_keep_credentials_out_of_the_calendar_report(monkeypatch, fetch, status, payload, expected):
+    response = Response()
+    response.status_code = status
+    response._content = json.dumps(payload).encode()
+    monkeypatch.setattr(calendar.requests, "get", lambda *a, **k: response)
+
+    rows, meta = fetch("AAA", today=date(2026, 10, 21), key="fake-echo")
+
+    assert rows == []
+    assert meta == {"status": "error", "http_status": status, "error": expected}

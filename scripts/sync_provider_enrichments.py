@@ -678,7 +678,7 @@ def fetch_payload(spec: EndpointSpec, ledger: ProviderUsageLedger, *, wait_for_m
             timeout=60,
         )
     except requests.RequestException as exc:
-        return None, {"status": "transport_error", "error": str(exc)[:240]}
+        return None, {"status": "transport_error", "error": type(exc).__name__}
     status = classify_response(spec, response)
     if status.get("status") != "ok":
         return None, status
@@ -686,8 +686,8 @@ def fetch_payload(spec: EndpointSpec, ledger: ProviderUsageLedger, *, wait_for_m
         return response.text, status
     try:
         return response.json(), status
-    except Exception as exc:
-        return None, {"status": "malformed", "error": str(exc)[:240]}
+    except ValueError:
+        return None, {"status": "malformed", "error": "invalid JSON response"}
 
 
 def build_work(
@@ -866,12 +866,10 @@ def main() -> int:
         if payload is None:
             errors.append({"symbol": symbol, "endpoint": spec.id, **status})
             print(f"  {status.get('status')}")
-            err = str(status.get("error") or "").lower()
             if (
                 spec.provider == "fmp"
                 and spec.id in FMP_SYMBOL_TIER_ENDPOINTS
-                and status.get("status") == "entitlement_denied"
-                and "symbol" in err
+                and status.get("symbol_restricted")
             ):
                 fmp_symbol_blocked.add(symbol)
                 fmp_symbol_blocks[symbol] = (

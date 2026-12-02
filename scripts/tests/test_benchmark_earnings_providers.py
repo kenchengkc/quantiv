@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import json
+from unittest.mock import Mock
+
+import pytest
+
+import benchmark_earnings_providers as benchmark
 from benchmark_earnings_providers import (
     normalize_session,
     parse_alphavantage_csv,
@@ -134,3 +140,26 @@ def test_score_provider_penalizes_wrong_dates_false_positives_and_sessions() -> 
     assert result["wrong_sessions"] == {"CAG": ["amc"]}
     assert result["false_positives"] == {"FERG": ["2026-09-22"]}
     assert result["missing"] == []
+
+
+@pytest.mark.parametrize(
+    ("env_name", "fetch", "payload"),
+    [
+        ("ALPHAVANTAGE_API_KEY", benchmark.fetch_alphavantage, {"Information": "Daily limit for {key}"}),
+        ("TWELVEDATA_API_KEY", benchmark.fetch_twelvedata, {"status": "error", "message": "Daily limit for {key}"}),
+    ],
+)
+@pytest.mark.parametrize("http_status", [200, 429])
+def test_benchmark_reports_quota_without_echoing_credentials(monkeypatch, env_name, fetch, payload, http_status):
+    key = "synthetic-benchmark-key"
+    monkeypatch.setenv(env_name, key)
+    body = json.dumps(payload).replace("{key}", key)
+    response = Mock(ok=http_status == 200, status_code=http_status, text=body)
+    response.json.return_value = json.loads(body)
+    monkeypatch.setattr(benchmark.requests, "get", Mock(return_value=response))
+
+    result = fetch("2026-09-21", "2026-10-06")
+
+    assert result["http_status"] == http_status
+    assert result["error"] == "quota_limited"
+    assert key not in json.dumps(result)

@@ -22,6 +22,12 @@ from typing import Any
 
 import requests
 
+SCRIPTS_DIR = Path(__file__).resolve().parents[1]
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from provider_probe import classify_error_text  # noqa: E402
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OUTPUT_PATH = REPO_ROOT / "data" / "research" / "provider_probes" / "alpha_vantage_voi_probe.json"
@@ -137,7 +143,7 @@ def fetch(function: str, symbol: str, api_key: str) -> dict[str, Any]:
         timeout=60,
     )
     if not resp.ok:
-        return {"_http_error": resp.status_code, "_body": resp.text[:300]}
+        return {"_http_error": resp.status_code}
     body = resp.json()
     return body if isinstance(body, dict) else {"_unexpected": body}
 
@@ -158,6 +164,17 @@ def extract_rows(body: dict[str, Any]) -> list[Any]:
     return []
 
 
+def probe_error(value: Any) -> str | None:
+    if not value:
+        return None
+    text = str(value)
+    if text in {"quota_limited", "entitlement_denied", "provider_error"} or re.fullmatch(r"[1-5]\d{2}", text):
+        return text
+    if "minute" in text.lower():
+        return "quota_limited"
+    return classify_error_text(text)
+
+
 def summarize_body(body: dict[str, Any]) -> dict[str, Any]:
     rows = extract_rows(body)
     error = (
@@ -170,7 +187,7 @@ def summarize_body(body: dict[str, Any]) -> dict[str, Any]:
     return {
         "ok": bool(rows) and not error,
         "rows": len(rows),
-        "error": str(error)[:240] if error else None,
+        "error": probe_error(error),
         "top_level_keys": sorted(str(k) for k in body.keys())[:20],
         "sample_keys": sorted(str(k) for k in sample.keys()) if sample else [],
     }
@@ -227,7 +244,7 @@ def existing_results_by_key(state: dict[str, Any]) -> dict[tuple[str, str], dict
             continue
         key = result_key(result)
         if key:
-            out[key] = result
+            out[key] = {**result, "error": probe_error(result.get("error"))}
     return out
 
 
@@ -252,14 +269,6 @@ def select_work(
                 continue
             pending.append(key)
     return pending[:max_calls], len(pending)
-
-
-def should_stop_after_summary(summary: dict[str, Any]) -> bool:
-    error = str(summary.get("error") or "").lower()
-    if not error:
-        return False
-    stop_terms = ["api call frequency", "daily", "minute", "rate limit", "premium"]
-    return any(term in error for term in stop_terms)
 
 
 def build_symbol_list(args: argparse.Namespace) -> list[str]:
@@ -360,14 +369,18 @@ def main() -> int:
     stopped_reason: str | None = None
     for idx, (symbol, function) in enumerate(work, start=1):
         print(f"probing {function} {symbol} ({idx}/{len(work)})", flush=True)
-        body = fetch(function, symbol, api_key)
+        try:
+            body = fetch(function, symbol, api_key)
+        except requests.RequestException as exc:
+            print(f"Alpha Vantage request failed ({type(exc).__name__})", file=sys.stderr)
+            return 1
         summary = summarize_body(body)
         checked_at = datetime.now(timezone.utc).isoformat()
         result = {"symbol": symbol, "function": function, "checked_at": checked_at, **summary}
         results_by_key[(symbol, function)] = result
         calls_made += 1
-        if should_stop_after_summary(summary):
-            stopped_reason = str(summary.get("error") or "provider limit")
+        if summary["error"] in {"quota_limited", "entitlement_denied"}:
+            stopped_reason = summary["error"]
             print(f"stopping early: {stopped_reason}")
             break
         if idx < len(work):

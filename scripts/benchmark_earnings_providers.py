@@ -22,6 +22,8 @@ from typing import Any, Callable
 
 import requests
 
+from provider_probe import classify_error_text
+
 
 DEFAULT_TRUTH: dict[str, dict[str, str] | None] = {
     "AIR": {"date": "2026-09-29", "session": "amc"},
@@ -323,17 +325,10 @@ def _first_env(*names: str) -> str | None:
     return None
 
 
-def _safe_error(response: requests.Response, secret: str) -> str:
-    text = (response.text or "").strip().replace(secret, "[redacted]")
-    text = re.sub(r"(?i)(api[_-]?key|token)=[^&\s]+", r"\1=[redacted]", text)
-    return text[:300]
-
-
 def _request_json(
     url: str,
     *,
     params: dict[str, Any],
-    secret: str,
     timeout: float = 45,
 ) -> tuple[int, Any, str | None]:
     try:
@@ -341,7 +336,7 @@ def _request_json(
     except requests.RequestException as exc:
         return 0, None, type(exc).__name__
     if not response.ok:
-        return response.status_code, None, _safe_error(response, secret)
+        return response.status_code, None, classify_error_text(response.text)
     try:
         return response.status_code, response.json(), None
     except ValueError:
@@ -352,7 +347,6 @@ def _request_text(
     url: str,
     *,
     params: dict[str, Any],
-    secret: str,
     timeout: float = 45,
 ) -> tuple[int, str | None, str | None]:
     try:
@@ -360,7 +354,7 @@ def _request_text(
     except requests.RequestException as exc:
         return 0, None, type(exc).__name__
     if not response.ok:
-        return response.status_code, None, _safe_error(response, secret)
+        return response.status_code, None, classify_error_text(response.text)
     return response.status_code, response.text, None
 
 
@@ -371,7 +365,6 @@ def fetch_finnhub(start: str, end: str) -> ProviderResult:
     status, payload, error = _request_json(
         "https://finnhub.io/api/v1/calendar/earnings",
         params={"from": start, "to": end, "token": key},
-        secret=key,
     )
     records = parse_finnhub(payload)
     return {
@@ -398,11 +391,10 @@ def fetch_twelvedata(start: str, end: str) -> ProviderResult:
             "format": "JSON",
             "apikey": key,
         },
-        secret=key,
     )
     records = parse_twelvedata(payload)
     provider_error = (
-        str(payload.get("message"))[:300]
+        classify_error_text(str(payload.get("message") or ""))
         if isinstance(payload, dict) and payload.get("status") == "error"
         else None
     )
@@ -443,7 +435,6 @@ def fetch_fmp(start: str, end: str) -> ProviderResult:
         status, payload, error = _request_json(
             "https://financialmodelingprep.com/stable/earnings-calendar",
             params=params,
-            secret=key,
         )
         attempt_results.append(
             {"attempt": index, "http_status": status, "error": error}
@@ -489,7 +480,6 @@ def fetch_alphavantage(start: str, end: str) -> ProviderResult:
     status, text, error = _request_text(
         "https://www.alphavantage.co/query",
         params={"function": "EARNINGS_CALENDAR", "horizon": "3month", "apikey": key},
-        secret=key,
     )
     if text is None:
         return {
@@ -511,7 +501,7 @@ def fetch_alphavantage(start: str, end: str) -> ProviderResult:
         return {
             "status": "error",
             "http_status": status,
-            "error": str(msg or "json_error_response")[:300],
+            "error": classify_error_text(str(msg)) if msg else "json_error_response",
             "records": [],
         }
     records = parse_alphavantage_csv(text)
@@ -537,7 +527,6 @@ def fetch_massive(start: str, end: str) -> ProviderResult:
             "sort": "date.asc",
             "apiKey": key,
         },
-        secret=key,
     )
     records = parse_massive(payload)
     return {

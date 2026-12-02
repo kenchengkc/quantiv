@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
+from unittest.mock import Mock
 
+import pytest
+
+import benchmark_earnings_announcements as benchmark
 from benchmark_earnings_announcements import _clean_text, extract_earnings_announcement
 
 
@@ -52,3 +57,19 @@ def test_clean_text_removes_script_and_style_with_malformed_closing_tags() -> No
     )
 
     assert _clean_text(raw) == "Before Middle After"
+
+
+@pytest.mark.parametrize("http_status", [200, 429])
+def test_announcement_report_keeps_quota_diagnostic_safe(monkeypatch, http_status):
+    key = "synthetic-announcement-key"
+    monkeypatch.setenv("ALPHAVANTAGE_API_KEY", key)
+    payload = {"Information": f"Daily limit for API key {key}"}
+    response = Mock(ok=http_status == 200, status_code=http_status, text=json.dumps(payload))
+    response.json.return_value = payload
+    monkeypatch.setattr(benchmark.requests, "get", Mock(return_value=response))
+
+    result = benchmark.fetch_alphavantage("MSFT")
+
+    assert result["http_status"] == http_status
+    assert result["error"] == "quota_limited"
+    assert key not in json.dumps(result)

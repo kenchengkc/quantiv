@@ -35,13 +35,6 @@ def _retry_after(days: int, now: datetime) -> str:
     return (now + timedelta(days=days)).date().isoformat()
 
 
-def _parse_json_response(response: Any) -> tuple[Any | None, str | None]:
-    try:
-        return response.json(), None
-    except Exception as exc:
-        return None, f"invalid JSON response: {exc}"
-
-
 def _csv_row_count(text: str) -> tuple[int, list[str]]:
     reader = csv.reader(StringIO(text or ""))
     try:
@@ -147,7 +140,7 @@ def _provider_error_message(payload: Any) -> str | None:
     return None
 
 
-def _classify_error_text(text: str) -> str:
+def classify_error_text(text: str) -> str:
     lower = text.lower()
     # Quota/throttle notices often upsell ("subscribe to any of the premium
     # plans"), so quota phrasing must win over entitlement phrasing —
@@ -173,6 +166,20 @@ def _classify_error_text(text: str) -> str:
     return "provider_error"
 
 
+def _failed_response(status: str, http_status: int, message: str, now: datetime) -> dict[str, Any]:
+    # Vendors echo credentials in response bodies, even for HTTP 200 quota notices.
+    retry_days = ENTITLEMENT_RETRY_DAYS if status == "entitlement_denied" else QUOTA_RETRY_DAYS
+    result = {
+        "status": status,
+        "http_status": http_status,
+        "error": f"HTTP {http_status}" if http_status >= 400 else status.replace("_", " "),
+        "retry_after": _retry_after(retry_days, now),
+    }
+    if status == "entitlement_denied" and "symbol" in message.lower():
+        result["symbol_restricted"] = True
+    return result
+
+
 def classify_response(spec: EndpointSpec, response: Any, *, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     status_code = int(getattr(response, "status_code", 0) or 0)
@@ -180,67 +187,39 @@ def classify_response(spec: EndpointSpec, response: Any, *, now: datetime | None
     content_type = str((getattr(response, "headers", {}) or {}).get("content-type", "")).lower()
 
     if status_code in {401, 402, 403}:
-        return {
-            "status": "entitlement_denied",
-            "http_status": status_code,
-            "error": text[:240] or f"HTTP {status_code}",
-            "retry_after": _retry_after(ENTITLEMENT_RETRY_DAYS, now),
-        }
+        return _failed_response("entitlement_denied", status_code, text, now)
     if status_code == 429:
-        return {
-            "status": "quota_limited",
-            "http_status": status_code,
-            "error": text[:240] or "HTTP 429",
-            "retry_after": _retry_after(QUOTA_RETRY_DAYS, now),
-        }
+        return _failed_response("quota_limited", status_code, text, now)
     if status_code >= 400:
-        return {
-            "status": "http_error",
-            "http_status": status_code,
-            "error": text[:240] or f"HTTP {status_code}",
-            "retry_after": _retry_after(QUOTA_RETRY_DAYS, now),
-        }
+        return _failed_response("http_error", status_code, text, now)
 
     if spec.response_kind == "csv" or "text/csv" in content_type:
         summary = summarize_payload(text, response_kind="csv")
-        status = "ok" if summary["has_data"] else "empty"
-        retry_days = QUOTA_RETRY_DAYS if status == "empty" else OK_RECHECK_DAYS
-        return {
-            "status": status,
-            "http_status": status_code,
-            "response_shape": summary,
-            "retry_after": _retry_after(retry_days, now),
-        }
-
-    payload, parse_error = _parse_json_response(response)
-    if parse_error:
-        return {
-            "status": "malformed",
-            "http_status": status_code,
-            "error": parse_error[:240],
-            "retry_after": _retry_after(QUOTA_RETRY_DAYS, now),
-        }
-
-    provider_error = _provider_error_message(payload)
-    if provider_error:
-        status = _classify_error_text(provider_error)
-        retry_days = ENTITLEMENT_RETRY_DAYS if status == "entitlement_denied" else QUOTA_RETRY_DAYS
-        return {
-            "status": status,
-            "http_status": status_code,
-            "error": provider_error[:240],
-            "retry_after": _retry_after(retry_days, now),
-            "response_shape": summarize_payload(payload),
-        }
-
-    summary = summarize_payload(payload)
-    status = "ok" if summary["has_data"] else "empty"
-    out = {"status": status, "http_status": status_code, "response_shape": summary}
-    if status == "empty":
-        out["retry_after"] = _retry_after(QUOTA_RETRY_DAYS, now)
+        # The Alpha Vantage listing and IPO feeds all include a symbol column.
+        # A quota notice in its place must never be recorded as column names.
+        columns = summary["columns"]
+        if columns and not any(
+            col.strip().lstrip("\ufeff").lower() == "symbol" for col in columns
+        ):
+            return _failed_response(classify_error_text(text), status_code, text, now)
     else:
-        out["retry_after"] = _retry_after(OK_RECHECK_DAYS, now)
-    return out
+        try:
+            payload = response.json()
+        except ValueError:
+            return _failed_response("malformed", status_code, "", now)
+        provider_error = _provider_error_message(payload)
+        if provider_error:
+            return _failed_response(classify_error_text(provider_error), status_code, provider_error, now)
+        summary = summarize_payload(payload)
+
+    status = "ok" if summary["has_data"] else "empty"
+    retry_days = QUOTA_RETRY_DAYS if status == "empty" else OK_RECHECK_DAYS
+    return {
+        "status": status,
+        "http_status": status_code,
+        "response_shape": summary,
+        "retry_after": _retry_after(retry_days, now),
+    }
 
 
 def load_capabilities(path: Path = CAPABILITIES_PATH) -> dict[str, Any]:
@@ -351,7 +330,7 @@ def probe_spec(
         return {
             **base,
             "status": "transport_error",
-            "error": str(exc)[:240],
+            "error": type(exc).__name__,
             "retry_after": _retry_after(QUOTA_RETRY_DAYS, now),
         }
 

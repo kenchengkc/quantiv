@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import json
+import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
-import sys
+
+import pytest
+import requests
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from provider_probe import capability_probe_due, classify_response, select_specs  # noqa: E402
+from provider_probe import (  # noqa: E402
+    capability_probe_due,
+    classify_response,
+    probe_spec,
+    select_specs,
+    write_capabilities,
+)
 from provider_specs import endpoint_specs  # noqa: E402
 from provider_utils import (  # noqa: E402
     ProviderBudget,
@@ -19,6 +29,7 @@ from provider_utils import (  # noqa: E402
 )
 from sync_provider_enrichments import (  # noqa: E402
     build_work,
+    fetch_payload,
     load_fmp_symbol_blocks,
     normalize_options_signal,
 )
@@ -176,6 +187,61 @@ def test_av_throttle_and_daily_cap_messages_are_quota_not_entitlement():
         ),
     })
     assert classify_response(spec, premium, now=now)["status"] == "entitlement_denied"
+
+
+@pytest.mark.parametrize("case,spec_id,expected", [
+    ("json", "av_cpi", "quota_limited"),
+    ("json", "av_ipo_calendar", "quota_limited"),
+    ("text", "av_ipo_calendar", "quota_limited"),
+    ("text", "av_cpi", "quota_limited"),
+    ("http", "av_cpi", "quota_limited"),
+    ("transport", "av_cpi", "transport_error"),
+    ("malformed", "av_cpi", "malformed"),
+])
+def test_vendor_keys_stay_out_of_enrichment_and_capability_records(
+    case, spec_id, expected, monkeypatch, tmp_path,
+):
+    key = "synthetic-test-credential"
+    monkeypatch.setenv("ALPHAVANTAGE_API_KEY", key)
+    message = f"We have detected your API key {key} and our standard API rate limit is 25 requests per day."
+
+    def get(url, *, params, **_):
+        assert params["apikey"] == key
+        if case == "transport":
+            raise requests.ConnectionError(f"Failed to connect to {url}?apikey={key}")
+        if case == "malformed":
+            return FakeResponse(payload=ValueError(message))
+        if case == "http":
+            return FakeResponse(429, text=message)
+        if case == "text":
+            return FakeResponse(text=message, content_type="text/csv")
+        body = {"Information": message}
+        return FakeResponse(payload=body, text=json.dumps(body))
+
+    monkeypatch.setattr(requests, "get", get)
+    spec = next(s for s in endpoint_specs() if s.id == spec_id)
+    ledger = ProviderUsageLedger(tmp_path / "ledger.json")
+    payload, status = fetch_payload(spec, ledger, wait_for_minute=False)
+    assert payload is None
+    assert status["status"] == expected
+    assert key not in json.dumps(status)
+
+    result = probe_spec(spec, ledger=ProviderUsageLedger(tmp_path / "probe_ledger.json"), http_get=get)
+    assert result["status"] == expected
+    output = tmp_path / "capabilities.json"
+    write_capabilities([result], output=output, sample_symbol="AAPL")
+    assert key not in output.read_text()
+
+
+@pytest.mark.parametrize("http_status", [200, 403])
+def test_fmp_tier_response_identifies_symbol_restrictions_without_copying_body(http_status):
+    spec = next(s for s in endpoint_specs() if s.id == "fmp_profile")
+    message = "Your subscription does not include this symbol. Account detail: synthetic-account-id"
+    response = FakeResponse(http_status, payload={"message": message}, text=message)
+    result = classify_response(spec, response)
+    assert result["status"] == "entitlement_denied"
+    assert result["symbol_restricted"]
+    assert "synthetic-account-id" not in json.dumps(result)
 
 
 def test_fmp_symbol_blocks_load_prunes_expired_and_malformed(tmp_path):

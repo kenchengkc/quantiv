@@ -38,6 +38,7 @@ import pandas as pd
 import requests
 
 import calendar_announcement_state as announcement_state
+from provider_probe import classify_error_text
 
 from sync_finnhub_earnings import (
     OUTPUT_COLUMNS,
@@ -1023,17 +1024,10 @@ def choose_canonical_event(
     }
 
 
-def _safe_error(response: requests.Response, secret: str) -> str:
-    text = (response.text or "").strip().replace(secret, "[redacted]")
-    text = re.sub(r"(?i)(apikey|api_key|token)=[^&\s]+", r"\1=[redacted]", text)
-    return text[:300]
-
-
 def _request_json(
     url: str,
     *,
     params: dict[str, Any],
-    secret: str,
     headers: dict[str, str] | None = None,
     retries: int = 2,
 ) -> tuple[int, Any | None, str | None]:
@@ -1054,7 +1048,7 @@ def _request_json(
             time.sleep(8 * (attempt + 1))
             continue
         if not response.ok:
-            return response.status_code, None, _safe_error(response, secret)
+            return response.status_code, None, f"HTTP {response.status_code}"
         try:
             return response.status_code, response.json(), None
         except ValueError:
@@ -1066,14 +1060,13 @@ def _request_text(
     url: str,
     *,
     params: dict[str, Any],
-    secret: str,
 ) -> tuple[int, str | None, str | None]:
     try:
         response = requests.get(url, params=params, timeout=60)
     except requests.RequestException as exc:
         return 0, None, type(exc).__name__
     if not response.ok:
-        return response.status_code, None, _safe_error(response, secret)
+        return response.status_code, None, f"HTTP {response.status_code}"
     return response.status_code, response.text, None
 
 
@@ -1162,7 +1155,6 @@ def fetch_finnhub_calendar(
         http_status, payload, error = _request_json(
             "https://finnhub.io/api/v1/calendar/earnings",
             params={**window, "token": key},
-            secret=key,
             retries=0,
         )
         requests_made += 1
@@ -1207,24 +1199,17 @@ def fetch_alphavantage_calendar(
             "horizon": "3month",
             "apikey": key,
         },
-        secret=key,
     )
     if text is None:
         return [], {"status": "error", "http_status": status, "error": error}
-    if text.lstrip().startswith("{"):
-        try:
-            body = json.loads(text)
-        except json.JSONDecodeError:
-            body = {}
-        message = body.get("Information") or body.get("Note") or body.get("Error Message")
-        return [], {
-            "status": "error",
-            "http_status": status,
-            "error": str(message or "json_error_response")[:300],
-        }
+    reader = csv.DictReader(io.StringIO(text))
+    # This CSV endpoint also returns JSON or plain-text notices with HTTP 200.
+    columns = set() if text.lstrip().startswith("{") else set(reader.fieldnames or ())
+    if "symbol" not in columns or not columns.intersection({"reportDate", "date"}):
+        return [], {"status": "error", "http_status": status, "error": classify_error_text(text)}
 
     votes: list[Vote] = []
-    for row in csv.DictReader(io.StringIO(text)):
+    for row in reader:
         vote = _vote(
             "alphavantage_calendar",
             row.get("symbol"),
@@ -1246,7 +1231,6 @@ def fetch_fmp_calendar(
         "https://financialmodelingprep.com/stable/earnings-calendar",
         params={"apikey": key, "from": start.isoformat(), "to": end.isoformat(),
                 "includeReportTimes": "true"},
-        secret=key,
     )
     if payload is None:
         return [], {"status": "error", "http_status": status, "error": error}
@@ -1548,7 +1532,7 @@ def fetch_finnhub_announcements(
         status, payload, error = _request_json(
             "https://finnhub.io/api/v1/company-news",
             params={"symbol": symbol, "from": start.isoformat(),
-                    "to": end.isoformat(), "token": key}, secret=key, retries=0,
+                    "to": end.isoformat(), "token": key}, retries=0,
         )
         rows = payload if isinstance(payload, list) else []
         windows.append({"from": start.isoformat(), "to": end.isoformat(),
@@ -1627,14 +1611,13 @@ def fetch_twelvedata_announcements(
             "page": 1,
             "apikey": key,
         },
-        secret=key,
         retries=3,
     )
     if payload is None or (
         isinstance(payload, dict) and payload.get("status") == "error"
     ):
         provider_error = (
-            str(payload.get("message"))[:300]
+            classify_error_text(str(payload.get("message") or ""))
             if isinstance(payload, dict)
             else error
         )
@@ -1714,19 +1697,13 @@ def fetch_alphavantage_announcements(
             "limit": 50,
             "apikey": key,
         },
-        secret=key,
     )
     if payload is None:
         return [], {"status": "error", "http_status": status, "error": error}
-    if isinstance(payload, dict) and (
-        payload.get("Information") or payload.get("Note") or payload.get("Error Message")
-    ):
+    if isinstance(payload, dict):
         message = payload.get("Information") or payload.get("Note") or payload.get("Error Message")
-        return [], {
-            "status": "error",
-            "http_status": status,
-            "error": str(message)[:300],
-        }
+        if message:
+            return [], {"status": "error", "http_status": status, "error": classify_error_text(str(message))}
     rows = payload.get("feed") if isinstance(payload, dict) else []
     evidence: list[Announcement] = []
     for row in rows or []:

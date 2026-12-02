@@ -16,6 +16,8 @@ from typing import Any, Callable
 
 import requests
 
+from provider_probe import classify_error_text
+
 
 TRUTH: dict[str, dict[str, str] | None] = {
     "AIR": {"date": "2026-09-29", "session": "amc"},
@@ -212,16 +214,13 @@ def _safe_get(
     *,
     params: dict[str, Any],
     headers: dict[str, str] | None = None,
-    secret: str,
 ) -> tuple[int, Any | None, str | None]:
     try:
         response = requests.get(url, params=params, headers=headers, timeout=45)
     except requests.RequestException as exc:
         return 0, None, type(exc).__name__
     if not response.ok:
-        body = (response.text or "").replace(secret, "[redacted]")
-        body = re.sub(r"(?i)(apikey|api_key|token)=[^&\s]+", r"\1=[redacted]", body)
-        return response.status_code, None, body[:260]
+        return response.status_code, None, classify_error_text(response.text)
     try:
         return response.status_code, response.json(), None
     except ValueError:
@@ -295,7 +294,6 @@ def fetch_twelvedata(symbol: str) -> dict[str, Any]:
             "page": 1,
             "apikey": key,
         },
-        secret=key,
     )
     rows = payload.get("press_releases") if isinstance(payload, dict) else []
     evidence = []
@@ -332,7 +330,6 @@ def fetch_massive(symbol: str) -> dict[str, Any]:
             "limit": 50,
         },
         headers={"Authorization": f"Bearer {key}"},
-        secret=key,
     )
     rows = payload.get("results") if isinstance(payload, dict) else []
     evidence = []
@@ -374,22 +371,17 @@ def fetch_alphavantage(symbol: str) -> dict[str, Any]:
             "limit": 50,
             "apikey": key,
         },
-        secret=key,
     )
-    if isinstance(payload, dict) and (
-        payload.get("Information") or payload.get("Note") or payload.get("Error Message")
-    ):
-        return {
-            "status": "error",
-            "http_status": status,
-            "error": str(
-                payload.get("Information")
-                or payload.get("Note")
-                or payload.get("Error Message")
-            )[:260],
-            "article_count": 0,
-            "evidence": [],
-        }
+    if isinstance(payload, dict):
+        notice = payload.get("Information") or payload.get("Note") or payload.get("Error Message")
+        if notice:
+            return {
+                "status": "error",
+                "http_status": status,
+                "error": classify_error_text(str(notice)),
+                "article_count": 0,
+                "evidence": [],
+            }
     rows = payload.get("feed") if isinstance(payload, dict) else []
     evidence = []
     for row in rows or []:
@@ -422,7 +414,6 @@ def fetch_finnhub(symbol: str) -> dict[str, Any]:
             "to": "2026-09-19",
             "token": key,
         },
-        secret=key,
     )
     rows = payload if isinstance(payload, list) else []
     evidence = []
