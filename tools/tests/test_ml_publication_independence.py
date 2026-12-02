@@ -171,3 +171,38 @@ def test_corrected_week_uses_only_forecasts_scored_for_its_session(monkeypatch, 
     )
     assert event["timing"] == "amc"
     assert ("em_ml_pct" in event) == eligible
+
+
+@pytest.mark.parametrize("calendar_only", [False, True], ids=["database", "calendar"])
+@pytest.mark.parametrize("priced", [False, True], ids=["unpriced", "priced"])
+@pytest.mark.parametrize("with_ml", [False, True], ids=["no-ml", "ml"])
+def test_weekly_option_fields(monkeypatch, calendar_only, priced, with_ml):
+    day = date(2099, 9, 23)
+    as_of = date(2099, 9, 9)
+    key = ("PAIR", day.isoformat())
+    rows = [] if calendar_only else [("PAIR", day, "amc", "Q3", None, None, None, None)]
+    quote = {
+        "estimated_spot": 100, "atm_strike": 101, "avg_iv": 0.26,
+        "em_baseline_straddle": 0.05, "em_baseline_iv": 0.06, "straddle_price": 5,
+        "expiry_date": day.isoformat(), "days_to_expiry": 14, "lead_time_days": 13,
+    }
+    monkeypatch.setattr(payloads, "compute_em_math", lambda *_: quote if priced else None)
+    monkeypatch.setattr(payloads, "screener_extras", lambda *_: {})
+
+    event, = payloads.build_week_events(
+        _Conn(rows), as_of, day, day, {key: _forecast(as_of, "amc")} if with_ml else {},
+        published={key: "amc"},
+    )
+
+    option_method = "options_math" if priced else None
+    assert event["em_method"] == ("ml_lightgbm" if with_ml else option_method)
+    assert event["em_straddle_pct"] == (0.05 if priced else None)
+    assert event["em_iv_pct"] == (0.06 if priced else None)
+    quote_fields = {
+        "spot_price": 100, "atm_strike": 101, "atm_iv": 0.26, "em_straddle_abs": 5,
+        "expiry_date": day.isoformat(), "days_to_expiry": 14, "lead_time_days": 13,
+        "skew_atm": None, "term_slope": None, "confidence": "high",
+    }
+    assert {k: event[k] for k in quote_fields if k in event} == (quote_fields if priced else {})
+    assert ("realized_target_protocol" in event) == (not calendar_only)
+    assert ("realized_label_source" in event) == (not calendar_only)

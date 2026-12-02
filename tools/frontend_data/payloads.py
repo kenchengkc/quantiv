@@ -1135,6 +1135,30 @@ def ml_gate_drops_event(
     return (ticker, earnings_iso) not in (published or set())
 
 
+def _weekly_option_fields(em: dict | None, *, has_ml: bool) -> dict:
+    if not em:
+        return {
+            "em_method": "ml_lightgbm" if has_ml else None,
+            "em_straddle_pct": None,
+            "em_iv_pct": None,
+        }
+    return {
+        "spot_price": jsonable(em["estimated_spot"]),
+        "atm_strike": jsonable(em["atm_strike"]),
+        "atm_iv": jsonable(em["avg_iv"]),
+        "em_straddle_pct": jsonable(em["em_baseline_straddle"]),
+        "em_iv_pct": jsonable(em["em_baseline_iv"]),
+        "em_straddle_abs": jsonable(em["straddle_price"]),
+        "expiry_date": em["expiry_date"],
+        "days_to_expiry": em["days_to_expiry"],
+        "lead_time_days": em["lead_time_days"],
+        "skew_atm": jsonable(em.get("skew_atm")),
+        "term_slope": jsonable(em.get("term_slope")),
+        "em_method": "ml_lightgbm" if has_ml else "options_math",
+        "confidence": "high",
+    }
+
+
 def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
                       ml_lookup: dict[tuple[str, str], dict],
                       provider_lookup: dict[str, dict] | None = None,
@@ -1203,45 +1227,14 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
         is_published = (ticker, earnings_iso) in (published or set())
         ml = _ml_fields_for_session(fc, timing)
         if not em:
-            if is_published or ml:
-                published_without_options.append(f"{ticker} {earnings_iso}")
-                if not ml:
-                    published_without_ml.append(f"{ticker} {earnings_iso}")
-                extras = screener_extras(conn, ticker, earnings_dt, as_of_date)
-                provider_fields = provider_event_fields(
-                    (provider_lookup or {}).get(str(ticker).upper())
-                )
-                # Keep ML keyed to this exact event identity even when strict
-                # options math is unavailable. The display resolver can then
-                # prefer validated ML without coupling publication to a
-                # same-strike decision-eligible option pair.
-                events.append({
-                    "ticker": ticker,
-                    "earnings_date": earnings_iso,
-                    "timing": timing or "unknown",
-                    "fiscal_q": fiscal_q,
-                    "eps_actual": jsonable(eps_actual),
-                    "eps_estimate": jsonable(eps_estimate),
-                    "revenue_actual": jsonable(revenue_actual),
-                    "revenue_estimate": jsonable(revenue_estimate),
-                    "realized_move_pct": jsonable(realized_move),
-                    "realized_target_protocol": label.target_protocol if label else None,
-                    "realized_label_source": label.label_source if label else None,
-                    "as_of_date": as_of_date.isoformat(),
-                    "em_method": "ml_lightgbm" if ml else None,
-                    "em_straddle_pct": None,
-                    "em_iv_pct": None,
-                    **extras,
-                    **provider_fields,
-                    **ml,
-                })
-            else:
+            if not (is_published or ml):
                 skipped_no_options += 1
-            continue
-        if not ml and is_published:
-            published_without_ml.append(f"{ticker} {earnings_iso}")
-        if i % 25 == 0 or i == len(rows):
+                continue
+            published_without_options.append(f"{ticker} {earnings_iso}")
+        elif i % 25 == 0 or i == len(rows):
             print(f"    event {i}/{len(rows)}: {ticker} {earnings_dt}", flush=True)
+        if is_published and not ml:
+            published_without_ml.append(f"{ticker} {earnings_iso}")
         extras = screener_extras(conn, ticker, earnings_dt, as_of_date)
         provider_fields = provider_event_fields((provider_lookup or {}).get(str(ticker).upper()))
         events.append({
@@ -1261,19 +1254,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             "realized_target_protocol": label.target_protocol if label else None,
             "realized_label_source": label.label_source if label else None,
             "as_of_date": as_of_date.isoformat(),
-            "spot_price": jsonable(em["estimated_spot"]),
-            "atm_strike": jsonable(em["atm_strike"]),
-            "atm_iv": jsonable(em["avg_iv"]),
-            "em_straddle_pct": jsonable(em["em_baseline_straddle"]),
-            "em_iv_pct": jsonable(em["em_baseline_iv"]),
-            "em_straddle_abs": jsonable(em["straddle_price"]),
-            "expiry_date": em["expiry_date"],
-            "days_to_expiry": em["days_to_expiry"],
-            "lead_time_days": em["lead_time_days"],
-            "skew_atm": jsonable(em.get("skew_atm")),
-            "term_slope": jsonable(em.get("term_slope")),
-            "em_method": "ml_lightgbm" if ml else "options_math",
-            "confidence": "high",
+            **_weekly_option_fields(em, has_ml=bool(ml)),
             **extras,
             **provider_fields,
             **ml,
@@ -1318,28 +1299,6 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
         provider_fields = provider_event_fields((provider_lookup or {}).get(str(ticker).upper()))
         if not em:
             published_without_options.append(f"{ticker} {iso}")
-            if not ml:
-                published_without_ml.append(f"{ticker} {iso}")
-            events.append({
-                "ticker": ticker,
-                "earnings_date": iso,
-                "timing": timing or "unknown",
-                "fiscal_q": fiscal_q,
-                "eps_actual": jsonable(eps_actual),
-                "eps_estimate": jsonable(eps_estimate),
-                "revenue_actual": jsonable(revenue_actual),
-                "revenue_estimate": jsonable(revenue_estimate),
-                "realized_move_pct": None,
-                "as_of_date": as_of_date.isoformat(),
-                "em_method": "ml_lightgbm" if ml else None,
-                "em_straddle_pct": None,
-                "em_iv_pct": None,
-                **extras,
-                **provider_fields,
-                **ml,
-            })
-            have.add((ticker, iso))
-            continue
         if not ml:
             published_without_ml.append(f"{ticker} {iso}")
         events.append({
@@ -1353,19 +1312,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             "revenue_estimate": jsonable(revenue_estimate),
             "realized_move_pct": None,
             "as_of_date": as_of_date.isoformat(),
-            "spot_price": jsonable(em["estimated_spot"]),
-            "atm_strike": jsonable(em["atm_strike"]),
-            "atm_iv": jsonable(em["avg_iv"]),
-            "em_straddle_pct": jsonable(em["em_baseline_straddle"]),
-            "em_iv_pct": jsonable(em["em_baseline_iv"]),
-            "em_straddle_abs": jsonable(em["straddle_price"]),
-            "expiry_date": em["expiry_date"],
-            "days_to_expiry": em["days_to_expiry"],
-            "lead_time_days": em["lead_time_days"],
-            "skew_atm": jsonable(em.get("skew_atm")),
-            "term_slope": jsonable(em.get("term_slope")),
-            "em_method": "ml_lightgbm" if ml else "options_math",
-            "confidence": "high",
+            **_weekly_option_fields(em, has_ml=bool(ml)),
             **extras,
             **provider_fields,
             **ml,
