@@ -444,12 +444,3 @@ def test_default_scoring_window_covers_loaded_heads_without_expanding_admission(
     else:
         assert dict(zip(result.act_symbol, result.model_horizon)) == {"MBGL": 23, "LAST_HEAD": 25}
         assert set(result.snapshot_date.dt.date.astype(str)) == {"2026-10-20"}
-
-
-def test_alternate_serving_pipeline_loads_exact_signed_daily_heads(signed_daily_models):
-    from ml.serving_pipeline import MLServingPipeline
-    pipeline = MLServingPipeline.__new__(MLServingPipeline)
-    pipeline.models_dir = signed_daily_models
-    pipeline.models = {}
-    pipeline._load_models()
-    assert sorted(pipeline.models) == [4, 25]

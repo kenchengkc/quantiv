@@ -1,6 +1,6 @@
 """ML serving package for the backend.
 
-After ``pip install -e apps/ml``: ``from ml.serving_pipeline import MLServingPipeline``.
+Live forecasts use ``scripts/daily_score.py`` and authenticated snapshot inference.
 Train with ``apps/ml/feature_engineering.py`` and ``apps/ml/model_trainer.py``.
 """
 
