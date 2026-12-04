@@ -8,6 +8,8 @@ import sys
 
 import pytest
 
+from push_checked_main import read_run
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "push_checked_main.py"
 
@@ -50,6 +52,11 @@ if "POST" in sys.argv:
     print(json.dumps({"workflow_run_id": len(runs)}))
 else:
     run = runs[int(sys.argv[-1].split("/")[-1])-1].copy()
+    if os.getenv("DELAY_VISIBILITY") and run["id"] == 1:
+        marker = log.with_suffix(".pending")
+        if not marker.exists():
+            marker.touch()
+            sys.exit("gh: Not Found (HTTP 404)")
     if run["id"] == 2 and os.getenv("RACE_PATH"):
         os.chdir(os.environ["OTHER_CHECKOUT"])
         path = os.environ["RACE_PATH"]
@@ -96,6 +103,35 @@ def test_noop_and_verified_push(publication):
     assert git(remote, "show", "main:config") == "proposed"
     # The caller can retry the original staged index after the commit lands.
     assert publish()[1:] == ("pushed=false", runs)
+
+
+def test_new_run_can_be_temporarily_missing_after_dispatch(publication):
+    remote, checkout, publish = publication
+    (checkout / "config").write_text("proposed")
+    git(checkout, "add", "config")
+    result, output, runs = publish(DELAY_VISIBILITY="1")
+    assert result.returncode == 0, result.stderr
+    assert output == "pushed=true"
+    assert len(runs) == 2
+    assert {run["head_sha"] for run in runs} == {git(remote, "rev-parse", "main")}
+
+
+@pytest.mark.parametrize(("status", "first_poll", "attempts"), [
+    (404, True, 7), (404, False, 1), (403, True, 1),
+])
+def test_run_lookup_fails_closed(monkeypatch, status, first_poll, attempts):
+    calls = []
+
+    def missing(command, **kwargs):
+        calls.append(command)
+        assert len(calls) <= attempts
+        return subprocess.CompletedProcess(command, 1, stderr=f"gh: request failed (HTTP {status})")
+
+    monkeypatch.setattr(subprocess, "run", missing)
+    monkeypatch.setattr("push_checked_main.time.sleep", lambda _: None)
+    with pytest.raises(RuntimeError, match=f"HTTP {status}"):
+        read_run("actions", 42, first_poll=first_poll)
+    assert calls == [["gh", "api", "actions/runs/42"]] * attempts
 
 
 @pytest.mark.parametrize("problem", ["FAIL_CHECK", "WRONG_SHA"])

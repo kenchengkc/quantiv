@@ -22,6 +22,20 @@ def fetch_main():
     return git("rev-parse", "FETCH_HEAD")
 
 
+def read_run(api, run_id, *, first_poll):
+    # A dispatch can return an ID before GitHub serves the corresponding run.
+    delays = iter((1, 2, 4, 8, 16, 30) if first_poll else ())
+    while True:
+        response = subprocess.run(["gh", "api", f"{api}/runs/{run_id}"], capture_output=True, text=True)
+        if response.returncode == 0:
+            return json.loads(response.stdout)
+        delay = next(delays, None)
+        if delay is None or "(HTTP 404)" not in response.stderr:
+            raise RuntimeError(f"Could not read run {run_id}: {response.stderr.strip()}")
+        print(f"Dispatched run {run_id} is not visible yet. Retrying in {delay}s.", flush=True)
+        time.sleep(delay)
+
+
 def verify_commit(branch, commit):
     api = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions"
     pending = {}
@@ -37,9 +51,10 @@ def verify_commit(branch, commit):
         pending[run_id] = workflow
         print(f"Dispatched {workflow} run {run_id} for {commit}", flush=True)
 
+    first_poll = True
     while pending:
         for run_id, workflow in list(pending.items()):
-            run = json.loads(subprocess.check_output(["gh", "api", f"{api}/runs/{run_id}"]))
+            run = read_run(api, run_id, first_poll=first_poll)
             if (run["id"] != run_id or run["head_sha"] != commit or run["head_branch"] != branch
                     or run["event"] != "workflow_dispatch" or run["path"].split("@")[0] != f".github/workflows/{workflow}"):
                 raise ValueError(f"Run {run_id} disagrees with the requested {workflow} revision")
@@ -47,6 +62,7 @@ def verify_commit(branch, commit):
                 if run["conclusion"] != "success":
                     failures.append(f"{workflow} run {run_id} ended with {run['conclusion']}")
                 del pending[run_id]
+        first_poll = False
         if pending:
             time.sleep(30)
     if failures:
