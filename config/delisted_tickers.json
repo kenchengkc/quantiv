@@ -6,6 +6,11 @@
       "delisted_on": "2026-10-23",
       "source": "https://www.sec.gov/Archives/edgar/data/1739445/000114036126040596/ef20084131_8k.htm"
     },
+    "AES": {
+      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
+      "delisted_on": "2026-12-04",
+      "source": "auto: scripts/detect_delistings.py"
+    },
     "AMWD": {
       "reason": "Completed all-stock merger into MasterBrand, Inc. (NYSE: MBC); American Woodmark delisted.",
       "delisted_on": "2026-05-29",
