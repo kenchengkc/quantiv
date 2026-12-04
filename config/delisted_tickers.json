@@ -7,9 +7,9 @@
       "source": "https://www.sec.gov/Archives/edgar/data/1739445/000114036126040596/ef20084131_8k.htm"
     },
     "AES": {
-      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
-      "delisted_on": "2026-12-04",
-      "source": "auto: scripts/detect_delistings.py"
+      "reason": "Acquired for $15.00 per common share in cash by a consortium led by Global Infrastructure Partners and EQT. The transaction closed and NYSE trading ceased on December 2.",
+      "delisted_on": "2026-12-02",
+      "source": "https://www.sec.gov/Archives/edgar/data/874761/000114036126046489/ef20086798_8k.htm"
     },
     "AMWD": {
       "reason": "Completed all-stock merger into MasterBrand, Inc. (NYSE: MBC); American Woodmark delisted.",
@@ -81,15 +81,20 @@
       "delisted_on": "2026-04-30",
       "source": "manual (user-confirmed go-private)"
     },
+    "GPMT": {
+      "reason": "NYSE suspended common and preferred stock trading after the December 3 close for failing its minimum market-capitalization standard. Remove the common stock from the exchange-listed universe starting December 4. OTC common-stock trading was expected under GPMT. GPMTP identifies the preferred shares. NYSE delisting proceedings remain subject to a possible appeal.",
+      "delisted_on": "2026-12-04",
+      "source": "https://www.sec.gov/Archives/edgar/data/1703644/000170364426000046/gpmt-20261203.htm"
+    },
     "GTLS": {
       "reason": "Acquired by Baker Hughes at $210.00/share cash; Chart Industries delisted from NYSE.",
       "delisted_on": "2026-07-16",
       "source": "manual (user-confirmed acquisition)"
     },
     "HZO": {
-      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
-      "delisted_on": "2026-12-03",
-      "source": "auto: scripts/detect_delistings.py"
+      "reason": "Safe Harbor Marinas completed its acquisition of MarineMax before the December 1 open. Each common share converted into $53.00 cash.",
+      "delisted_on": "2026-12-01",
+      "source": "https://infomemo.theocc.com/infomemos?number=60311"
     },
     "ITGR": {
       "reason": "An affiliate of KKR funds acquired Integer Holdings for $127.00 per share in cash. NYSE suspended trading on November 17.",
@@ -172,9 +177,9 @@
       "source": "https://www.sec.gov/Archives/edgar/data/876661/000087666126000942/ruleprovisionnotice.htm"
     },
     "VAL": {
-      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
-      "delisted_on": "2026-12-03",
-      "source": "auto: scripts/detect_delistings.py"
+      "reason": "Transocean acquired Valaris on December 1. Each common share converted into 15.235 RIG shares and NYSE trading was suspended before the open. Retire VAL while keeping its earnings history separate from RIG.",
+      "delisted_on": "2026-12-01",
+      "source": "https://www.sec.gov/Archives/edgar/data/314808/000114036126046401/ef20086777_8k.htm"
     },
     "WBD": {
       "reason": "Skydance Corporation (formerly Paramount Skydance) completed its acquisition of Warner Bros. Discovery on 2026-10-06; WBD common shares converted into cash consideration and ceased Nasdaq trading. Retire WBD; PSKY -> SKYD is the acquirer rename, not WBD -> SKYD.",
