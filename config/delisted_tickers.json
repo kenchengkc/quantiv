@@ -126,6 +126,11 @@
       "delisted_on": "2026-11-16",
       "source": "https://www.nasdaqtrader.com/TraderNews.aspx?id=eca2026-815"
     },
+    "OGN": {
+      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
+      "delisted_on": "2026-12-17",
+      "source": "auto: scripts/detect_delistings.py"
+    },
     "PCRX": {
       "reason": "Viatris acquired Pacira BioSciences for $36.50 per share in cash. PCRX last traded on November 16 and remained halted through the November 17 closing. Nasdaq suspended trading effective November 18.",
       "delisted_on": "2026-11-18",
@@ -155,6 +160,11 @@
       "reason": "Acquired by Allegiant Travel Company (NASDAQ: ALGT); Sun Country Airlines delisted from Nasdaq.",
       "delisted_on": "2026-05-29",
       "source": "manual (user-confirmed acquisition)"
+    },
+    "STEM": {
+      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
+      "delisted_on": "2026-12-17",
+      "source": "auto: scripts/detect_delistings.py"
     },
     "TECH": {
       "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
