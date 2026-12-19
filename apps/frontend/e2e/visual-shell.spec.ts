@@ -159,3 +159,36 @@ test('public pages keep research audit detail out of the global shell and remain
     );
   }
 });
+
+test('ticker suggestions stay below the field and support keyboard selection', async ({ page }) => {
+  await page.route('**/api/stocks/search?*', route => route.fulfill({ json: { data: [
+    { symbol: 'AMD', name: 'Advanced Micro Devices' },
+    { symbol: 'AMZN', name: 'Amazon' },
+    { symbol: 'AMT', name: 'American Tower Corporation with a very long company name' },
+  ] } }));
+  await page.goto('/screener');
+  const header = page.locator('header').first();
+  await expectTopbarHydrated(header);
+  const input = header.locator('input');
+  await page.keyboard.press('Control+k');
+  await expect(input).toBeFocused();
+  await input.fill('AM');
+  const first = header.getByRole('option').first();
+  for (const width of [1440, 375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(first).toContainText('AMD');
+    await expect(first).toContainText('Advanced Micro Devices');
+    const bounds = (await first.boundingBox())!;
+    expect(bounds.y).toBeGreaterThanOrEqual((await header.boundingBox())!.height);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
+  }
+  await input.press('ArrowDown');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await input.press('Escape');
+  await expect(header.getByRole('listbox')).toBeHidden();
+  await input.press('ArrowDown');
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  await expect(page).toHaveURL(/\/AMZN$/);
+});

@@ -60,22 +60,22 @@ function useClock() {
 
 function NavSearch() {
   const [query, setQuery] = useState('');
-  const [suggestions, setSuggestions] = useState<
-    { symbol: string; name: string }[]
-  >([]);
-  const [isOpen, setIsOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<{ symbol: string; name: string }[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
   const router = useRouter();
-  const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const selected = suggestions?.[active];
+  const expanded = open && !!suggestions?.length;
+
+  function dismiss() {
+    setOpen(false);
+    setActive(-1);
+  }
 
   useEffect(() => {
-    const h = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node))
-        setIsOpen(false);
-    };
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, []);
+    if (selected) document.getElementById(`ticker-${selected.symbol}`)?.scrollIntoView({ block: 'nearest' });
+  }, [selected]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -89,11 +89,7 @@ function NavSearch() {
   }, []);
 
   useEffect(() => {
-    if (!query) {
-      setSuggestions([]);
-      setIsOpen(false);
-      return;
-    }
+    if (!query.trim()) return;
     const ctl = new AbortController();
     const t = setTimeout(async () => {
       try {
@@ -103,9 +99,7 @@ function NavSearch() {
         );
         if (!res.ok) return;
         const json = await res.json();
-        const results = json.data ?? [];
-        setSuggestions(results);
-        setIsOpen(results.length > 0);
+        if (!ctl.signal.aborted) setSuggestions(json.data ?? []);
       } catch {
         /* ignore */
       }
@@ -119,20 +113,18 @@ function NavSearch() {
   const go = (sym: string) => {
     if (!sym) return;
     router.push(`/${sym.toUpperCase()}`);
+    inputRef.current?.blur();
     setQuery('');
-    setIsOpen(false);
+    setSuggestions(null);
+    dismiss();
   };
 
   return (
-    <div
-      ref={wrapRef}
-      className="relative"
-      style={{ display: 'flex', alignItems: 'center' }}
-    >
+    <div className="qv-nav-search">
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          go(query);
+          go(selected?.symbol ?? query.trim());
         }}
         className="relative"
         style={{ display: 'flex', alignItems: 'center', height: 34 }}
@@ -145,8 +137,34 @@ function NavSearch() {
         <input
           ref={inputRef}
           value={query}
-          onChange={(e) => setQuery(e.target.value.toUpperCase())}
-          placeholder="Jump to ticker"
+          role="combobox"
+          aria-label="Search tickers and companies"
+          aria-autocomplete="list"
+          aria-expanded={expanded}
+          aria-controls={expanded ? 'ticker-results' : undefined}
+          aria-activedescendant={selected ? `ticker-${selected.symbol}` : undefined}
+          autoComplete="off"
+          onChange={(e) => {
+            const next = e.target.value.toUpperCase();
+            if (next === query) return;
+            setQuery(next);
+            setSuggestions(null);
+            setActive(-1);
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              dismiss();
+              return;
+            }
+            if (!suggestions?.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+            e.preventDefault();
+            setOpen(true);
+            const last = suggestions.length - 1;
+            if (e.key === 'ArrowDown') setActive(active === last ? 0 : active + 1);
+            else setActive(active <= 0 ? last : active - 1);
+          }}
+          placeholder="Search"
           className="qv-ticker-search-input outline-none transition-colors"
           style={{
             display: 'block',
@@ -165,53 +183,50 @@ function NavSearch() {
             fontFamily: 'inherit',
           }}
           onFocus={(e) => {
+            setOpen(true);
             e.currentTarget.style.borderColor = 'var(--accent)';
             e.currentTarget.style.boxShadow =
               '0 0 0 2px color-mix(in oklab, var(--accent) 18%, transparent)';
           }}
           onBlur={(e) => {
+            dismiss();
             e.currentTarget.style.borderColor = 'var(--line-2)';
             e.currentTarget.style.boxShadow =
               'inset 0 0 0 1px color-mix(in oklab, var(--ink) 4%, transparent)';
           }}
         />
       </form>
-      {isOpen && suggestions.length > 0 && (
+      {open && suggestions?.length === 0 && (
+        <div role="status" className="qv-nav-results px-4 py-3 text-sm">No matching tickers</div>
+      )}
+      {expanded && (
         <div
-          className="absolute right-0 z-50 mt-1.5 overflow-hidden"
-          style={{
-            width: 288,
-            background: 'var(--bg-2)',
-            border: '1px solid var(--line)',
-            borderRadius: 12,
-            boxShadow: '0 20px 60px rgba(0,0,0,.5)',
-          }}
+          id="ticker-results"
+          role="listbox"
+          aria-label="Matching tickers"
+          className="qv-nav-results"
+          onMouseDown={e => e.preventDefault()}
         >
           {suggestions.map((item, i) => (
-            <button
+            <div
               key={item.symbol}
+              id={`ticker-${item.symbol}`}
+              role="option"
+              aria-selected={active === i}
               onClick={() => go(item.symbol)}
-              className="w-full px-4 py-3 text-left flex items-center transition-colors"
-              style={{
-                gap: 10,
-                borderBottom:
-                  i < suggestions.length - 1 ? '1px solid var(--line)' : 'none',
-              }}
-              onMouseEnter={(e) =>
-                (e.currentTarget.style.background = 'var(--bg-3)')
-              }
-              onMouseLeave={(e) =>
-                (e.currentTarget.style.background = 'transparent')
-              }
+              className="flex items-center gap-2 px-3 py-3 text-left"
             >
               <TickerLogo
                 ticker={item.symbol}
+                fallbackStyle={{ visibility: 'hidden' }}
                 size={24}
                 alt=""
                 radius={6}
                 loading="eager"
               />
+              <strong className="text-sm">{item.symbol}</strong>
               <span
+                title={item.name}
                 style={{
                   flex: 1,
                   minWidth: 0,
@@ -222,13 +237,13 @@ function NavSearch() {
                   whiteSpace: 'nowrap',
                 }}
               >
-                {item.name || item.symbol}
+                {item.name !== item.symbol ? item.name : ''}
               </span>
               <ChevronRight
                 size={14}
                 style={{ color: 'var(--ink-4)', flexShrink: 0 }}
               />
-            </button>
+            </div>
           ))}
         </div>
       )}

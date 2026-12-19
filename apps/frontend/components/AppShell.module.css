@@ -26,7 +26,7 @@
     display: none !important;
   }
 
-  .shell :global(header input[placeholder='Jump to ticker']) {
+  .shell :global(header .qv-ticker-search-input) {
     width: 156px !important;
   }
 }
@@ -49,13 +49,13 @@
 }
 
 @media (max-width: 640px) {
-  .shell :global(header input[placeholder='Jump to ticker']) {
+  .shell :global(header .qv-ticker-search-input) {
     width: 130px !important;
   }
 }
 
 @media (max-width: 380px) {
-  .shell :global(header input[placeholder='Jump to ticker']) {
+  .shell :global(header .qv-ticker-search-input) {
     width: 112px !important;
   }
 }

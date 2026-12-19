@@ -987,6 +987,26 @@
   min-height: clamp(640px, 72vh, 900px);
 }
 
+.qv-nav-search { position: relative; }
+.qv-nav-results {
+  position: absolute;
+  top: calc(100% + 16px);
+  right: 0;
+  z-index: 1;
+  width: 336px;
+  max-height: calc(100dvh - 84px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+}
+.qv-nav-results [role="option"] { cursor: pointer; }
+.qv-nav-results [role="option"] + [role="option"] { border-top: 1px solid var(--line); }
+.qv-nav-results [role="option"]:hover,
+.qv-nav-results [aria-selected="true"] { background: var(--bg-3); }
+
 .qv-screen-filters:not([hidden]) { display: contents; }
 .qv-screener-table-shell {
   min-height: 960px;
@@ -1248,10 +1268,12 @@ tr:hover .qv-m-sticky-cell {
   .qv-topbar-brand {
     margin-right: 4px;
   }
-  /* The NavSearch input is the only direct <input> inside the topbar; give
-     it a narrower width so the bar still fits on a 360px viewport. */
-  header input[placeholder="Jump to ticker"] {
-    width: 130px !important;
+  header .qv-nav-search { position: static; }
+  header .qv-nav-results {
+    top: calc(100% + 4px);
+    left: 12px;
+    right: 12px;
+    width: auto;
   }
 
   /* Footer — stack the brand and link strip on top of each other so the
