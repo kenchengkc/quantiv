@@ -28,7 +28,6 @@ import {
   buildNightlyFallbackPayload,
   loadPredictionPublicationPolicy,
   loadSymbolJson,
-  nightlyFallbackResponse,
 } from '../_shared';
 import { guardPublishedPrediction, heldPrediction, matchesPublishedPrediction } from '../_publicationGuard';
 import { enforceRateLimit, PUBLIC_RATE_LIMITS } from '@/lib/rateLimit';
@@ -62,10 +61,11 @@ export async function POST(req: NextRequest) {
   }
   const requestBody = publication.request;
   const fallback = (reason: string) => {
-    if (!publication.publicationBound) return nightlyFallbackResponse(requestBody, reason);
     const payload = buildNightlyFallbackPayload(requestBody, nightly, reason);
     return NextResponse.json(payload ?? {
       error: 'nightly fallback unavailable', fallback_reason: reason,
+      symbol: requestBody.symbol, horizon_days: requestBody.horizon_days,
+      earnings_date: requestBody.earnings_date ?? null,
     }, { status: payload ? 200 : 503, headers: NO_STORE });
   };
 

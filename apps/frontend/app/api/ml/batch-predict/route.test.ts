@@ -90,6 +90,16 @@ describe('public batch prediction publication guard', () => {
     },
   );
 
+  it('isolates a mismatched historical fallback from a matching forecast for the same ticker', async () => {
+    mocks.policy.mockReturnValue(true);
+    mocks.proxy.mockRejectedValue(new Error('backend unavailable'));
+    const response = await post([{ ...healthy, earnings_date: '2020-01-03' }, healthy]);
+    expect((await response.json()).items).toMatchObject([
+      { ok: false, error: 'nightly fallback unavailable', earnings_date: '2020-01-03' },
+      { ok: true, response: { earnings_date: healthy.earnings_date, em_ml_pct: .9 } },
+    ]);
+  });
+
   it('binds missing dates and preserves legacy historical items in the same batch', async () => {
     mocks.nightly.mockImplementation((symbol: string) => symbol === 'LEGACY'
       ? { expected_move: { em_ml_pct: .06 } }

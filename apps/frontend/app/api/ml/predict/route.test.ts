@@ -99,6 +99,16 @@ describe('public prediction publication guard', () => {
     }, { timeoutMs: 5_000 });
   });
 
+  it('does not relabel the current forecast for a historical request during an outage', async () => {
+    mocks.policy.mockReturnValue(true);
+    mocks.configured.mockReturnValue(false);
+    const response = await post({ ...request, earnings_date: '2020-01-03' });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: 'nightly fallback unavailable', earnings_date: '2020-01-03',
+    });
+  });
+
   it('preserves historical requests from payloads without the new publication marker', async () => {
     mocks.nightly.mockReturnValue({ expected_move: { em_ml_pct: .07 } });
     const body = { ...request, earnings_date: '2020-01-03' };

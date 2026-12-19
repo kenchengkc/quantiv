@@ -147,16 +147,21 @@ export function buildNightlyFallbackPayload(
 ): NightlyFallbackPayload | null {
   const sym = req.symbol;
   const expectedMove = nightly?.expected_move;
+  if (!expectedMove) return null;
+  if (req.earnings_date && expectedMove.earnings_date?.slice(0, 10) !== req.earnings_date) return null;
+  // Undated legacy requests may still use a straddle without a model horizon.
+  if (expectedMove.model_horizon !== req.horizon_days &&
+      (req.earnings_date || expectedMove.model_horizon != null)) return null;
   const spot = req.spot_override ?? nightly?.spot_price ?? 0;
-  const mlHeld = expectedMove?.ml_publication_status === 'held';
-  const staticMlAbs = !mlHeld && finite(expectedMove?.em_ml_abs) ? expectedMove.em_ml_abs : null;
-  const straddleAbs = finite(expectedMove?.straddle_abs) ? expectedMove.straddle_abs : null;
-  const staticMlPct = !mlHeld && finite(expectedMove?.em_ml_pct)
+  const mlHeld = expectedMove.ml_publication_status === 'held' || expectedMove.model_horizon == null;
+  const staticMlAbs = !mlHeld && finite(expectedMove.em_ml_abs) ? expectedMove.em_ml_abs : null;
+  const straddleAbs = finite(expectedMove.straddle_abs) ? expectedMove.straddle_abs : null;
+  const staticMlPct = !mlHeld && finite(expectedMove.em_ml_pct)
     ? expectedMove.em_ml_pct
     : staticMlAbs !== null && spot > 0
       ? staticMlAbs / spot
       : null;
-  const straddlePct = finite(expectedMove?.straddle_pct)
+  const straddlePct = finite(expectedMove.straddle_pct)
     ? expectedMove.straddle_pct
     : straddleAbs !== null && spot > 0
       ? straddleAbs / spot
@@ -178,9 +183,9 @@ export function buildNightlyFallbackPayload(
     spot_used: spot,
     feature_snapshot_date:
       fallbackKind === 'static_ml'
-        ? expectedMove?.ml_snapshot_date ?? nightly?.as_of_date ?? null
-        : nightly?.as_of_date ?? null,
-    earnings_date: req.earnings_date ?? expectedMove?.earnings_date ?? null,
+        ? expectedMove.ml_snapshot_date ?? nightly.as_of_date ?? null
+        : nightly.as_of_date ?? null,
+    earnings_date: req.earnings_date ?? expectedMove.earnings_date ?? null,
     source: 'nightly_fallback',
     inference_mode: 'nightly_snapshot',
     market_data_mode: ML_MARKET_DATA_MODE,
@@ -191,31 +196,4 @@ export function buildNightlyFallbackPayload(
     fallback_reason: fallbackReason,
     served_at: new Date().toISOString(),
   };
-}
-
-export function nightlyFallbackResponse(
-  req: PredictRequestBody,
-  fallbackReason: string,
-): Response {
-  const payload = buildNightlyFallbackPayload(
-    req,
-    loadSymbolJson(req.symbol),
-    fallbackReason,
-  );
-  if (!payload) {
-    return Response.json(
-      {
-        error: 'nightly fallback unavailable',
-        symbol: req.symbol,
-        horizon_days: req.horizon_days,
-        earnings_date: req.earnings_date ?? null,
-        fallback_reason: fallbackReason,
-      },
-      { status: 503, headers: NO_STORE },
-    );
-  }
-  return Response.json(
-    payload,
-    { headers: NO_STORE },
-  );
 }
