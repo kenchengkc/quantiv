@@ -46,6 +46,8 @@ function toCsv(
   const preferred = [
     'ticker',
     'earnings_date',
+    'days_to_earnings',
+    'realized_move_pct',
     'timing',
     'fiscal_q',
     'spot_price',

@@ -37,13 +37,21 @@ export type DisplayForecastFields = {
   options_publication_source_date?: string | null;
 };
 
-type LegacyDisplayForecastFields = DisplayForecastFields & {
-  earnings_date?: string | null;
-  date?: string | null;
+export type EarningsActuals = {
   eps_actual?: number | null;
   revenue_actual?: number | null;
   actual?: number | null;
   realized_move_pct?: number | null;
+};
+
+export function hasEarningsActuals(fields: EarningsActuals | null | undefined): boolean {
+  return [fields?.eps_actual, fields?.revenue_actual, fields?.actual, fields?.realized_move_pct]
+    .some((value) => value != null && Number.isFinite(value));
+}
+
+type LegacyDisplayForecastFields = DisplayForecastFields & EarningsActuals & {
+  earnings_date?: string | null;
+  date?: string | null;
   em_ml_pct?: number | null;
   em_straddle_pct?: number | null;
   em_iv_pct?: number | null;
@@ -119,9 +127,7 @@ export function resolveDisplayForecastCompat(
 ): { pct: number | null; method: DisplayForecastMethod | null } {
   const eventDate = (earningsDate ?? fields?.earnings_date ?? fields?.date)?.slice(0, 10);
   const today = MARKET_DATE_FORMAT.format(new Date());
-  const hasActual = [fields?.eps_actual, fields?.revenue_actual, fields?.actual, fields?.realized_move_pct]
-    .some((value) => value != null && Number.isFinite(value));
-  const upcoming = Boolean(eventDate && eventDate >= today && !hasActual);
+  const upcoming = Boolean(eventDate && eventDate >= today && !hasEarningsActuals(fields));
   const explicitHistorical = finiteDisplayForecast(historicalFallbackPct);
   if (!fields) {
     return explicitHistorical != null

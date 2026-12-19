@@ -1,7 +1,11 @@
 import sp500Constituents from '../../../lib/data/sp500-constituents.json';
+import { daysUntilEarnings } from './calendarReference';
+import { etDateIso } from './marketHours';
 import {
+  hasEarningsActuals,
   resolveDisplayForecastCompat,
   type DisplayForecastFields,
+  type EarningsActuals,
 } from './displayForecast';
 
 const SP500_SET = new Set(
@@ -20,6 +24,7 @@ export type ScreenerSortKey =
   | 'name'
   | 'edge'
   | 'dte'
+  | 'realized'
   | 'date'
   | 'straddle'
   | 'ml'
@@ -37,7 +42,7 @@ export type ScreenerSortKey =
 export type ScreenerSortDir = 'asc' | 'desc';
 export type ScreenerTiming = 'all' | 'bmo' | 'amc';
 
-export type ResearchScreenerEvent = Record<string, unknown> &
+export type ResearchScreenerEvent = EarningsActuals &
   DisplayForecastFields & {
     ticker: string;
     earnings_date: string;
@@ -64,6 +69,7 @@ export type ResearchScreenerEvent = Record<string, unknown> &
   };
 
 export type ScreenerResearchQuery = {
+  view: 'upcoming' | 'past';
   q: string;
   sp500: boolean;
   minSpot: number;
@@ -78,6 +84,7 @@ const SORT_KEYS: readonly ScreenerSortKey[] = [
   'name',
   'edge',
   'dte',
+  'realized',
   'date',
   'straddle',
   'ml',
@@ -161,8 +168,12 @@ export function parseScreenerResearchQuery(
   const timingRaw = searchParams.get('timing');
   const presetRaw = searchParams.get('preset');
   const sortRaw = searchParams.get('sort');
+  const view = searchParams.get('view') === 'past' ? 'past' : 'upcoming';
+  const sort = (view === 'past' && sortRaw === 'dte') || (view === 'upcoming' && sortRaw === 'realized')
+    ? 'date' : sortRaw;
 
   return {
+    view,
     q: (searchParams.get('q') ?? '').trim().toUpperCase(),
     sp500: searchParams.get('sp500') === '1',
     minSpot: Number.isFinite(minSpotRaw) && minSpotRaw > 0 ? minSpotRaw : 15,
@@ -171,8 +182,8 @@ export function parseScreenerResearchQuery(
     preset: (PRESETS as readonly string[]).includes(presetRaw ?? '')
       ? (presetRaw as Exclude<ScreenerPreset, null>)
       : null,
-    sort: (SORT_KEYS as readonly string[]).includes(sortRaw ?? '')
-      ? (sortRaw as ScreenerSortKey)
+    sort: (SORT_KEYS as readonly string[]).includes(sort ?? '')
+      ? (sort as ScreenerSortKey)
       : 'hist_edge',
     dir: searchParams.get('dir') === 'asc' ? 'asc' : 'desc',
   };
@@ -180,6 +191,7 @@ export function parseScreenerResearchQuery(
 
 export function canonicalScreenerQuery(query: ScreenerResearchQuery) {
   return {
+    view: query.view,
     q: query.q,
     sp500: query.sp500,
     min_spot: query.minSpot,
@@ -191,11 +203,14 @@ export function canonicalScreenerQuery(query: ScreenerResearchQuery) {
   };
 }
 
-export function applyScreenerResearchQuery(
-  input: ResearchScreenerEvent[],
+export function applyScreenerResearchQuery<T extends ResearchScreenerEvent>(
+  input: T[],
   query: ScreenerResearchQuery,
-): ResearchScreenerEvent[] {
+  today = etDateIso(),
+) {
   const filtered = input.filter((event) => {
+    const past = event.earnings_date < today || hasEarningsActuals(event);
+    if (past !== (query.view === 'past')) return false;
     if (query.q && !event.ticker.includes(query.q)) return false;
     if (query.sp500 && !SP500_SET.has(event.ticker)) return false;
     if ((finite(event.spot_price) ?? 0) < query.minSpot) return false;
@@ -225,15 +240,20 @@ export function applyScreenerResearchQuery(
     }
 
     return true;
-  });
+  }).map(event => ({
+    ...event,
+    days_to_earnings: query.view === 'past' ? null : daysUntilEarnings(event.earnings_date, today),
+  }));
 
   const direction = query.dir === 'asc' ? 1 : -1;
-  const value = (event: ResearchScreenerEvent): number | null => {
+  const value = (event: typeof filtered[number]): number | null => {
     switch (query.sort) {
       case 'edge':
         return edge(event);
       case 'dte':
-        return finite(event.lead_time_days);
+        return event.days_to_earnings;
+      case 'realized':
+        return finite(event.realized_move_pct);
       case 'date': {
         const timestamp = new Date(event.earnings_date).getTime();
         return Number.isFinite(timestamp) ? timestamp : null;
@@ -269,7 +289,7 @@ export function applyScreenerResearchQuery(
     }
   };
 
-  return [...filtered].sort((left, right) => {
+  return filtered.sort((left, right) => {
     if (query.sort === 'name') {
       return left.ticker.localeCompare(right.ticker) * direction;
     }

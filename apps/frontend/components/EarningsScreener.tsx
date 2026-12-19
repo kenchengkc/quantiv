@@ -10,6 +10,7 @@ import {
   displayForecastLabel,
   resolveDisplayForecastCompat,
   type DisplayForecastFields,
+  type EarningsActuals,
 } from '@/lib/displayForecast';
 import { useEnsureCompanyNames } from '@/lib/useCompanyNames';
 import { useTickerHover } from '@/components/TickerHoverCard';
@@ -18,11 +19,13 @@ import {
   preloadTickerLogos,
   TickerLogo,
 } from '@/components/TickerLogo';
-import sp500Constituents from '../../../lib/data/sp500-constituents.json';
-
-const SP500_SET = new Set(
-  (sp500Constituents as { symbol: string }[]).map((c) => c.symbol),
-);
+import { etDateIso } from '@/lib/marketHours';
+import {
+  applyScreenerResearchQuery,
+  parseScreenerResearchQuery,
+  type ScreenerSortKey as SortKey,
+  type ScreenerSortDir as SortDir,
+} from '@/lib/screenerResearch';
 
 /** One row from weeks/*.json — aligned with tools/build_frontend_data week events */
 export interface ProviderEnrichment {
@@ -59,7 +62,7 @@ export interface ProviderEnrichment {
   signal_score?: number | null;
 }
 
-export interface ScreenerEvent extends DisplayForecastFields {
+export interface ScreenerEvent extends DisplayForecastFields, EarningsActuals {
   ticker: string;
   earnings_date: string;
   timing: string;
@@ -109,26 +112,6 @@ interface ScreenerBundle {
   events: ScreenerEvent[];
 }
 
-type SortKey =
-  | 'name'
-  | 'edge'
-  | 'dte'
-  | 'date'
-  | 'straddle'
-  | 'ml'
-  | 'iv'
-  | 'band'
-  | 'skew'
-  | 'spot'
-  | 'iv_rank'
-  | 'hist_avg'
-  | 'hist_edge'
-  | 'iv_crush'
-  | 'short'
-  | 'flow';
-type SortDir = 'asc' | 'desc';
-type TimingFilter = 'all' | 'bmo' | 'amc';
-
 type LiveTick = { price: number | null; change: number | null; changePct: number | null };
 
 
@@ -151,6 +134,10 @@ function timingShort(t?: string) {
 function pct1(v: number | null | undefined) {
   if (v == null || !Number.isFinite(v)) return '—';
   return `${(v * 100).toFixed(1)}%`;
+}
+
+function signedMove(value: number | null | undefined) {
+  return value != null && value > 0 ? '+' + pct1(value) : pct1(value);
 }
 
 function ivPct(iv: number | null | undefined) {
@@ -733,12 +720,6 @@ function putCallVolumeRatio(ev: ScreenerEvent): number | null {
   return ev.put_call_volume_ratio ?? ev.provider_enrichment?.options_flow?.put_call_volume_ratio ?? null;
 }
 
-function flowImbalance(ev: ScreenerEvent): number | null {
-  const ratio = putCallVolumeRatio(ev);
-  if (ratio == null || ratio <= 0 || !Number.isFinite(ratio)) return null;
-  return Math.abs(Math.log(ratio));
-}
-
 function ratioText(v: number | null | undefined) {
   if (v == null || !Number.isFinite(v) || v <= 0) return '—';
   return `${v.toFixed(2)}x`;
@@ -756,21 +737,9 @@ function dedupeEvents(rows: ScreenerEvent[]): ScreenerEvent[] {
       ...ev,
       display_forecast_pct: compat.pct,
       display_forecast_method: compat.method,
-    });  }
+    });
+  }
   return out;
-}
-
-const SORT_KEYS: readonly SortKey[] = [
-  'name', 'edge', 'dte', 'date', 'straddle', 'ml', 'iv', 'band', 'skew', 'spot',
-  'iv_rank', 'hist_avg', 'hist_edge', 'iv_crush', 'short', 'flow',
-] as const;
-
-function parseSort(s: string | null): SortKey {
-  return (SORT_KEYS as readonly string[]).includes(s ?? '') ? (s as SortKey) : 'hist_edge';
-}
-
-function parseDir(d: string | null): SortDir {
-  return d === 'asc' ? 'asc' : 'desc';
 }
 
 export default function EarningsScreener() {
@@ -797,21 +766,11 @@ export default function EarningsScreener() {
   const [quotesReady, setQuotesReady] = useState(false);
   const [minLoadingDone, setMinLoadingDone] = useState(false);
 
-  const q = (searchParams.get('q') ?? '').trim().toUpperCase();
-  const sp500Only = searchParams.get('sp500') === '1';
+  const query = useMemo(() => parseScreenerResearchQuery(searchParams), [searchParams]);
+  const { q, sp500: sp500Only, mlOnly, timing, preset, sort: sortKey, dir: sortDir } = query;
   const minSpotRaw = searchParams.get('minSpot');
-  const minSpotN = (() => {
-    const n = Number(minSpotRaw ?? '15');
-    return Number.isFinite(n) && n > 0 ? n : 15;
-  })();
-  const timing = (searchParams.get('timing') ?? 'all') as TimingFilter;
-  const mlOnly = searchParams.get('ml') === '1';
-  // Preset chips encode common screener intents in a single string param so
-  // the URL stays shareable. Only one preset can be active at a time.
-  type Preset = 'rich_vol' | 'cheap_vol' | 'big_movers' | 'confident' | 'crowded' | null;
-  const preset = (searchParams.get('preset') as Preset) ?? null;
-  const sortKey = parseSort(searchParams.get('sort'));
-  const sortDir = parseDir(searchParams.get('dir'));
+  const past = query.view === 'past';
+  const today = etDateIso();
 
   const setParam = useCallback(
     (updates: Record<string, string | null>) => {
@@ -911,93 +870,7 @@ export default function EarningsScreener() {
     };
   }, [events, loading, error]);
 
-  const filtered = useMemo(() => {
-    return events.filter((ev) => {
-      if (q && !ev.ticker.includes(q)) return false;
-      if (sp500Only && !SP500_SET.has(ev.ticker)) return false;
-      const spot = ev.spot_price ?? 0;
-      if (spot < minSpotN) return false;
-      if (timing !== 'all') {
-        const b = timingBucket(ev.timing);
-        if (timing === 'bmo' && b !== 'bmo') return false;
-        if (timing === 'amc' && b !== 'amc') return false;
-      }
-      if (mlOnly && ev.em_method !== 'ml_lightgbm') return false;
-
-      // Preset filters
-      if (preset === 'rich_vol') {
-        const he = histEdge(ev);
-        if (he == null || he < 0.20) return false;
-      } else if (preset === 'cheap_vol') {
-        if (ev.iv_rank == null || ev.iv_rank > 0.30) return false;
-      } else if (preset === 'big_movers') {
-        const m = ev.display_forecast_pct ?? 0;
-        if (m < 0.10) return false;
-      } else if (preset === 'confident') {
-        const bw = band80(ev);
-        if (bw == null || bw > 0.08) return false;
-      } else if (preset === 'crowded') {
-        const dtc = shortDays(ev);
-        const flow = flowImbalance(ev);
-        if ((dtc == null || dtc < 3) && (flow == null || flow < 0.35)) return false;
-      }
-      return true;
-    });
-  }, [events, q, sp500Only, minSpotN, timing, mlOnly, preset]);
-
-  const sorted = useMemo(() => {
-    const dir = sortDir === 'asc' ? 1 : -1;
-    const finite = (v: number | null | undefined): number | null =>
-      v != null && Number.isFinite(v) ? v : null;
-    const val = (ev: ScreenerEvent): number | null => {
-      switch (sortKey) {
-        case 'edge':
-          return finite(edgePct(ev));
-        case 'dte':
-          return finite(ev.lead_time_days);
-        case 'date':
-          return finite(new Date(ev.earnings_date).getTime());
-        case 'straddle':
-          return finite(ev.display_forecast_pct);
-        case 'ml':
-          return finite(ev.em_ml_pct);
-        case 'iv':
-          return finite(ev.atm_iv);
-        case 'band':
-          return finite(band80(ev));
-        case 'skew':
-          return finite(ev.skew_atm);
-        case 'spot':
-          return finite(ev.spot_price);
-        case 'iv_rank':
-          return finite(ev.iv_rank);
-        case 'hist_avg':
-          return finite(ev.hist_move_avg_4q);
-        case 'hist_edge':
-          return finite(histEdge(ev));
-        case 'iv_crush':
-          return finite(ev.iv_crush_pct);
-        case 'short':
-          return finite(shortDays(ev));
-        case 'flow':
-          return finite(flowImbalance(ev));
-        default:
-          return 0;
-      }
-    };
-    return [...filtered].sort((a, b) => {
-      // Name column sorts alphabetically by ticker (asc = A→Z). Pure string
-      // compare — the numeric `val()` path below doesn't apply.
-      if (sortKey === 'name') return a.ticker.localeCompare(b.ticker) * dir;
-      const va = val(a);
-      const vb = val(b);
-      if (va == null && vb == null) return a.ticker.localeCompare(b.ticker);
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      if (va === vb) return a.ticker.localeCompare(b.ticker);
-      return va < vb ? -dir : dir;
-    });
-  }, [filtered, sortKey, sortDir]);
+  const sorted = useMemo(() => applyScreenerResearchQuery(events, query, today), [events, query, today]);
 
   // KPI strip summary across the visible (filtered + sorted) universe.
   // Computed once per `sorted` change so the panes don't recompute per row.
@@ -1494,32 +1367,13 @@ export default function EarningsScreener() {
         </div>
       )}
 
-      {/* Same italic info line treatment used on the Earnings calendar
-          (FilterInfo). The copy is intentionally about navigation, not
-          about what each KPI card means — the cards already carry their
-          own definitions. */}
-      <div
-        style={{
-          padding: '14px 0 0',
-          display: 'flex',
-        }}
-      >
-        <span
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            color: 'var(--ink-3)',
-            fontSize: 11.5,
-            fontStyle: 'italic',
-          }}
-        >
-          <Info size={13} />
-          <span>
-            Sortable table of every upcoming earnings print; stack filters and
-            a preset to narrow the universe.
-          </span>
-        </span>
+      <div role="group" aria-label="Earnings dates" style={{ display: 'flex', gap: 8, paddingTop: 14 }}>
+        <button type="button" className="chip" aria-pressed={!past} onClick={() => setParam({ view: null })}>
+          Upcoming
+        </button>
+        <button type="button" className="chip" aria-pressed={past} onClick={() => setParam({ view: 'past' })}>
+          Past earnings
+        </button>
       </div>
 
       <div
@@ -1695,7 +1549,7 @@ export default function EarningsScreener() {
               type="button"
               title="Clear ticker search, filters, presets, and sort"
               onClick={() =>
-                router.replace('/screener', { scroll: false })
+                router.replace(past ? '/screener?view=past' : '/screener', { scroll: false })
               }
               style={{
                 padding: '7px 12px',
@@ -1744,7 +1598,7 @@ export default function EarningsScreener() {
         const col = {
           name: SCREENER_NAME_COL_WIDTH,
           date: 72,
-          dte: 58,
+          dte: past ? 96 : 64,
           session: 84,
           straddle: 150,
           histAvg: 116,
@@ -1851,8 +1705,10 @@ export default function EarningsScreener() {
                 </span>
               </button>
             </th>
-            {th('date', 'Date', 'Reporting date for the upcoming earnings event.')}
-            {th('dte', 'DTE', 'Calendar days from today until the earnings print.')}
+            {th('date', 'Date', 'Earnings report date.')}
+            {past
+              ? th('realized', 'Actual', 'Signed return across the earnings session. A dash means no verified move is available.')
+              : th('dte', 'DTE', 'Calendar days until earnings, measured from today in New York.')}
             <th
               className="mono"
               style={{
@@ -1867,7 +1723,7 @@ export default function EarningsScreener() {
             >
               Session
             </th>
-            {th('straddle', 'Expected move', 'Eligible ML forecast for upcoming earnings; unavailable when no eligible forecast exists.')}
+            {th('straddle', past ? 'Forecast' : 'Expected move', 'Expected magnitude of the move at the forecast date.')}
             {th('hist_avg', 'Hist 4Q avg', 'Mean absolute close-to-close move over the last 4 prints.')}
             {th('hist_edge', 'Hist edge', '(Straddle EM − hist 4Q avg) / hist 4Q avg. Positive = richer.')}
             {th('short', 'Short DTC', 'Short-interest days to cover from provider enrichment. Higher = more crowded borrow/short positioning.')}
@@ -1907,7 +1763,7 @@ export default function EarningsScreener() {
 
         // Body cells for a single visible row. Returned as a fragment so
         // virtuoso can drop it inside its own auto-generated <tr>.
-        const renderRowCells = (ev: ScreenerEvent, rowIndex: number) => {
+        const renderRowCells = (ev: typeof sorted[number], rowIndex: number) => {
           const e = edgePct(ev);
           const bw = band80(ev);
           const tick = live[ev.ticker];
@@ -1929,7 +1785,7 @@ export default function EarningsScreener() {
                 {shortDate(ev.earnings_date)}
               </td>
               <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-2)' }}>
-                {ev.lead_time_days ?? '—'}
+                {past ? signedMove(ev.realized_move_pct) : ev.days_to_earnings ?? '—'}
               </td>
               <td style={{ padding: '16px 14px' }}>
                 {(() => {
@@ -2216,7 +2072,7 @@ export default function EarningsScreener() {
               {children}
             </tr>
           ),
-        } as unknown as TableComponents<ScreenerEvent>;
+        } as unknown as TableComponents<typeof sorted[number]>;
 
         return (
           <div
