@@ -24,7 +24,10 @@ function percent(value: number): string {
 }
 
 function priceRange(spot: number, move: number): string {
-  return `$${(spot * (1 - move)).toFixed(0)}–$${(spot * (1 + move)).toFixed(0)}`;
+  const low = spot * (1 - move);
+  const high = spot * (1 + move);
+  const digits = low.toFixed(0) === high.toFixed(0) ? 2 : 0;
+  return `$${low.toFixed(digits)}–$${high.toFixed(digits)}`;
 }
 
 function position(value: number, maxMove: number): string {
@@ -419,11 +422,15 @@ export default function MoveComparisonChart({
               tone="var(--flag)"
             />
           ) : null}
-          {modelMovePct != null && modelQuantiles ? (
+          {modelMovePct != null ? (
             <MoveRow
               label={modelIsSpotUpdated ? 'Spot-updated model' : 'Nightly model'}
               value={modelMovePct}
-              detail={`P10–P90 ${percent(modelQuantiles.p10)}–${percent(modelQuantiles.p90)}`}
+              detail={
+                modelQuantiles
+                  ? `P10–P90 ${percent(modelQuantiles.p10)}–${percent(modelQuantiles.p90)}`
+                  : 'Point estimate'
+              }
               spot={spot}
               maxMove={maxMove}
               tone="var(--brand-blue-1)"

@@ -72,12 +72,12 @@ describe('MoveComparisonChart', () => {
     expect(onModeChange).toHaveBeenCalledWith('spot_updated');
   });
 
-  it('omits the model row when no forecast exists', () => {
+  it.each([0.031, null])('shows only available estimates without intervals (model %s)', (model) => {
     const container = render(
       <MoveComparisonChart
-        spot={100}
+        spot={13}
         optionsMovePct={0.039}
-        modelMovePct={null}
+        modelMovePct={model}
         modelQuantiles={null}
         modelIsSpotUpdated={false}
         historicalMovePct={0.019}
@@ -94,7 +94,14 @@ describe('MoveComparisonChart', () => {
 
     expect(container.textContent).toContain('Options-implied±3.9%');
     expect(container.textContent).toContain('Historical median±1.9%');
-    expect(container.textContent).not.toContain('model±');
+    if (model == null) {
+      expect(container.textContent).not.toContain('model±');
+    } else {
+      expect(container.textContent).toContain('Nightly model±3.1%$12.60–$13.40');
+      expect(container.querySelector('[role="img"][aria-label^="Nightly model: 3.1%"]')).toBeTruthy();
+    }
+    expect(container.textContent).not.toContain('P10–P90');
+    expect(container.textContent).not.toContain('Straddle exceedance');
     expect(container.textContent).not.toContain('Unavailable');
   });
 });
