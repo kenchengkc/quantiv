@@ -78,7 +78,11 @@ test('mobile rows show the comparison and expand without horizontal scrolling', 
   await expect(page.getByRole('button', { name: 'BMO', exact: true })).toBeVisible();
   await page.getByLabel('Sort by').selectOption('date');
   await expect(page).toHaveURL(/sort=date/);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const widths = await page.evaluate(() => ({
+    content: document.documentElement.scrollWidth,
+    available: document.documentElement.clientWidth,
+  }));
+  expect(widths.content).toBe(widths.available);
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator('table tbody a[href="/AMD"]')).toBeVisible();
   await expect(row).toHaveCount(0);

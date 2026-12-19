@@ -154,10 +154,7 @@ test('ordinary text uses three neutral roles while signal colors stay semantic',
   const navigation = page.getByRole('navigation');
   const activeNav = navigation.getByRole('link', { name: 'Screener' });
   const inactiveNav = navigation.getByRole('link', { name: 'About' });
-  const helper = page
-    .locator('span')
-    .filter({ hasText: /Sortable table of every upcoming earnings print/ })
-    .last();
+  const asOf = page.getByText(/^As of \d{4}-\d{2}-\d{2}$/);
 
   expect(await activeNav.evaluate((element) => getComputedStyle(element).color)).toBe(
     colors.primary,
@@ -165,9 +162,8 @@ test('ordinary text uses three neutral roles while signal colors stay semantic',
   expect(await inactiveNav.evaluate((element) => getComputedStyle(element).color)).toBe(
     colors.muted,
   );
-  expect(await helper.evaluate((element) => getComputedStyle(element).color)).toBe(
-    colors.muted,
-  );
+  await expect(asOf).toBeVisible();
+  await expect(asOf).toHaveCSS('color', colors.muted);
 
   await page.goto('/about');
   const aboutColors = await page.evaluate(() => {
