@@ -238,11 +238,14 @@ export async function GET(request: Request) {
   const retainedReleaseHeader = retainedRelease.release_id ?? 'preview-unverified';
 
   if (format === 'csv') {
-    return new Response(toCsv(id, events), {
+    const all = url.searchParams.get('scope') === 'all';
+    const rows = all ? allMatching : events;
+    const scope = rows.length === allMatching.length ? 'all' : 'first';
+    return new Response(toCsv(id, rows), {
       headers: {
         'Cache-Control': 'private, no-store',
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="quantiv-historical-cohort-${shortId}.csv"`,
+        'Content-Disposition': `attachment; filename="quantiv-historical-cohort-${shortId}-${scope}-${rows.length}.csv"`,
         'X-Quantiv-Snapshot-Id': id,
         'X-Quantiv-Decision-Scope': decisionScope,
         'X-Quantiv-Universe-Completeness': universe.source?.completeness ?? 'unknown',

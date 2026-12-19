@@ -4,10 +4,16 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Copy, Download, RotateCcw } from 'lucide-react';
-import type { CohortEvent, CohortSummary } from '@/lib/researchCohort';
+import type { CohortEvent, CohortQuery, CohortSort, CohortSummary } from '@/lib/researchCohort';
 import { useMobileViewport } from '@/lib/useMobileViewport';
 
+const sortLabels: Record<CohortSort, string> = {
+  date: 'Date', implied: 'Implied', realized: 'Realized', edge: 'Realized − implied',
+  ratio: 'Realized / implied', eps: 'EPS surprise', ticker: 'Ticker',
+};
+
 type CohortResponse = {
+  query: Pick<CohortQuery, 'sort' | 'dir'>;
   schema: string;
   snapshot_id: string;
   source: {
@@ -389,13 +395,7 @@ export default function ResearchLabClient() {
         </Field>
         <Field label="Sort">
           <select value={searchParams.get('sort') ?? 'date'} onChange={(event) => setParam({ sort: event.target.value === 'date' ? null : event.target.value })} style={controlStyle()}>
-            <option value="date">Date</option>
-            <option value="implied">Implied</option>
-            <option value="realized">Realized</option>
-            <option value="edge">Realized − implied</option>
-            <option value="ratio">Realized / implied</option>
-            <option value="eps">EPS surprise</option>
-            <option value="ticker">Ticker</option>
+            {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
           </select>
         </Field>
         <Field label="Direction">
@@ -449,8 +449,12 @@ function CohortResults({ query }: { query: string }) {
   if (!data) return <div role="status" style={{ padding: '42px 0', color: 'var(--ink-3)', fontSize: 13 }}>Building historical cohort…</div>;
 
   const params = new URLSearchParams(query);
+  params.delete('scope');
   params.set('format', 'csv');
   const csvHref = `/api/research/cohort?${params}`;
+  const limited = data.returned_count < data.matching_count;
+  const total = data.matching_count.toLocaleString('en-US');
+  const downloadStyle = { ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' };
 
   return (
     <>
@@ -461,7 +465,7 @@ function CohortResults({ query }: { query: string }) {
         <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)' }}>
           Source EOD {data.source.source_as_of_max ?? 'unknown'} · {data.source.eligible_event_universe} eligible historical events
         </div>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ marginLeft: mobile ? 0 : 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <button
             type="button"
             onClick={async () => {
@@ -473,10 +477,24 @@ function CohortResults({ query }: { query: string }) {
           >
             <Copy size={13} /> {copied ? 'Copied' : 'Copy cohort ID'}
           </button>
-          <a href={csvHref} style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-            <Download size={13} /> CSV
-          </a>
         </div>
+        {data.returned_count > 0 && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {limited && (
+              <span style={{ fontSize: 12, color: 'var(--ink-3)', flexBasis: mobile ? '100%' : 'auto' }}>
+                {sortLabels[data.query.sort]} · {data.query.dir === 'asc' ? 'ascending' : 'descending'}
+              </span>
+            )}
+            <a href={csvHref} style={downloadStyle}>
+              <Download size={13} /> CSV · {limited ? `first ${data.returned_count} of ${total}` : `all ${total}`}
+            </a>
+            {limited && (
+              <a href={`${csvHref}&scope=all`} style={downloadStyle}>
+                <Download size={13} /> CSV · all {total}
+              </a>
+            )}
+          </div>
+        )}
       </section>
 
       <section className="qv-m-2col" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, marginTop: 8 }}>

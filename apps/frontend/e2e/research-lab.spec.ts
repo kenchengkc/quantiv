@@ -135,6 +135,28 @@ test('identical cohort query has a stable content id and CSV carries it', async 
   expect(text.split('\n')[0]).toContain('snapshot_id');
 });
 
+test('CSV offers the first rows and all matches in the displayed order', async ({ page, request }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/research?timing=amc&limit=5&sort=ratio');
+  const limited = page.getByRole('link', { name: /CSV · first 5 of/ });
+  const full = page.getByRole('link', { name: /CSV · all/ });
+  await expect(limited).toBeVisible();
+  const count = Number((await limited.innerText()).split(' of ')[1].replace(/,/g, ''));
+  expect(count).toBeGreaterThan(5);
+  await expect(full).toContainText(count.toLocaleString('en-US'));
+  await expect(page.getByText('Realized / implied · descending')).toBeVisible();
+  for (const dir of ['desc', 'asc']) {
+    await page.getByLabel('Direction').selectOption(dir);
+    await expect(page.getByText(dir === 'asc' ? 'Realized / implied · ascending' : 'Realized / implied · descending')).toBeVisible();
+    const rows = async (href: string) => (await (await request.get(href)).text()).trim().split('\n').slice(1);
+    const sample = await rows((await limited.getAttribute('href'))!);
+    const all = await rows((await full.getAttribute('href'))!);
+    expect(sample).toHaveLength(5);
+    expect(all).toHaveLength(count);
+    expect(all.slice(0, 5)).toEqual(sample);
+  }
+});
+
 test('research lab renders historical calibration and event evidence', async ({ page }) => {
   await page.goto('/research?limit=20');
   await expect(page.getByRole('heading', { level: 1, name: /research lab/i })).toBeVisible();
@@ -142,7 +164,7 @@ test('research lab renders historical calibration and event evidence', async ({ 
   await expect(page.getByTestId('calibration-sample-count')).toContainText(/plotted/);
   await expect(page.getByText('Event evidence')).toBeVisible();
   await expect(page.getByText('Median implied')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /CSV · first 20 of/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /copy cohort id/i })).toBeVisible();
 });
 
@@ -153,7 +175,7 @@ test('typing retains the full filter and failed queries hide earlier evidence an
   });
   await page.goto('/research?sort=ratio');
   const ticker = page.getByPlaceholder('AAPL');
-  const csv = page.getByRole('link', { name: 'CSV', exact: true });
+  const csv = page.locator('a[href$="format=csv"]');
   const copy = page.getByRole('button', { name: /copy cohort id/i });
   await expect(csv).toBeVisible();
   await ticker.pressSequentially('AMD', { delay: 60 });
@@ -185,7 +207,7 @@ test('outside moves use visible diamonds and legible axes on narrow screens', as
   const chart = page.getByRole('img', { name: /historical implied move/i });
   await expect(chart).toBeVisible();
   await page.getByLabel('Vs implied').selectOption('outside');
-  await expect(page.getByRole('link', { name: 'CSV' })).toHaveAttribute('href', /outcome=outside/);
+  await expect(page.getByRole('link', { name: /CSV · first 5 of/ })).toHaveAttribute('href', /outcome=outside/);
   const plotted = await page.getByTestId('calibration-sample-count').innerText();
   const count = parseInt(plotted, 10);
   expect(count).toBeGreaterThan(0);
