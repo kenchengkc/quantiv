@@ -3,13 +3,11 @@
 import { AlertTriangle } from 'lucide-react';
 import { finiteDisplayForecast } from '@/lib/displayForecast';
 import type { ExpectedMove } from './symbolPageTypes';
+import { frozenForecastSpot } from './symbolPageUtils';
 
 export function scenarioInputs(em: ExpectedMove, currentSpot: number | null) {
   if (!em.expiration || (em.earnings_date && em.expiration < em.earnings_date)) return null;
-  if (em.forecast_frozen && (!em.earnings_date || !em.as_of_date || em.as_of_date >= em.earnings_date)) {
-    return null;
-  }
-  const spot = finiteDisplayForecast(em.forecast_frozen ? em.spot_price : currentSpot);
+  const spot = em.forecast_frozen ? frozenForecastSpot(em, em.as_of_date) : finiteDisplayForecast(currentSpot);
   const strike = finiteDisplayForecast(em.atm_strike);
   const premium = finiteDisplayForecast(em.straddle_abs);
   const expectedMovePct = finiteDisplayForecast(em.straddle_pct);

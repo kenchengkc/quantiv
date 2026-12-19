@@ -80,9 +80,7 @@ test("a cached price keeps its date on narrow screens until its own quote refres
   await expect(quote).toContainText("Live ·");
 });
 
-test("a same-date change from before open to after close retires the ticker forecast and live requests", async ({
-  page, baseURL,
-}) => {
+function unseededSymbol() {
   // A known ticker without seeded research loads its payload in the browser,
   // so the fixture exercises the real page without changing the release on disk.
   const publicDir = path.resolve(__dirname, "..", "public");
@@ -94,7 +92,40 @@ test("a same-date change from before open to after close retires the ticker fore
     !fs.existsSync(path.join(publicDir, "symbols", `${ticker}.json`)),
   );
   if (!symbol) throw new Error("The ticker fixture needs a listed symbol without seeded research or calendar data");
+  return symbol;
+}
 
+test("a quote refresh moves the price but keeps the original forecast bounds", async ({ page }) => {
+  const symbol = unseededSymbol();
+  await page.clock.setFixedTime(new Date("2026-12-22T15:30:00Z"));
+  await page.route(`**/symbols/${symbol}.json`, (route) => route.fulfill({ json: {
+    symbol, as_of_date: "2026-12-18", spot_price: 122, straddle_features: [],
+    expected_move: {
+      earnings_date: "2026-12-14", timing: "amc", forecast_frozen: true,
+      em_ml_pct: 0.201323, ml_snapshot_date: "2026-12-11", straddle_pct: 0.16,
+      as_of_date: "2026-12-11", spot_price: 99, spot_price_as_of: "2026-12-11", spot_price_source: "eod_close",
+    },
+  } satisfies SymbolDetail }));
+  let price = 122;
+  await page.route("**/api/stocks/batch-price?*", (route) => route.fulfill({ json: {
+    data: [{ symbol, price, previousClose: 122 }], pending: 0, marketOpen: false,
+  } }));
+  await page.goto(`/${symbol}`);
+  const quote = page.locator(".qv-detail-quote");
+  const range = page.getByText("$79.07 · $118.93 · Frozen · 2026-12-11");
+  await expect(quote).toContainText("$122.00");
+  await expect(range).toBeVisible();
+  price = 130;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(quote).toContainText("$130.00");
+  await expect(range).toBeVisible();
+  await expect(page.getByText(/around \$99\.00 spot/)).toBeVisible();
+});
+
+test("a same-date change from before open to after close retires the ticker forecast and live requests", async ({
+  page, baseURL,
+}) => {
+  const symbol = unseededSymbol();
   const today = "2026-05-26";
   const earningsDate = "2026-05-27";
   await page.clock.setFixedTime(new Date(`${today}T16:00:00Z`));

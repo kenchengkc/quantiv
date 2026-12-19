@@ -54,12 +54,22 @@ it('removes holiday option evidence together while preserving independent result
 
 it('recovers a retained ticker price using the same-day raw close, even without history', async () => {
   vi.resetModules();
-  const detail = { symbol: 'AAON', as_of_date: '2026-11-10', spot_price: 70, straddle_features: [{ atm_strike: 70 }] };
+  const detail = {
+    symbol: 'AAON', as_of_date: '2026-11-10', spot_price: 70, straddle_features: [{ atm_strike: 70 }],
+    expected_move: {
+      forecast_frozen: true, earnings_date: '2026-11-10', as_of_date: '2026-11-09',
+      spot_price: 65, straddle_abs: 13, straddle_pct: 0.2, iv_pct: 0.18,
+    },
+  };
   vi.doMock('./researchSnapshot.server', () => ({
     readPublicJson: (name: string) => name === 'symbols' ? { ...detail } : { source, events: [aaon] },
   }));
   const { readSymbolResearch } = await import('./retainedResearch.server');
   expect(readSymbolResearch('AAON')?.spot_price).toBe(75.01);
+  expect(readSymbolResearch('AAON')?.expected_move).toMatchObject({
+    spot_price: 62.87, spot_price_as_of: '2026-11-09', spot_price_source: 'eod_close',
+    straddle_pct: 0.206776, iv_pct: 0.18,
+  });
   detail.as_of_date = '2026-11-12';
   expect(readSymbolResearch('AAON')?.spot_price).toBeNull();
   vi.doUnmock('./researchSnapshot.server');

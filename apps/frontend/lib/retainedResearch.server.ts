@@ -3,6 +3,7 @@ import { offsets } from '../../../config/fiscal_year_naming.json';
 import { snapshotSpot, type SnapshotPrice } from './snapshotSpot';
 import { isTradingDate } from './marketHours';
 import type { CohortEvent } from './researchCohort';
+import type { ExpectedMove } from '@/app/(public)/[symbol]/symbolPageTypes';
 import { readPublicJson } from './researchSnapshot.server';
 
 const ends: Record<string, number> = fye_month;
@@ -31,6 +32,7 @@ type Period = ReturnType<typeof legacyFiscalPeriod>;
 type Universe = { source?: { transformation_version?: string }; events?: CohortEvent[] };
 type SymbolResearch = Record<string, unknown> & SnapshotPrice & {
   symbol: string;
+  expected_move?: ExpectedMove | null;
   as_of_date?: string | null;
   straddle_features?: Array<{
     atm_strike: number;
@@ -111,6 +113,16 @@ export function readSymbolResearch(symbol: string): SymbolResearch | null {
   if (!detail) return null;
   history ??= indexHistory();
   const legacy = !('spot_price_source' in detail);
+  const move = detail.expected_move;
+  if (move?.forecast_frozen && !('spot_price_source' in move) && move.as_of_date) {
+    const close = history?.closes.get(`${symbol}:${move.as_of_date}`);
+    if (close && move.earnings_date && move.as_of_date < move.earnings_date && isTradingDate(move.as_of_date)) {
+      detail.expected_move = {
+        ...move, spot_price: close, spot_price_source: 'eod_close', spot_price_as_of: move.as_of_date,
+        straddle_pct: impliedMove(move.straddle_abs, close),
+      };
+    }
+  }
   if (legacy && detail.straddle_features?.length) {
     const close = history?.closes.get(`${symbol}:${detail.as_of_date}`) ?? snapshotSpot(detail);
     detail.spot_price = close;

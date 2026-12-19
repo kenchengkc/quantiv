@@ -23,6 +23,8 @@ export interface ExpectedMove extends DisplayForecastFields {
   earnings_date?: string;
   as_of_date?: string | null;
   spot_price?: number | null;
+  spot_price_source?: string | null;
+  spot_price_as_of?: string | null;
   expiration?: string | null;
   dte?: number | null;
   lead_time_days?: number | null;

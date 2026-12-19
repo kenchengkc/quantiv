@@ -750,6 +750,8 @@ export function DetailHero({
   quotePending,
   emPct,
   emMethod,
+  forecastSpot,
+  frozenLabel,
   daysLeft,
   earningsDate,
   earningsTiming,
@@ -771,6 +773,8 @@ export function DetailHero({
   quotePending: boolean;
   emPct: number | null;
   emMethod: DisplayForecastMethod | null;
+  forecastSpot: number | null;
+  frozenLabel: string | null;
   daysLeft: number | null;
   earningsDate: string | null;
   earningsTiming: string | null;
@@ -803,8 +807,8 @@ export function DetailHero({
       : `IEX · latest session · ${dateLabel}`;
   })();
   const hasForecast = emPct != null && Number.isFinite(emPct) && emPct > 0;
-  const lower = hasForecast && spot != null ? spot * (1 - emPct) : null;
-  const upper = hasForecast && spot != null ? spot * (1 + emPct) : null;
+  const lower = hasForecast && forecastSpot != null ? forecastSpot * (1 - emPct) : null;
+  const upper = hasForecast && forecastSpot != null ? forecastSpot * (1 + emPct) : null;
   const forecastLabel = displayForecastLabel(emMethod);
   const forecastSource =
     emMethod === 'ml'
@@ -1165,15 +1169,20 @@ export function DetailHero({
                 'Unavailable'
               )}
             </div>
-            {hasForecast && lower != null && upper != null && (
+            {hasForecast && (frozenLabel || lower != null) && (
               <div
                 className="mono tnum"
                 style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 30 }}
               >
-                <span style={{ color: 'var(--down)' }}>${lower.toFixed(2)}</span>
-                {' · '}
-                <span style={{ color: 'var(--up)' }}>${upper.toFixed(2)}</span>
-                {forecastSource ? ` · ${forecastSource}` : ''}
+                {lower != null && upper != null && (
+                  <>
+                    <span style={{ color: 'var(--down)' }}>${lower.toFixed(2)}</span>
+                    {' · '}
+                    <span style={{ color: 'var(--up)' }}>${upper.toFixed(2)}</span>
+                    {' · '}
+                  </>
+                )}
+                <span style={{ whiteSpace: 'nowrap' }}>{frozenLabel ?? forecastSource}</span>
               </div>
             )}
           </div>

@@ -1,5 +1,12 @@
 import { finiteDisplayForecast } from '@/lib/displayForecast';
+import { isTradingDate } from '@/lib/marketHours';
 import type { ExpectedMove, SymbolDetail } from './symbolPageTypes';
+
+export function frozenForecastSpot(move: ExpectedMove | undefined | null, asOf?: string | null) {
+  if (!asOf || !move?.earnings_date || asOf >= move.earnings_date || !isTradingDate(asOf)) return null;
+  if (move.spot_price_source !== 'eod_close' || move.spot_price_as_of !== asOf) return null;
+  return finiteDisplayForecast(move.spot_price);
+}
 
 export function optionObservationDate(
   move: ExpectedMove,

@@ -20,6 +20,7 @@ import {
 import {
   displayForecastLabel,
   finiteDisplayForecast,
+  hasEarningsActuals,
   resolveDisplayForecastCompat,
   type DisplayForecastMethod,
 } from '@/lib/displayForecast';
@@ -50,7 +51,7 @@ import type {
   PredictionMode,
   SymbolDetail,
 } from './symbolPageTypes';
-import { historicalMlForecast, optionObservationDate, parseLocalDate } from './symbolPageUtils';
+import { frozenForecastSpot, historicalMlForecast, optionObservationDate, parseLocalDate } from './symbolPageUtils';
 
 const PREDICTION_INTERVAL_MS = 30_000;
 const EMPTY_LIVE_PREDICTION: LivePredictionState = {
@@ -655,7 +656,6 @@ export default function SymbolPage({
   const changePct = change != null && previousClose != null && previousClose > 0
     ? change / previousClose : liveForSymbol?.changePct ?? null;
 
-  const scenario = em ? scenarioInputs(em, spot) : null;
   const earningsTiming = timingText(
     publishedEvent ? (researchTiming ?? publishedEvent.timing) : em?.timing ?? data.next_earnings_timing,
   );
@@ -736,6 +736,14 @@ export default function SymbolPage({
   // rewrite the frozen static research snapshot.
   const displayForecastPct = staticDisplayPct;
   const displayForecastMethod: DisplayForecastMethod | null = compatDisplayForecast.method;
+  const frozen = em?.forecast_frozen || (earningsDate && earningsDate < todayIso) || hasEarningsActuals(reportedEvent);
+  const forecastDate = displayForecastMethod === 'ml'
+    ? em?.ml_snapshot_date ?? frozenHistoryForecast?.mlSnapshot
+    : em?.as_of_date ?? frozenHistoryForecast?.row.implied_as_of;
+  const asOf = (em?.display_forecast_method === displayForecastMethod
+    ? em?.display_forecast_as_of ?? forecastDate : forecastDate)?.slice(0, 10);
+  const forecastSpot = frozen ? frozenForecastSpot(em, asOf) : spot;
+  const scenario = em ? scenarioInputs(em, forecastSpot) : null;
   const quantileMeta = showingLivePrediction
     ? currentPrediction.response?.source === 'nightly_fallback'
       ? 'Nightly snapshot · spot update unavailable'
@@ -770,6 +778,8 @@ export default function SymbolPage({
           quotePending={quotePending}
           emPct={displayForecastPct}
           emMethod={displayForecastMethod}
+          forecastSpot={forecastSpot}
+          frozenLabel={frozen ? (asOf ? `Frozen · ${asOf}` : 'Frozen forecast') : null}
           daysLeft={daysLeft}
           earningsDate={earningsDate}
           earningsTiming={earningsTiming}
@@ -805,7 +815,7 @@ export default function SymbolPage({
       {em && (
         <Reveal>
           <MoveComparisonChart
-            spot={spot}
+            spot={forecastSpot}
             optionsMovePct={em.straddle_pct ?? null}
             modelMovePct={activePredictionPct}
             modelQuantiles={quantiles}
