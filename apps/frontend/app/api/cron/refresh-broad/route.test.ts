@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { NextRequest } from 'next/server';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
@@ -13,10 +15,10 @@ vi.mock('@upstash/redis', () => ({
 }));
 vi.mock('node:fs', () => ({
   existsSync: () => true,
-  readFileSync: () => JSON.stringify({ events: [
+  readFileSync: vi.fn(() => JSON.stringify({ events: [
     { ticker: 'PAYX', earnings_date: '2026-12-22', timing: 'bmo' },
     { ticker: 'XYZ', earnings_date: '2026-12-21', timing: 'amc' },
-  ] }),
+  ] })),
 }));
 
 beforeEach(() => {
@@ -28,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.mocked(readFileSync).mockReset();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -41,7 +44,7 @@ async function refresh(today: string, missing?: string) {
     dates.push(date);
     if (date === missing) return new Response(null, { status: 503 });
     const c = date === '2026-12-22' ? 110 : date === '2026-12-21' ? 108 : 100;
-    return Response.json({ results: [{ T: 'PAYX', c }, { T: 'XYZ', c }] });
+    return Response.json({ results: ['PAYX', 'WHR', 'EPAC', 'XYZ'].map(T => ({ T, c })) });
   });
   const result = await GET(new NextRequest('http://localhost/api/cron/refresh-broad', {
     headers: { authorization: 'Bearer test' },
@@ -80,5 +83,35 @@ it.each([
   ['2026-12-20', '2026-12-18', '2026-12-17'],
 ])('requests only the last two completed sessions on %s', async (today, latest, previous) => {
   expect(await refresh(today)).toEqual([latest, previous]);
+  expect(writes.get('quote:PAYX')).toMatchObject({ sessionDate: latest });
   expect(writes.has(`prevclose:${today === latest ? previous : latest}:PAYX`)).toBe(true);
+});
+
+it('dates weekend quotes for the same upcoming reporters and weeks as the calendar', async () => {
+  const published: Record<string, string> = { '2026-12-21': 'XYZ', '2027-01-04': 'EPAC' };
+  vi.mocked(readFileSync).mockImplementation((path) => {
+    if (String(path).endsWith('calendar-reference.json')) {
+      return JSON.stringify({
+        release_id: 'corrected',
+        window: { start: '2026-12-21', end: '2027-01-01' },
+        events: [
+          { ticker: 'PAYX', earnings_date: '2026-12-22', timing: 'bmo' },
+          { ticker: 'WHR', earnings_date: '2026-12-28', timing: 'amc' },
+        ],
+      });
+    }
+    const start = basename(String(path), '.json');
+    const ticker = published[start];
+    return JSON.stringify({
+      metadata: {}, window: { start },
+      events: ticker ? [{ ticker, earnings_date: start, timing: 'amc' }] : [],
+    });
+  });
+  await refresh('2026-12-19');
+  expect(writes.has('quote:XYZ')).toBe(false);
+  for (const symbol of ['PAYX', 'WHR', 'EPAC']) {
+    expect(writes.get(`quote:${symbol}`)).toMatchObject({
+      session: 'closed', sessionDate: '2026-12-18', tick: { price: 100, previousClose: 100 },
+    });
+  }
 });

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { Redis } from '@upstash/redis';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { timingSafeEqual } from 'node:crypto';
+import { mergeCalendarReference, type CalendarReference, type ResearchWeek } from '@/lib/calendarReference';
+import { HOME_CALENDAR_WEEKS } from '@/lib/homeSearchParams';
+import { readPublicJson } from '@/lib/researchSnapshot.server';
 import {
   etDateIso,
   isQuoteRefreshWindowET,
@@ -38,17 +39,6 @@ type CachedQuote = {
   sessionDate: string;
 };
 
-function publicDir(): string {
-  // process.cwd() may be the repo root or apps/frontend depending on the
-  // deployment, so try both (matches /api/cron/refresh-prices).
-  const candidates = [
-    join(process.cwd(), 'apps', 'frontend', 'public'),
-    join(process.cwd(), 'public'),
-  ];
-  for (const c of candidates) if (existsSync(c)) return c;
-  return candidates[0];
-}
-
 function mondayIsoForEtDate(isoDate: string): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   const day = d.getUTCDay();
@@ -59,34 +49,28 @@ function mondayIsoForEtDate(isoDate: string): string {
 
 type CalEvent = { ticker: string; earningsDate: string; timing: string };
 
-/** Every event across the calendar's active weeks (offsets -1..2), which is
- *  exactly the universe the calendar can display. Carries earnings_date+timing
- *  so the post-close pass can backfill realized moves, not just symbols. */
+/** Keep event identity and session aligned with the home calendar for both
+ * quotes and the post-close realized move backfill. */
 function calendarEvents(todayIso: string): CalEvent[] {
   const monday = new Date(`${mondayIsoForEtDate(todayIso)}T00:00:00Z`);
+  const reference = readPublicJson<CalendarReference>('calendar-reference.json');
   const events: CalEvent[] = [];
   const seen = new Set<string>();
-  for (const offset of [-1, 0, 1, 2]) {
+  for (const { offset } of HOME_CALENDAR_WEEKS) {
     const d = new Date(monday);
     d.setUTCDate(d.getUTCDate() + 7 * offset);
     const iso = d.toISOString().slice(0, 10);
-    const path = join(publicDir(), 'weeks', `${iso}.json`);
-    if (!existsSync(path)) continue;
-    try {
-      const payload = JSON.parse(readFileSync(path, 'utf8')) as {
-        events?: { ticker?: string; earnings_date?: string; timing?: string }[];
-      };
-      for (const e of payload.events ?? []) {
-        if (!e.ticker) continue;
-        const ticker = e.ticker.toUpperCase();
-        const earningsDate = (e.earnings_date ?? '').slice(0, 10);
-        const key = `${ticker}|${earningsDate}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        events.push({ ticker, earningsDate, timing: (e.timing ?? '').toLowerCase() });
-      }
-    } catch {
-      /* skip unreadable week file */
+    const research = readPublicJson<ResearchWeek>('weeks', `${iso}.json`);
+    if (!research) continue;
+    const week = mergeCalendarReference(reference, research, iso);
+    for (const e of week.events ?? []) {
+      if (!e.ticker) continue;
+      const ticker = e.ticker.toUpperCase();
+      const earningsDate = (e.earnings_date ?? '').slice(0, 10);
+      const key = `${ticker}|${earningsDate}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      events.push({ ticker, earningsDate, timing: (e.timing ?? '').toLowerCase() });
     }
   }
   return events;

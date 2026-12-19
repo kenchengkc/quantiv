@@ -30,7 +30,7 @@ import {
   writeWeekCache,
   type LiveQuoteMap,
 } from '@/lib/earningsCalendarCache';
-import { parseHomeSearchParams, type HomeCalendarFilter } from '@/lib/homeSearchParams';
+import { HOME_CALENDAR_WEEKS, parseHomeSearchParams, type HomeCalendarFilter } from '@/lib/homeSearchParams';
 import { earningsQuoteRequestUrls } from '@/lib/earningsQuoteRequest';
 import {
   calendarCacheKey,
@@ -83,17 +83,10 @@ export interface WeeklyData {
 
 type Filter = HomeCalendarFilter;
 
-const MIN_OFFSET = -1;
-const MAX_OFFSET = 3;
+const MIN_OFFSET = HOME_CALENDAR_WEEKS[0].offset;
+const MAX_OFFSET = HOME_CALENDAR_WEEKS[HOME_CALENDAR_WEEKS.length - 1].offset;
 const MIN_GRID_LOADING_MS = 750;
 const LOGO_PRELOAD_TIMEOUT_MS = 1_500;
-const OFFSETS: { v: number; l: string }[] = [
-  { v: -1, l: 'Last week' },
-  { v: 0, l: 'This week' },
-  { v: 1, l: 'Next week' },
-  { v: 2, l: 'In two weeks' },
-  { v: 3, l: 'In three weeks' },
-];
 
 function parseLocalDate(iso: string) {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
@@ -749,15 +742,15 @@ function WeekHeader({
             <ChevronLeft size={14} />
           </button>
           <div style={{ display: 'flex', gap: 2, padding: '0 6px' }}>
-            {OFFSETS.map((o) => (
+            {HOME_CALENDAR_WEEKS.map((week) => (
               <button
-                key={o.v}
+                key={week.offset}
                 className="chip"
-                aria-pressed={offset === o.v}
-                onClick={() => setOffset(o.v)}
+                aria-pressed={offset === week.offset}
+                onClick={() => setOffset(week.offset)}
                 style={{ fontSize: 11 }}
               >
-                {o.l}
+                {week.label}
               </button>
             ))}
           </div>

@@ -8,5 +8,6 @@ describe('calendar publication window', () => {
   });
   it('keeps unsupported weeks outside the published window', () => {
     expect(parseHomeSearchParams({ offset: '4' }).initialOffset).toBe(0);
+    expect(parseHomeSearchParams({ offset: '1.5' }).initialOffset).toBe(0);
   });
 });
