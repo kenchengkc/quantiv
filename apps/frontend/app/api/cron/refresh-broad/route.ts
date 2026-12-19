@@ -7,8 +7,9 @@ import {
   etDateIso,
   isQuoteRefreshWindowET,
   lastCompletedTradingDayIso,
+  previousTradingDayIso,
 } from '@/lib/marketHours';
-import { fetchLatestTwoSessions } from '@/lib/polygon';
+import { fetchGroupedDailyCloses, previousCloseKey } from '@/lib/polygon';
 
 // Broad, whole-universe quote refresh from Polygon/Massive grouped-daily
 // aggregates: ONE upstream call covers ~12k tickers, so the calendar's full
@@ -24,8 +25,7 @@ import { fetchLatestTwoSessions } from '@/lib/polygon';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
-// 90s matches the workflow's curl --max-time: fetchLatestTwoSessions makes up
-// to two grouped-daily calls (latest + prior), each able to spend ~30s
+// The two grouped-daily calls (latest + prior) can each spend ~30s
 // streaming the multi-MB payload right after Polygon publishes the day's bar.
 export const maxDuration = 90;
 
@@ -136,53 +136,40 @@ export async function GET(req: NextRequest) {
   }
   const redis = new Redis({ url, token });
 
-  const todayIso = etDateIso();
+  const now = new Date();
+  const todayIso = etDateIso(now);
   const events = calendarEvents(todayIso);
   const universe = [...new Set(events.map((e) => e.ticker))];
   if (universe.length === 0) {
     return NextResponse.json({ universe: 0, written: 0, skipped: 'no_active_week_reporters' });
   }
 
-  const sessions = await fetchLatestTwoSessions(apiKey, todayIso);
-  if (!sessions) {
+  // Choose dates before fetching. A provider outage must never extend a reaction window.
+  const latestDate = lastCompletedTradingDayIso(now);
+  const priorDate = previousTradingDayIso(latestDate);
+  const latestCloses = await fetchGroupedDailyCloses(latestDate, apiKey);
+  const priorCloses = await fetchGroupedDailyCloses(priorDate, apiKey);
+  if (!latestCloses && !priorCloses) {
     return NextResponse.json({ universe: universe.length, written: 0, skipped: 'no_polygon_data' });
   }
 
-  // Today's session counts as delayed (intraday bar so far); an older latest
-  // session means the market is closed and we are showing the last close.
-  const isToday = sessions.latest.date === todayIso;
+  const isToday = latestDate === todayIso;
   const session: CachedQuote['session'] = isToday ? 'delayed' : 'closed';
-  const now = Date.now();
-
-  // Authoritative previous close = the close of the session *strictly before*
-  // today (ET). That's the correct anchor for the live quote refresh path,
-  // which writes today's Finnhub price but whose Finnhub `pc` field lags after
-  // weekends/overnight. The cron reads prevclose:{SYM} and overrides `pc`.
-  //   • today's grouped published (latest === today) → prior session
-  //   • today still 403/unavailable (latest === yesterday) → latest session
-  const prevCloseSource = isToday ? sessions.prior : sessions.latest;
-
-  // Only overwrite the full quote:{SYM} when grouped-daily's latest bar is
-  // actually the most recent completed session. On a weekday evening today's
-  // bar isn't published yet (403), so grouped's "latest" is the PRIOR day —
-  // writing that would regress the fresher Finnhub close already in cache. The
-  // prevclose:{SYM} reference is always safe to write (it's the prior close by
-  // definition).
-  const groupedIsCurrent = sessions.latest.date === lastCompletedTradingDayIso();
+  const previousDate = isToday ? priorDate : latestDate;
+  const previousCloses = isToday ? priorCloses : latestCloses;
 
   const pipeline = redis.pipeline();
   let written = 0;
   let prevcloseWritten = 0;
   for (const symbol of universe) {
-    const latest = sessions.latest.closes.get(symbol);
-    if (!latest) continue;
-    if (groupedIsCurrent) {
-      const prior = sessions.prior?.closes.get(symbol) ?? null;
+    const latest = latestCloses?.get(symbol);
+    if (latest) {
+      const prior = priorCloses?.get(symbol);
       const entry: CachedQuote = {
-        at: now,
-        tick: { price: latest.close, previousClose: prior ? prior.close : null },
+        at: now.getTime(),
+        tick: { price: latest.close, previousClose: prior?.close ?? null },
         source: 'polygon_grouped',
-        sessionDate: sessions.latest.date,
+        sessionDate: latestDate,
         session,
       };
       // Seven days covers long weekends and a missed post-close run.
@@ -190,9 +177,9 @@ export async function GET(req: NextRequest) {
       written++;
     }
 
-    const prevClose = prevCloseSource?.closes.get(symbol)?.close ?? null;
+    const prevClose = previousCloses?.get(symbol)?.close;
     if (prevClose != null) {
-      pipeline.set(`prevclose:${symbol}`, prevClose, { ex: 604_800 });
+      pipeline.set(previousCloseKey(previousDate, symbol), prevClose, { ex: 604_800 });
       prevcloseWritten++;
     }
   }
@@ -208,9 +195,7 @@ export async function GET(req: NextRequest) {
   //   • AMC reporting on the prior session:  prior close → latest close
   // (AMC's report-day close is `prior`, its reaction close is `latest`.)
   let realizedWritten = 0;
-  if (groupedIsCurrent && sessions.prior) {
-    const latestDate = sessions.latest.date;
-    const priorDate = sessions.prior.date;
+  if (latestCloses && priorCloses) {
     for (const ev of events) {
       const isBmo = ev.timing === 'bmo' || ev.timing.includes('before');
       const isAmc = ev.timing === 'amc' || ev.timing.includes('after');
@@ -218,8 +203,8 @@ export async function GET(req: NextRequest) {
         (isBmo && ev.earningsDate === latestDate) ||
         (isAmc && ev.earningsDate === priorDate);
       if (!reactsOnLatest) continue;
-      const post = sessions.latest.closes.get(ev.ticker)?.close ?? null;
-      const pre = sessions.prior.closes.get(ev.ticker)?.close ?? null;
+      const post = latestCloses.get(ev.ticker)?.close ?? null;
+      const pre = priorCloses.get(ev.ticker)?.close ?? null;
       if (post == null || pre == null || pre <= 0) continue;
       const realized = post / pre - 1;
       // Event-keyed payload: the consumer only trusts it when `date` matches the
@@ -239,12 +224,13 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     universe: universe.length,
     quotesWritten: written,
-    groupedIsCurrent,
+    // The overnight watchdog needs both sessions to confirm reaction coverage.
+    groupedIsCurrent: latestCloses != null && priorCloses != null,
     prevcloseWritten,
     realizedWritten,
-    prevcloseSession: prevCloseSource?.date ?? null,
-    latestSession: sessions.latest.date,
-    priorSession: sessions.prior?.date ?? null,
+    prevcloseSession: previousCloses ? previousDate : null,
+    latestSession: latestCloses ? latestDate : null,
+    priorSession: priorCloses ? priorDate : null,
     session,
     source: 'polygon_grouped',
   });

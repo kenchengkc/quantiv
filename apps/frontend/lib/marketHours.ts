@@ -96,12 +96,17 @@ export function lastCompletedTradingDayIso(now: Date = new Date()): string {
   if (isTradingDayET(now) && hasRegularClosePassedET(now)) {
     return etDateIso(now);
   }
-  const d = new Date(now);
+  return previousTradingDayIso(etDateIso(now));
+}
+
+export function previousTradingDayIso(date: string): string {
+  // Noon UTC stays on the same Eastern date across daylight saving transitions.
+  const d = new Date(`${date}T12:00:00Z`);
   for (let i = 0; i < 8; i++) {
     d.setUTCDate(d.getUTCDate() - 1);
     if (isTradingDayET(d)) return etDateIso(d);
   }
-  return etDateIso(now);
+  throw new Error(`No previous trading session for ${date}`);
 }
 
 /** When cron / batch-price / fast polling should still hit Finnhub. */

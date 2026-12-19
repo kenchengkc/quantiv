@@ -9,8 +9,10 @@ import {
   isPremarketWindowET,
   isAfterhoursWindowET,
   etDateIso,
+  previousTradingDayIso,
   type RefreshWindowKind,
 } from '@/lib/marketHours';
+import { previousCloseKey } from '@/lib/polygon';
 import { fetchExtendedHoursSnapshot } from '@/lib/alpaca';
 import {
   classifyRailwayOwnership,
@@ -492,15 +494,12 @@ async function runRegularHours(
     for (let i = cursor; i < end; i++) batch.push(symbols[i % symbols.length]);
     const nextCursor = end % symbols.length;
 
-    // Authoritative previous closes (Polygon grouped-daily, written by
-    // /api/cron/refresh-broad as prevclose:{SYM}) override Finnhub's `pc`, which
-    // lags after weekends/overnight — that lag inflated reaction % on the
-    // calendar (e.g. an 8% move shown as 15%). Missing keys fall back to
-    // Finnhub's pc, so this is strictly additive.
+    // Only the immediately preceding session can override Finnhub's reference.
+    const previousDate = previousTradingDayIso(etDateIso());
     const prevcloseMap = new Map<string, number>();
     try {
       const vals = (await redis.mget<(number | null)[]>(
-        ...batch.map((s) => `prevclose:${s}`),
+        ...batch.map((s) => previousCloseKey(previousDate, s)),
       )) ?? [];
       batch.forEach((s, i) => {
         const v = vals[i];

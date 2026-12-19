@@ -12,11 +12,14 @@
 
 const POLYGON_BASE = 'https://api.polygon.io';
 
+export function previousCloseKey(sessionDate: string, symbol: string) {
+  return `prevclose:${sessionDate}:${symbol}`;
+}
+
 export type GroupedClose = { close: number; volume: number };
 
 /** One grouped-daily call → { TICKER: {close, volume} } for the given ET date.
- *  Returns null on a non-trading day (Polygon reports resultsCount 0) or error,
- *  so callers can walk back to the previous session. */
+ *  Returns null if that exact session is unavailable. */
 export async function fetchGroupedDailyCloses(
   dateIso: string,
   apiKey: string,
@@ -35,7 +38,7 @@ export async function fetchGroupedDailyCloses(
     // request including streaming the ~12k-row, multi-MB payload. Right after
     // Polygon publishes the day's grouped bar that stream can run long, so a
     // body-read timeout must be caught here too — otherwise the TimeoutError
-    // escapes and the caller 500s instead of walking back a session.
+    // escapes and the caller cannot retain a partial result.
     json = (await res.json()) as typeof json;
   } catch {
     return null;
@@ -49,30 +52,4 @@ export async function fetchGroupedDailyCloses(
     }
   }
   return out.size > 0 ? out : null;
-}
-
-/** Walk back from `fromIso` (inclusive) up to `maxBack` calendar days to find
- *  the two most recent sessions with data: the latest (for current/last price)
- *  and the prior (for previous close). */
-export async function fetchLatestTwoSessions(
-  apiKey: string,
-  fromIso: string,
-  maxBack = 7,
-): Promise<{
-  latest: { date: string; closes: Map<string, GroupedClose> };
-  prior: { date: string; closes: Map<string, GroupedClose> } | null;
-} | null> {
-  const sessions: Array<{ date: string; closes: Map<string, GroupedClose> }> = [];
-  const start = new Date(`${fromIso}T00:00:00Z`);
-  for (let i = 0; i <= maxBack && sessions.length < 2; i++) {
-    const d = new Date(start);
-    d.setUTCDate(d.getUTCDate() - i);
-    const iso = d.toISOString().slice(0, 10);
-    const day = d.getUTCDay();
-    if (day === 0 || day === 6) continue; // skip weekends without a request
-    const closes = await fetchGroupedDailyCloses(iso, apiKey);
-    if (closes) sessions.push({ date: iso, closes });
-  }
-  if (sessions.length === 0) return null;
-  return { latest: sessions[0], prior: sessions[1] ?? null };
 }
