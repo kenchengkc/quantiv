@@ -21,10 +21,23 @@ test.describe('watchlist (authenticated)', () => {
       emailAddress: process.env.E2E_CLERK_USER_EMAIL!,
     });
 
+    await page.route('**/api/watchlist**', (route) =>
+      route.fulfill({ json: { symbols: ['WOR', 'NKE'] } }),
+    );
     await page.goto('/watchlist');
 
     // If the bypass failed, Clerk redirects to /sign-in instead.
     await expect(page).toHaveURL(/\/watchlist(\?.*)?$/);
+
+    for (const width of [320, 375, 720]) {
+      await page.setViewportSize({ width, height: 820 });
+      const remove = page.getByRole('button', { name: 'Remove WOR', exact: true });
+      await expect(remove).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.qv-wl-name').filter({ hasText: 'WOR' })).toBeInViewport({ ratio: 1 });
+      await remove.click();
+      await expect(page.getByRole('button', { name: 'Confirm remove WOR' })).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Escape');
+    }
 
     // Detach @clerk/testing's FAPI route handler before the page tears
     // down. Clerk's SDK keeps polling for session state in the background;

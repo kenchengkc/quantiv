@@ -87,19 +87,6 @@ type WatchlistMlCandidate = {
   spot: number;
 };
 
-// Column order, left → right:
-//   drag · logo · name · [1.5fr] · price · [1fr] · reports · expected-move · actions
-// Asymmetric spacers (1.5fr left, 1fr right) place the price about 60%
-// of the way between the end of the ticker name and the start of the
-// Reports column — biased rightward to put more breathing room between
-// the company text and the price. Reports + EM + Actions stay anchored
-// to the row's right edge. The data row and skeleton each render two
-// explicit empty cells (one per spacer) so grid auto-placement keeps
-// later columns aligned.
-const WATCHLIST_ROW_GRID =
-  '30px 40px auto 1.5fr 132px 1fr 168px 92px 116px';
-
-
 function parseLocalDate(iso: string): Date {
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
   return new Date(y, (m ?? 1) - 1, d ?? 1);
@@ -198,8 +185,8 @@ function CircleButton({
   'onClick' | 'disabled' | 'title' | 'aria-label' | 'children' | 'style' | 'type'
 >) {
   const base = {
-    width: 32,
-    height: 32,
+    width: 'var(--wl-action, 32px)',
+    height: 'var(--wl-action, 32px)',
     display: 'grid',
     placeItems: 'center',
     borderRadius: 999,
@@ -329,60 +316,28 @@ function WatchlistLoadingRows() {
   });
 
   return (
-    <ul
-      aria-label="Loading watchlist"
-      style={{
-        listStyle: 'none',
-        padding: 0,
-        margin: '12px 0 0',
-        // Single shared grid so the auto-sized Name column lines up
-        // across all rows. Each <li> spans all columns and inherits
-        // the parent template via `subgrid` (see real rows below).
-        display: 'grid',
-        gridTemplateColumns: WATCHLIST_ROW_GRID,
-        rowGap: 0,
-        columnGap: 16,
-      }}
-      // Class hook so the mobile media query in globals.css can re-template
-      // the columns without us threading a state down here.
-      data-wl-grid="true"
-    >
+    <ul aria-label="Loading watchlist" data-wl-grid="true">
       {Array.from({ length: 4 }).map((_, i) => (
-        <li
-          key={i}
-          style={{
-            display: 'grid',
-            gridColumn: '1 / -1',
-            gridTemplateColumns: 'subgrid',
-            alignItems: 'center',
-            columnGap: 16,
-            minHeight: 86,
-            padding: '14px 14px',
-            borderBottom: '1px solid var(--line)',
-            boxSizing: 'border-box',
-          }}
-        >
+        <li key={i}>
           <span className="qv-wl-cell-drag" style={bar(i * 35, 22, 20)} />
           <span style={bar(i * 35 + 15, 40, 40, 8)} />
-          <span style={{ display: 'grid', gap: 7 }}>
+          <span className="qv-wl-name" style={{ display: 'grid', gap: 7 }}>
             <span style={bar(i * 35 + 25, 74, 18)} />
             <span style={bar(i * 35 + 45, 'min(180px, 80%)', 13)} />
           </span>
-          {/* 1fr spacer — empty cell that floats the price toward the row's center. */}
-          <span aria-hidden className="qv-wl-spacer" />
-          <span style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
+
+          <span className="qv-wl-price" style={{ display: 'grid', gap: 6 }}>
             <span style={bar(i * 35 + 35, 76, 18, 999)} />
             <span style={bar(i * 35 + 55, 112, 12, 999)} />
           </span>
-          {/* 1fr spacer between price and reports — completes the centering. */}
-          <span aria-hidden className="qv-wl-spacer" />
+
           <span className="qv-wl-cell-reports" style={{ display: 'grid', gap: 5 }}>
             <span style={bar(i * 35 + 45, 62, 13)} />
-            <span style={bar(i * 35 + 65, 128, 17)} />
-            <span style={bar(i * 35 + 85, 86, 16)} />
+            <span style={bar(i * 35 + 65, 'min(128px, 100%)', 17)} />
+            <span style={bar(i * 35 + 85, 'min(86px, 100%)', 16)} />
           </span>
           <span style={bar(i * 35 + 75, 66, 24)} />
-          <span style={bar(i * 35 + 95, 116, 32, 999)} />
+          <span style={bar(i * 35 + 95, '100%', 32, 999)} />
         </li>
       ))}
     </ul>
@@ -812,24 +767,7 @@ export default function WatchlistPage() {
       </div>
 
       {!hydrated ? <WatchlistLoadingRows /> : total === 0 ? <EmptyState /> : (
-        <ul
-          style={{
-            listStyle: 'none',
-            padding: 0,
-            margin: '12px 0 0',
-            // Single shared CSS Grid so the `auto` Name column sizes
-            // against every row's content (widest wins) and the Price
-            // column lands at the same x in every row. Without this,
-            // each <li> was its own grid and rows with longer company
-            // names (e.g. TGT → "Target Corporation") rendered the
-            // Price column shifted right vs shorter rows (NVDA, INTU).
-            display: 'grid',
-            gridTemplateColumns: WATCHLIST_ROW_GRID,
-            rowGap: 0,
-            columnGap: 16,
-          }}
-          data-wl-grid="true"
-        >
+        <ul data-wl-grid="true">
           {tickers.map((t, i) => {
             const sum = summaries[t];
             const { published, researchTiming, earningsDate: earningsIso } = reports[t];
@@ -917,18 +855,6 @@ export default function WatchlistPage() {
                   setOverIdx(null);
                 }}
                 style={{
-                  display: 'grid',
-                  // Subgrid inherits the column template + widths from
-                  // the parent <ul>, so all rows share one set of
-                  // column widths.
-                  gridColumn: '1 / -1',
-                  gridTemplateColumns: 'subgrid',
-                  alignItems: 'center',
-                  columnGap: 16,
-                  padding: '14px 14px',
-                  minHeight: 86,
-                  borderBottom: '1px solid var(--line)',
-                  boxSizing: 'border-box',
                   background: isOver ? 'var(--bg-3)' : 'transparent',
                   opacity: isDragging ? 0.35 : 1,
                   transition: 'background 120ms ease, opacity 120ms ease',
@@ -979,7 +905,8 @@ export default function WatchlistPage() {
 
                 <Link
                   href={`/${t}`}
-                  style={{ textDecoration: 'none', minWidth: 0, display: 'block' }}
+                  className="qv-wl-name"
+                  style={{ textDecoration: 'none', display: 'block' }}
                   onDragStart={(e) => e.preventDefault()}
                 >
                   <div
@@ -1008,16 +935,12 @@ export default function WatchlistPage() {
                   </div>
                 </Link>
 
-                {/* 1fr spacer — pushes price toward the row's center. */}
-                <span aria-hidden className="qv-wl-spacer" />
-
                 <div
+                  className="qv-wl-price"
                   style={{
-                    width: 132,
                     minHeight: 42,
                     display: 'grid',
                     alignContent: 'center',
-                    justifyItems: 'start',
                     gap: 4,
                   }}
                 >
@@ -1029,8 +952,7 @@ export default function WatchlistPage() {
                       fontSize: 15,
                       fontWeight: 600,
                       color: 'var(--ink)',
-                      width: 124,
-                      textAlign: 'left',
+                      maxWidth: '100%',
                       whiteSpace: 'nowrap',
                     }}
                   >
@@ -1050,8 +972,7 @@ export default function WatchlistPage() {
                       lineHeight: '16px',
                       fontSize: 11,
                       color: quoteColor,
-                      width: 124,
-                      textAlign: 'left',
+                      maxWidth: '100%',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -1071,10 +992,7 @@ export default function WatchlistPage() {
                   </div>
                 </div>
 
-                {/* 1fr spacer — keeps Reports + EM + Actions anchored right. */}
-                <span aria-hidden className="qv-wl-spacer" />
-
-                <div className="qv-wl-cell-reports" style={{ width: 168, minHeight: 51 }}>
+                <div className="qv-wl-cell-reports">
                   <div
                     style={{
                       height: 14,
@@ -1100,9 +1018,8 @@ export default function WatchlistPage() {
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {earningsLabel
-                      ? `${earningsLabel}${dte !== null ? ` · ${dte}d` : ''}`
-                      : '—'}
+                    {earningsLabel ?? '—'}
+                    {earningsLabel && dte !== null && <span className="qv-wl-days"> · {dte}d</span>}
                   </div>
                   <div
                     aria-hidden={!timing}
@@ -1122,7 +1039,7 @@ export default function WatchlistPage() {
 
                 <div
                   style={{
-                    width: 92,
+                    minWidth: 0,
                     minHeight: 42,
                     display: 'grid',
                     alignContent: 'center',
@@ -1156,7 +1073,6 @@ export default function WatchlistPage() {
                   <div
                     aria-hidden={!moveLabel}
                     style={{
-                      height: 14,
                       lineHeight: '14px',
                       fontSize: 9,
                       letterSpacing: '0.08em',
@@ -1169,7 +1085,6 @@ export default function WatchlistPage() {
                           ? 'var(--brand-blue-1)'
                           : 'var(--ink-4)',
                       visibility: moveLabel ? 'visible' : 'hidden',
-                      whiteSpace: 'nowrap',
                     }}
                   >
                     {moveLabel || 'Expected move'}
