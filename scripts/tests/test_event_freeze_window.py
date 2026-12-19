@@ -1,9 +1,23 @@
 from datetime import date
+from pathlib import Path
+import tomllib
 
 import duckdb
 import pytest
 
 import check_event_freeze_window as gate
+
+
+def test_worker_schedules_all_six_utc_slots_with_two_shared_triggers():
+    config = Path(__file__).resolve().parents[2] / "workers/daily-refresh-scheduler/wrangler.toml"
+    crons = tomllib.loads(config.read_text())["triggers"]["crons"]
+    assert len(crons) == 2
+    slots = []
+    for cron in crons:
+        minutes, hours, *days = cron.split()
+        assert days == ["*", "*", "*"]
+        slots.extend((int(h), int(m)) for h in hours.split(",") for m in minutes.split(","))
+    assert sorted(slots) == [(1, 30), (2, 30), (6, 0), (6, 10), (7, 0), (7, 10)]
 
 
 @pytest.mark.parametrize(

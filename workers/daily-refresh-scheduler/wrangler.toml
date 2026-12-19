@@ -12,10 +12,7 @@ GITHUB_REF = "main"
 # The Worker selects the Eastern dispatch hour across DST. The weekday
 # evening freeze runs on the following UTC date.
 crons = [
-  "0 6 * * *",
-  "0 7 * * *",
-  "10 6 * * *",
-  "10 7 * * *",
+  "0,10 6,7 * * *",
   "30 1,2 * * *"
 ]
 
