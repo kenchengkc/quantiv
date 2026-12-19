@@ -88,7 +88,7 @@
           "baseline_label": {"enum": ["Market straddle", "Historical move"]},
           "cohort": {"enum": ["strict_options", "optionless"]},
           "n_matched_baseline": {"type": "integer", "minimum": 1},
-          "metric_scope": {"const": "historical_out_of_sample"},
+          "metric_scope": {"enum": ["historical_out_of_sample", "selection_only"]},
           "relative_mae_improvement": {"type": "number"},
           "coverage": {"type": "object"},
           "quantiles": {"type": "array", "items": {"type": "number"}},

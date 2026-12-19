@@ -118,10 +118,11 @@ def compare_forecasts(
         raise ValueError("min_group_size must be >= 1")
 
     numeric_columns = [actual_column, model_column, baseline_column]
-    work = frame[required].copy()
+    work = frame[list(dict.fromkeys(required))].copy()
     for column in numeric_columns:
         work[column] = pd.to_numeric(work[column], errors="coerce")
     work = work.dropna(subset=numeric_columns)
+    complete_pairs = len(work)
     if cluster_column:
         work = work.dropna(subset=[cluster_column])
     if work.empty:
@@ -138,6 +139,11 @@ def compare_forecasts(
         else None
     )
     report: dict[str, Any] = {
+        "input_rows": len(frame),
+        "excluded_rows": {
+            "incomplete_pair": len(frame) - complete_pairs,
+            "missing_cluster": complete_pairs - len(work),
+        },
         "overall": _paired_metrics(
             actual,
             model,
@@ -155,10 +161,15 @@ def compare_forecasts(
 
     if group_column:
         groups: dict[str, Any] = {}
-        for offset, (name, group) in enumerate(
-            work.groupby(group_column, dropna=False, sort=True)
-        ):
+        grouped = work.groupby(group_column, dropna=False, sort=True, observed=True)
+        original = frame.groupby(group_column, dropna=False, observed=True).size()
+        skipped = {
+            str(name): {"n": 0, "reason": "insufficient_rows"}
+            for name in original.index.difference(grouped.size().index, sort=False)
+        }
+        for offset, (name, group) in enumerate(grouped):
             if len(group) < min_group_size:
+                skipped[str(name)] = {"n": len(group), "reason": "insufficient_rows"}
                 continue
             group_clusters = (
                 group[cluster_column].astype(str).to_numpy(dtype=object)
@@ -166,6 +177,7 @@ def compare_forecasts(
                 else None
             )
             if group_clusters is not None and len(pd.unique(group_clusters)) < 2:
+                skipped[str(name)] = {"n": len(group), "reason": "insufficient_clusters"}
                 continue
             groups[str(name)] = _paired_metrics(
                 group[actual_column].to_numpy(dtype=float),
@@ -177,6 +189,7 @@ def compare_forecasts(
                 cluster_label=cluster_column,
             )
         report["groups"] = groups
+        report["skipped_groups"] = skipped
         report["group_column"] = group_column
         report["min_group_size"] = min_group_size
 

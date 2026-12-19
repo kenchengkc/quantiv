@@ -199,6 +199,11 @@ function count(value: number | null | undefined): string {
   return Math.round(value).toLocaleString('en-US');
 }
 
+function improvementColor(value: number | null): string {
+  if (value == null || value === 0) return 'var(--ink)';
+  return value > 0 ? 'var(--up)' : 'var(--down)';
+}
+
 function dateLabel(value: string | null | undefined): string {
   if (!value) return 'Unavailable';
   const parsed = new Date(value);
@@ -361,6 +366,21 @@ export default function ValidationPage() {
   const baselineLabel = historical
     ? 'Matched cohort benchmarks'
     : 'Market straddle';
+  const selectionOnly = validation.horizons.some(
+    (row) => row.metric_scope === 'selection_only',
+  );
+  const matchedRows = validation.summary.matched_baseline_row_observations;
+  const showMatched = validation.horizons.some((row) => row.n_matched_baseline != null);
+  const largestError = Math.max(modelMae ?? 0, baselineMae ?? 0);
+  const errorWidth = (error: number | null | undefined) =>
+    largestError ? `${(100 * (error ?? 0)) / largestError}%` : '0%';
+  let comparison = 'Mean absolute error comparison unavailable.';
+  if (improvement === 0) comparison = 'The model and benchmark have the same mean absolute error.';
+  if (improvement != null && improvement !== 0) {
+    const direction = improvement > 0 ? 'Lower' : 'Higher';
+    const reference = historical ? 'matched cohort benchmarks' : 'the straddle baseline';
+    comparison = `${direction} mean absolute error than ${reference}.`;
+  }
 
   return (
     <main className={styles.page}>
@@ -396,7 +416,9 @@ export default function ValidationPage() {
         <SectionTitle
           kicker="Performance"
           description={
-            historical
+            selectionOnly
+              ? 'These forecasts were used to select the model. Performance on later events requires a separate evaluation.'
+              : historical
               ? 'Historical out-of-sample results compare each admitted cohort with its matched benchmark on the same observations.'
               : 'The same holdout observations are scored by both Quantiv and the market-implied straddle baseline.'
           }
@@ -407,22 +429,21 @@ export default function ValidationPage() {
         <div className={styles.performanceHero}>
           <div className={styles.performanceLead}>
             <span className={styles.eyebrow}>Weighted error reduction</span>
-            <div className={styles.heroNumber}>{pct(improvement, 1)}</div>
+            <div className={styles.heroNumber} style={{ color: improvementColor(improvement) }}>
+              {pct(improvement, 1)}
+            </div>
+            <p>{comparison}</p>
             <p>
-              Lower mean absolute error than{' '}
-              {historical
-                ? 'matched cohort benchmarks'
-                : 'the straddle baseline'}{' '}
-              across the
-              {historical
-                ? ' admitted horizon/cohort pairs.'
-                : ' supported research horizons.'}
+              <a
+                className={styles.replay}
+                href="https://github.com/kenchengkc/quantiv/blob/main/docs/PAIRED_BENCHMARKS.md"
+              >
+                Replay the October 2026 benchmark
+              </a>
             </p>
             <div className={styles.rangeLine}>
-              {historical
-                ? 'Admitted cohort improvement'
-                : 'Every horizon improves'}{' '}
-              · {pct(validation.summary.min_relative_mae_improvement)}–
+              {historical ? 'Admitted cohorts' : 'Forecast horizons'}{' '}
+              · {pct(validation.summary.min_relative_mae_improvement)} to{' '}
               {pct(validation.summary.max_relative_mae_improvement)}
             </div>
           </div>
@@ -443,17 +464,7 @@ export default function ValidationPage() {
               <div className={styles.errorTrack}>
                 <span
                   className={styles.errorFillModel}
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        8,
-                        baselineMae && modelMae
-                          ? (modelMae / baselineMae) * 100
-                          : 0,
-                      ),
-                    )}%`,
-                  }}
+                  style={{ width: errorWidth(modelMae) }}
                 />
               </div>
             </div>
@@ -463,7 +474,7 @@ export default function ValidationPage() {
                 <strong className="mono tnum">{pct(baselineMae, 2)}</strong>
               </div>
               <div className={styles.errorTrack}>
-                <span className={styles.errorFillBaseline} />
+                <span className={styles.errorFillBaseline} style={{ width: errorWidth(baselineMae) }} />
               </div>
             </div>
             <div className={styles.observationCount}>
@@ -471,17 +482,15 @@ export default function ValidationPage() {
                 {count(validation.summary.validation_row_observations)}
               </strong>
               <span>
-                holdout row-observations across {supportedHorizons.size} horizon
+                {selectionOnly ? 'selection' : 'holdout'} row-observations across {supportedHorizons.size} horizon
                 models
               </span>
             </div>
-            {historical ? (
+            {matchedRows != null ? (
               <p className={styles.detailNote}>
-                {count(validation.summary.matched_baseline_row_observations)}{' '}
-                matched benchmark row-observations across{' '}
-                {count(validation.horizons.length)} admitted horizon/cohort
-                pairs. Calibration uses all holdout rows; MAE uses matched rows.
-                Events can appear at multiple horizons.
+                {count(matchedRows)} matched benchmark row-observations
+                {historical && ` across ${count(validation.horizons.length)} admitted horizon/cohort pairs`}.
+                Calibration uses all rows. MAE uses matched rows. Events can appear at multiple horizons.
               </p>
             ) : null}
           </div>
@@ -495,14 +504,9 @@ export default function ValidationPage() {
                 <tr>
                   {[
                     'Horizon',
-                    ...(historical
-                      ? [
-                          'Cohort',
-                          'Calibration rows',
-                          'Matched rows',
-                          'Benchmark',
-                        ]
-                      : ['Rows']),
+                    ...(historical ? ['Cohort'] : []),
+                    ...(showMatched ? ['Calibration rows', 'Matched rows'] : ['Rows']),
+                    ...(historical ? ['Benchmark'] : []),
                     'Model MAE',
                     historical ? 'Benchmark MAE' : 'Straddle MAE',
                     'Improvement',
@@ -526,14 +530,10 @@ export default function ValidationPage() {
                       </td>
                     ) : null}
                     <td className="mono tnum">{count(row.n_validation)}</td>
-                    {historical ? (
-                      <>
-                        <td className="mono tnum">
-                          {count(row.n_matched_baseline)}
-                        </td>
-                        <td>{row.baseline_label}</td>
-                      </>
+                    {showMatched ? (
+                      <td className="mono tnum">{count(row.n_matched_baseline)}</td>
                     ) : null}
+                    {historical ? <td>{row.baseline_label}</td> : null}
                     <td className="mono tnum">{pct(row.model_mae, 2)}</td>
                     <td className="mono tnum">
                       {pct(
@@ -543,7 +543,7 @@ export default function ValidationPage() {
                         2,
                       )}
                     </td>
-                    <td className="mono tnum" style={{ color: 'var(--up)' }}>
+                    <td className="mono tnum" style={{ color: improvementColor(row.relative_mae_improvement) }}>
                       {pct(row.relative_mae_improvement, 1)}
                     </td>
                     <td className="mono tnum">

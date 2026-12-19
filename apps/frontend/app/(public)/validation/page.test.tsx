@@ -218,3 +218,34 @@ it('retains the straddle comparison and walk-forward method for legacy validatio
     screen.queryByRole('columnheader', { name: 'Cohort', hidden: true }),
   ).toBeNull();
 });
+
+it('labels model selection, counts matched forecasts and handles a worse model', async () => {
+  fixtures.artifacts['evidence/model-validation.json'] = {
+    ...legacyValidation,
+    summary: {
+      ...legacyValidation.summary,
+      matched_baseline_row_observations: 600,
+      weighted_model_mae: 0.075,
+      weighted_relative_mae_improvement: -0.25,
+      min_relative_mae_improvement: -0.25,
+      max_relative_mae_improvement: -0.25,
+    },
+    horizons: legacyValidation.horizons.map((row) => ({
+      ...row,
+      model_mae: 0.075,
+      relative_mae_improvement: -0.25,
+      metric_scope: 'selection_only',
+      n_matched_baseline: 100,
+    })),
+  };
+  const { container } = await renderPage();
+  expect(screen.getByText(/used to select the model/i)).toBeTruthy();
+  expect(screen.getByText(/600 matched/i)).toBeTruthy();
+  expect(screen.getByText(/higher mean absolute error/i)).toBeTruthy();
+  expect(container.textContent).not.toMatch(/Every horizon improves|holdout row-observations/);
+  const table = screen.getByRole('table', { hidden: true });
+  expect(within(table).getByText('Matched rows')).toBeTruthy();
+  expect(within(table).getAllByText('100')).toHaveLength(6);
+  expect(screen.getByRole('link', { name: /October 2026 benchmark/ }).getAttribute('href'))
+    .toContain('/docs/PAIRED_BENCHMARKS.md');
+});

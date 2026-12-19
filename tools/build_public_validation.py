@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -278,16 +279,33 @@ def _horizon_row(metadata: dict[str, Any], horizon: int) -> dict[str, Any]:
     if actual_horizon != horizon:
         raise ValueError(f"metadata_T{horizon}.json declares horizon={actual_horizon!r}")
 
-    model_mae = _number(metadata.get("val_mae"))
+    n_val = metadata.get("n_val")
     baseline_mae = _number(metadata.get("baseline_straddle_mae"))
-    n_val = _int(metadata.get("n_val"))
-    if model_mae is None or baseline_mae is None or baseline_mae <= 0 or not n_val:
+    if (type(n_val) is not int or n_val <= 0 or baseline_mae is None
+            or not math.isfinite(baseline_mae) or baseline_mae <= 0):
         raise ValueError(f"metadata_T{horizon}.json lacks required validation metrics")
+
+    comparison = {}
+    selection_only = metadata.get("metric_scope") == "selection_only"
+    if selection_only or "baseline_straddle_rows" in metadata or "val_mae_on_straddle_rows" in metadata:
+        matched = metadata.get("baseline_straddle_rows")
+        if type(matched) is not int or not 0 < matched <= n_val:
+            raise ValueError(f"metadata_T{horizon}.json has invalid baseline_straddle_rows")
+        comparison["n_matched_baseline"] = matched
+        if selection_only:
+            comparison["metric_scope"] = "selection_only"
+        model_mae = _number(metadata.get("val_mae_on_straddle_rows"))
+    else:
+        # Legacy trainers imputed missing straddles and scored both errors on all rows.
+        model_mae = _number(metadata.get("val_mae"))
+    if model_mae is None or not math.isfinite(model_mae) or model_mae < 0:
+        raise ValueError(f"metadata_T{horizon}.json lacks a valid comparable model MAE")
 
     return {
         "horizon_days": horizon,
         "n_train": _int(metadata.get("n_train")),
         "n_validation": n_val,
+        **comparison,
         "model_mae": model_mae,
         "straddle_baseline_mae": baseline_mae,
         "relative_mae_improvement": 1.0 - model_mae / baseline_mae,
@@ -448,19 +466,6 @@ def _verified_protocol(
     return holdouts, walk_forwards, summary
 
 
-def _weighted(rows: list[dict[str, Any]], field: str, weight_field: str = "n_validation") -> float | None:
-    pairs = [
-        (row.get(field), row.get(weight_field))
-        for row in rows
-        if _number(row.get(field)) is not None and _int(row.get(weight_field))
-    ]
-    if not pairs:
-        return None
-    numerator = sum(float(value) * int(weight) for value, weight in pairs)
-    denominator = sum(int(weight) for _, weight in pairs)
-    return numerator / denominator if denominator else None
-
-
 def _weighted_coverage(rows: list[dict[str, Any]], field: str) -> float | None:
     pairs: list[tuple[float, int]] = []
     for row in rows:
@@ -539,9 +544,15 @@ def build_validation(repo_root: Path, *, generated_at: str | None = None) -> dic
         else:
             rows.append(_horizon_row(metadata, horizon))
 
-    weight_field = "n_matched_baseline" if historical else "n_validation"
-    weighted_model = _weighted(rows, "model_mae", weight_field)
-    weighted_baseline = _weighted(rows, "straddle_baseline_mae", weight_field)
+    model_error = baseline_error = 0.0
+    compared = 0
+    for row in rows:
+        weight = row.get("n_matched_baseline", row["n_validation"])
+        model_error += row["model_mae"] * weight
+        baseline_error += row["straddle_baseline_mae"] * weight
+        compared += weight
+    weighted_model = model_error / compared
+    weighted_baseline = baseline_error / compared
     improvements = [float(row["relative_mae_improvement"]) for row in rows]
 
     forecast = _read(
@@ -636,8 +647,8 @@ def build_validation(repo_root: Path, *, generated_at: str | None = None) -> dic
             "receipt": evaluation_receipt,
         },
         "summary": {
-            **({"metric_rows": len(rows), "weighted_baseline_mae": weighted_baseline,
-                "matched_baseline_row_observations": sum(row["n_matched_baseline"] for row in rows)} if historical else {}),
+            **({"metric_rows": len(rows), "weighted_baseline_mae": weighted_baseline} if historical else {}),
+            **({"matched_baseline_row_observations": compared} if all("n_matched_baseline" in row for row in rows) else {}),
             "supported_horizons": horizons,
             "validation_row_observations": sum(
                 int(row["n_validation"]) for row in rows
@@ -646,7 +657,7 @@ def build_validation(repo_root: Path, *, generated_at: str | None = None) -> dic
             "weighted_straddle_mae": weighted_baseline,
             "weighted_relative_mae_improvement": (
                 1.0 - weighted_model / weighted_baseline
-                if weighted_model is not None and weighted_baseline
+                if weighted_baseline
                 else None
             ),
             "min_relative_mae_improvement": min(improvements),

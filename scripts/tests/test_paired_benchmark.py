@@ -129,3 +129,27 @@ def test_non_finite_values_fail_closed() -> None:
             baseline_column="baseline",
             draws=10,
         )
+
+
+def test_reconciles_exclusions_and_skipped_groups():
+    frame = pd.DataFrame({
+        "actual": [1., 2., 3., 4., 5., 6., 7., 8.],
+        "model": [1., 2., 3., 4., 5., 6., "bad", 8.],
+        "baseline": [1., 2., 3., 4., 5., None, 7., 8.],
+        "issuer": ["A", "B", "A", "A", "B", None, "B", None],
+        "sector": ["x", "x", "y", "y", "z", "z", "missing", "missing"],
+    })
+    report = compare_forecasts(
+        frame, actual_column="actual", model_column="model", baseline_column="baseline",
+        cluster_column="issuer", group_column="sector", min_group_size=2, draws=20,
+    )
+
+    assert report["overall"]["n"] == 5
+    assert report["input_rows"] == 8
+    assert report["excluded_rows"] == {"incomplete_pair": 2, "missing_cluster": 1}
+    assert set(report["groups"]) == {"x"}
+    assert report["skipped_groups"] == {
+        "y": {"n": 2, "reason": "insufficient_clusters"},
+        "z": {"n": 1, "reason": "insufficient_rows"},
+        "missing": {"n": 0, "reason": "insufficient_rows"},
+    }

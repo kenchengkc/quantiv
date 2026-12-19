@@ -18,6 +18,25 @@ if a later model-quality gate fails. Those diagnostics do not certify promotion;
 only fully validated candidates receive a signed production bundle and registry
 designation.
 
+## Inspect historical walk-forward results
+
+Download and unzip the `retrain-walk-forward-validation` artifact from a weekly
+model retrain. The report contains the results of the production check, so you
+can inspect each time window without training models or downloading market data.
+
+```bash
+python scripts/research/walk_forward.py --report retrain_walk_forward.json --horizon 7 --csv folds.csv
+```
+
+The table reports mean absolute error in percentage points on matched events.
+The benchmark uses the straddle where usable and the historical median otherwise.
+The assessment scope and gate status travel with the CSV, including failed checks.
+With Matplotlib installed, pass `--output folds.png` to choose the plot location.
+
+Each window evaluates a fixed training recipe. Earlier data determines when to
+stop training. The check does not replay hyperparameter tuning or measure the
+final refitted model on future events.
+
 ## Prospective promotion evidence
 
 Signed candidates and provenance are retained before live-data checks. The registry

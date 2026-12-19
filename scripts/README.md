@@ -59,7 +59,8 @@ R2_BUCKET=quantiv-data bash scripts/maintenance/r2_bootstrap.sh
 Research examples:
 
 ```bash
-npm run ml:walk-forward
+python3 -m research.earnings_benchmark
+npm run ml:walk-forward -- --report retrain_walk_forward.json
 python scripts/research/experiment_model_improvements.py
 python scripts/research/lookahead_audit.py --help
 python scripts/research/accumulate_event_signals.py --help

@@ -14,7 +14,7 @@ from ml.model_bundle import (
     create_signed_control_pointer,
     required_artifact_names,
 )
-from tools.build_public_validation import HORIZONS, build_validation
+from tools.build_public_validation import HORIZONS, _horizon_row, build_validation
 
 
 def _write_json(path: Path, payload: dict) -> None:
@@ -260,6 +260,8 @@ def test_build_validation_uses_baked_fallback(tmp_path: Path) -> None:
         "receipt": None,
     }
     assert payload["summary"]["validation_row_observations"] == 180
+    assert "matched_baseline_row_observations" not in payload["summary"]
+    assert "n_matched_baseline" not in payload["horizons"][0]
     assert payload["summary"]["weighted_model_mae"] == pytest.approx(0.04)
     assert payload["summary"]["weighted_straddle_mae"] == pytest.approx(0.06)
     assert payload["summary"]["weighted_relative_mae_improvement"] == pytest.approx(1 / 3)
@@ -267,6 +269,57 @@ def test_build_validation_uses_baked_fallback(tmp_path: Path) -> None:
     assert payload["current_evidence"]["publication_eligible"] is True
     assert payload["validation_protocol"]["walk_forward"]["source"] == "preview_unverified"
     assert payload["validation_protocol"]["live_trading_eligible"] is False
+
+
+def test_selection_mae_uses_matched_rows_but_coverage_uses_all_rows(tmp_path, monkeypatch):
+    from tools import validate_public_contracts as contracts
+
+    monkeypatch.setattr("tools.build_public_validation.HORIZONS", (1, 2))
+    for horizon, pairs, model, baseline, coverage in (
+        (1, 6, 0.06, 0.05, 0.7),
+        (2, 18, 0.04, 0.09, 0.9),
+    ):
+        metadata = _metadata(horizon, model_mae=0.04, baseline_mae=baseline)
+        metadata.update(
+            metric_scope="selection_only",
+            baseline_straddle_rows=pairs,
+            val_mae_on_straddle_rows=model,
+            coverage_80=coverage,
+        )
+        _write_json(tmp_path / f"apps/ml/models/metadata_T{horizon}.json", metadata)
+
+    payload = build_validation(tmp_path)
+    first = payload["horizons"][0]
+    assert first["relative_mae_improvement"] == pytest.approx(-0.2)
+    assert first["metric_scope"] == "selection_only"
+    assert first["n_validation"] == 30
+    assert first["n_matched_baseline"] == 6
+    summary = payload["summary"]
+    assert summary["validation_row_observations"] == 60
+    assert summary["matched_baseline_row_observations"] == 24
+    assert summary["weighted_model_mae"] == pytest.approx(0.045)
+    assert summary["weighted_straddle_mae"] == pytest.approx(0.08)
+    assert summary["weighted_relative_mae_improvement"] == pytest.approx(1 - 0.045 / 0.08)
+    assert summary["weighted_coverage"]["interval_80"] == pytest.approx(0.8)
+    public = tmp_path / "apps/frontend/public"
+    _write_json(public / "evidence/model-validation.json", payload)
+    monkeypatch.setattr(contracts, "PUBLIC", public)
+    contracts.validate_model_validation()
+
+
+@pytest.mark.parametrize("fields", [
+    {"metric_scope": "selection_only"},
+    {"val_mae_on_straddle_rows": 0.06},
+    {"baseline_straddle_rows": 6},
+    {"baseline_straddle_rows": 0, "val_mae_on_straddle_rows": 0.06},
+    {"baseline_straddle_rows": 31, "val_mae_on_straddle_rows": 0.06},
+    {"baseline_straddle_rows": 6.5, "val_mae_on_straddle_rows": 0.06},
+    {"baseline_straddle_rows": 6, "val_mae_on_straddle_rows": float("nan")},
+])
+def test_invalid_matched_metrics_do_not_fall_back_to_all_rows(fields):
+    metadata = _metadata(1, model_mae=0.04, baseline_mae=0.05)
+    with pytest.raises(ValueError, match="metadata_T1"):
+        _horizon_row({**metadata, **fields}, 1)
 
 
 def test_build_validation_verifies_active_champion_and_run_protocol(

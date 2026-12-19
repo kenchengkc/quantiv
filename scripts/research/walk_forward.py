@@ -1,31 +1,23 @@
 #!/usr/bin/env python3
-"""Plot average error as training rolls forward through time.
+"""Plot the fixed-recipe folds saved by scripts/validate_walk_forward.py.
 
-Does not save production models. Trains on a window of quarters, scores the
-next quarter, then steps forward.
-
-Usage (from repo root):
-  python scripts/research/walk_forward.py
-  python scripts/research/walk_forward.py --horizon 7 --train-quarters 4 --first-val 2025-2
-  python scripts/research/walk_forward.py --output /tmp/wf_mae.png
-
-Needs training files from feature_engineering.py (data/ml_training/training_T*.parquet).
+Download the retrain-walk-forward-validation artifact from a model retrain, then run
+python scripts/research/walk_forward.py --report retrain_walk_forward.json --horizon 7
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
-from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Sequence, Tuple
+from typing import Any
 
 import pandas as pd
-from lightgbm import LGBMRegressor, early_stopping, log_evaluation
-from sklearn.metrics import mean_absolute_error
 
-# Copied from model_trainer.py so this script does not import Optuna.
-DEFAULT_PARAMS: Dict[str, Any] = {
+# Shared defaults for the exploratory experiment scripts.
+DEFAULT_PARAMS: dict[str, Any] = {
     "n_estimators": 2000,
     "learning_rate": 0.03,
     "max_depth": 7,
@@ -42,72 +34,6 @@ _REPO = Path(__file__).resolve().parents[2]  # scripts/research/ → repo root
 
 def get_data_dir() -> Path:
     return Path(os.getenv("DATA_DIR", str(_REPO / "data")))
-
-
-YearQuarter = Tuple[int, int]  # (year, quarter 1..4)
-
-
-def quarter_start(y: int, q: int) -> pd.Timestamp:
-    month = {1: 1, 2: 4, 3: 7, 4: 10}[q]
-    return pd.Timestamp(year=y, month=month, day=1)
-
-
-def quarter_end(y: int, q: int) -> pd.Timestamp:
-    last = {1: (3, 31), 2: (6, 30), 3: (9, 30), 4: (12, 31)}[q]
-    return pd.Timestamp(year=y, month=last[0], day=last[1])
-
-
-def quarters_before_val(val_y: int, val_q: int, n: int) -> List[YearQuarter]:
-    """The n calendar quarters immediately preceding (val_y, val_q), oldest first."""
-    out_rev: List[YearQuarter] = []
-    y, q = val_y, val_q
-    for _ in range(n):
-        q -= 1
-        if q == 0:
-            y -= 1
-            q = 4
-        out_rev.append((y, q))
-    return list(reversed(out_rev))
-
-
-def mask_in_quarters(dates: pd.Series, quarters: Sequence[YearQuarter]) -> pd.Series:
-    m = pd.Series(False, index=dates.index)
-    for y, q in quarters:
-        m |= (dates >= quarter_start(y, q)) & (dates <= quarter_end(y, q))
-    return m
-
-
-def parse_yq(s: str) -> YearQuarter:
-    t = s.strip().upper().replace("Q", "-")
-    parts = [p for p in t.split("-") if p]
-    if len(parts) == 2:
-        return int(parts[0]), int(parts[1])
-    raise ValueError(f"Expected YYYY-QN e.g. 2024-4 or 2024Q4, got {s!r}")
-
-
-def yq_label(y: int, q: int) -> str:
-    return f"{y}Q{q}"
-
-
-def iter_val_quarters(first: YearQuarter, last: YearQuarter) -> Iterable[YearQuarter]:
-    y, q = first
-    ly, lq = last
-    while (y, q) <= (ly, lq):
-        yield (y, q)
-        q += 1
-        if q == 5:
-            q = 1
-            y += 1
-
-
-@dataclass
-class FoldResult:
-    val_label: str
-    train_quarters: str
-    n_train: int
-    n_val: int
-    val_mae: float
-    baseline_straddle_mae: float | None
 
 
 def load_training_frame(ml_dir: Path, horizon: int) -> pd.DataFrame:
@@ -133,195 +59,96 @@ def feature_target_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.
     return X, y, ed
 
 
-def train_one_fold_quick(
-    X_train: pd.DataFrame,
-    y_train: pd.Series,
-    X_val: pd.DataFrame,
-    y_val: pd.Series,
-    quick_trees: int,
-) -> float:
-    """Fit one model; return average error on the validation quarter."""
-    p = dict(DEFAULT_PARAMS)
-    p["n_estimators"] = quick_trees
-    p.setdefault("min_child_samples", max(10, len(X_train) // 50))
-    p["random_state"] = 42
-    p["verbose"] = -1
-    model = LGBMRegressor(**p)
-    model.fit(
-        X_train,
-        y_train,
-        eval_set=[(X_val, y_val)],
-        callbacks=[early_stopping(80, verbose=False), log_evaluation(0)],
-    )
-    pred = model.predict(X_val)
-    return float(mean_absolute_error(y_val, pred))
+def fold_table(report: dict[str, Any], horizon: int) -> pd.DataFrame:
+    if not isinstance(report, dict) or report.get("schema") != "quantiv.walk-forward-validation.v1":
+        raise ValueError("Expected a walk-forward validation report")
+    horizons = report.get("horizons")
+    result = horizons.get(str(horizon)) if isinstance(horizons, dict) else None
+    if not isinstance(result, dict) or not result.get("folds"):
+        raise ValueError(f"No validation folds recorded for T-{horizon}")
+    if result.get("metric_scope") != "fixed_recipe_training_procedure_walk_forward":
+        raise ValueError("Expected fixed-recipe walk-forward metrics")
+    if result.get("baseline_name") != "cohort_matched_straddle_or_historical_median":
+        raise ValueError("Expected the cohort-matched baseline")
+
+    rows = []
+    for fold in result["folds"]:
+        # The gate retains this field name for both straddle and historical median errors.
+        baseline = fold["baseline_straddle_mae"]
+        model = fold["model_mae"]
+        if not all(type(value) in (float, int) and isfinite(value) and value >= 0 for value in (model, baseline)):
+            raise ValueError("Fold MAE must be finite and nonnegative")
+        if type(fold["rows_validation"]) is not int or fold["rows_validation"] <= 0:
+            raise ValueError("Expected a positive matched row count")
+        rows.append({
+            "horizon": horizon,
+            "horizon_status": result["status"],
+            "validation_start": fold["validation_start"],
+            "validation_end": fold["validation_end"],
+            "rows_train": fold["rows_train"],
+            "matched_rows": fold["rows_validation"],
+            "model_mae_pp": 100 * model,
+            "matched_baseline_mae_pp": 100 * baseline,
+            "report_status": report["status"],
+            "metric_scope": result["metric_scope"],
+            "assessment_scope": result["assessment_scope"],
+        })
+    return pd.DataFrame(rows)
 
 
-def run_walk_forward(
-    df: pd.DataFrame,
-    train_quarters: int,
-    first_val: YearQuarter,
-    last_val: YearQuarter,
-    min_train_rows: int,
-    min_val_rows: int,
-    quick_trees: int,
-) -> List[FoldResult]:
-    X_all, y_all, ed_all = feature_target_split(df)
-    results: List[FoldResult] = []
-
-    for vy, vq in iter_val_quarters(first_val, last_val):
-        train_qs = quarters_before_val(vy, vq, train_quarters)
-        tr_m = mask_in_quarters(ed_all, train_qs)
-        va_m = (ed_all >= quarter_start(vy, vq)) & (ed_all <= quarter_end(vy, vq))
-
-        n_tr, n_va = int(tr_m.sum()), int(va_m.sum())
-        if n_tr < min_train_rows or n_va < min_val_rows:
-            continue
-
-        X_train = X_all.loc[tr_m].reset_index(drop=True)
-        y_train = y_all.loc[tr_m].reset_index(drop=True)
-        X_val = X_all.loc[va_m].reset_index(drop=True)
-        y_val = y_all.loc[va_m].reset_index(drop=True)
-
-        val_mae = train_one_fold_quick(
-            X_train, y_train, X_val, y_val, quick_trees=quick_trees,
-        )
-
-        baseline = None
-        if "straddle_pct" in X_val.columns:
-            baseline = float(
-                mean_absolute_error(
-                    y_val,
-                    X_val["straddle_pct"].fillna(y_train.mean()),
-                ),
-            )
-
-        results.append(
-            FoldResult(
-                val_label=yq_label(vy, vq),
-                train_quarters=" → ".join(yq_label(y, q) for y, q in train_qs),
-                n_train=n_tr,
-                n_val=n_va,
-                val_mae=val_mae,
-                baseline_straddle_mae=baseline,
-            ),
-        )
-
-    return results
-
-
-def plot_mae(results: List[FoldResult], out_path: Path, title: str) -> None:
+def plot_mae(results: pd.DataFrame, out_path: Path, title: str) -> None:
     import matplotlib.pyplot as plt
 
-    if not results:
-        raise SystemExit("No folds produced — widen date range or lower min_* rows.")
-
-    labels = [r.val_label for r in results]
-    maes = [r.val_mae for r in results]
+    labels = results["validation_end"]
     fig, ax = plt.subplots(figsize=(10, 4.5), layout="constrained")
-    ax.plot(labels, maes, marker="o", linewidth=1.5, label="Val MAE (model)")
-    bases = [r.baseline_straddle_mae for r in results if r.baseline_straddle_mae is not None]
-    if len(bases) == len(results):
-        ax.plot(labels, bases, marker="x", linestyle="--", alpha=0.7, label="Val MAE (straddle %)")
-
-    ax.set_xlabel("Validation quarter")
-    ax.set_ylabel("MAE (realized move %)")
+    ax.plot(labels, results["model_mae_pp"], marker="o", label="Model")
+    ax.plot(labels, results["matched_baseline_mae_pp"], marker="x", linestyle="--",
+            label="Matched straddle or historical median")
+    ax.set_xlabel("Validation window end")
+    ax.set_ylabel("Mean absolute error (percentage points)")
     ax.set_title(title)
-    ax.legend(loc="upper left")
+    ax.legend()
     ax.grid(True, alpha=0.3)
-    plt.setp(ax.xaxis.get_majorticklabels(), rotation=35, ha="right")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=120)
     plt.close(fig)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Plot average error by quarter as training rolls forward.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    data_dir = get_data_dir()
+    parser.add_argument("--report", type=Path, default=data_dir / "validation" / "retrain_walk_forward.json")
     parser.add_argument("--horizon", type=int, default=7, help="Days until earnings (default 7).")
-    parser.add_argument(
-        "--train-quarters",
-        type=int,
-        default=3,
-        help="Number of consecutive calendar quarters before each val quarter (default 3).",
-    )
-    parser.add_argument(
-        "--first-val",
-        type=str,
-        default="2024-4",
-        help="First validation quarter YYYY-Q (default 2024-4 i.e. Q4 2024).",
-    )
-    parser.add_argument(
-        "--last-val",
-        type=str,
-        default=None,
-        help="Last validation quarter YYYY-Q (default: latest quarter with data).",
-    )
-    parser.add_argument("--min-train-rows", type=int, default=80)
-    parser.add_argument("--min-val-rows", type=int, default=15)
-    parser.add_argument("--quick-trees", type=int, default=500, help="n_estimators cap per fold.")
-    parser.add_argument(
-        "--output",
-        type=str,
-        default=None,
-        help="PNG path (default: DATA_DIR/ml_training/walk_forward_mae_T{horizon}.png).",
-    )
-    parser.add_argument(
-        "--csv",
-        type=str,
-        default=None,
-        help="Optional CSV path for fold table.",
-    )
+    parser.add_argument("--output", type=Path, help="PNG path (requires matplotlib).")
+    parser.add_argument("--csv", type=Path, help="Optional CSV path for the fold table.")
     args = parser.parse_args()
 
-    data_dir = get_data_dir()
-    ml_dir = data_dir / "ml_training"
-    df = load_training_frame(ml_dir, args.horizon)
-    ed = df["__earnings_date"]
-    data_last = ed.max()
-    data_first = ed.min()
-
-    first_val = parse_yq(args.first_val)
-    if args.last_val:
-        last_val = parse_yq(args.last_val)
-    else:
-        ly, lq = int(data_last.year), (int(data_last.month) - 1) // 3 + 1
-        last_val = (ly, lq)
-
-    print(f"Data: {data_first.date()} → {data_last.date()}  (n={len(df)})")
-    print(f"Horizon T-{args.horizon}  train_quarters={args.train_quarters}  val {yq_label(*first_val)} … {yq_label(*last_val)}")
-
-    results = run_walk_forward(
-        df,
-        train_quarters=args.train_quarters,
-        first_val=first_val,
-        last_val=last_val,
-        min_train_rows=args.min_train_rows,
-        min_val_rows=args.min_val_rows,
-        quick_trees=args.quick_trees,
-    )
-
-    print(f"\n{'Val':<10} {'n_tr':>6} {'n_va':>6} {'MAE':>8} {'straddle MAE':>14}")
-    print("-" * 52)
-    for r in results:
-        bs = f"{r.baseline_straddle_mae:.4f}" if r.baseline_straddle_mae is not None else "—"
-        print(f"{r.val_label:<10} {r.n_train:>6} {r.n_val:>6} {r.val_mae:>8.4f} {bs:>14}")
-
-    out_png = Path(args.output) if args.output else ml_dir / f"walk_forward_mae_T{args.horizon}.png"
-    title = (
-        f"Walk-forward val MAE  |  T-{args.horizon}  |  train={args.train_quarters}Q / val=1Q"
-    )
     try:
-        plot_mae(results, out_png, title=title)
-        print(f"\nWrote plot: {out_png}")
-    except ImportError:
-        print("\nmatplotlib not installed — skipped plot. pip install matplotlib or use apps/ml venv.")
-        out_png = None
+        report = json.loads(args.report.read_text())
+        results = fold_table(report, args.horizon)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        parser.error(f"Cannot read {args.report}: {exc}")
 
+    result = report["horizons"][str(args.horizon)]
+    print(f"Report {report['status']} | {result['metric_scope']} | {result['assessment_scope']}")
+    print(results.drop(columns=["report_status", "metric_scope", "assessment_scope"]).to_string(index=False))
     if args.csv:
-        csv_path = Path(args.csv)
-        csv_path.parent.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame([r.__dict__ for r in results]).to_csv(csv_path, index=False)
-        print(f"Wrote CSV: {csv_path}")
+        args.csv.parent.mkdir(parents=True, exist_ok=True)
+        results.to_csv(args.csv, index=False)
+        print(f"Wrote CSV: {args.csv}")
+
+    out_png = args.output or data_dir / "ml_training" / f"walk_forward_mae_T{args.horizon}.png"
+    title = f"Fixed-recipe walk-forward | T-{args.horizon} | Horizon gate {result['status']}"
+    try:
+        plot_mae(results, out_png, title)
+    except ModuleNotFoundError as exc:
+        if exc.name != "matplotlib":
+            raise
+        if args.output:
+            parser.error("Install matplotlib to use --output")
+        print("Skipped plot because matplotlib is unavailable.")
+    else:
+        print(f"Wrote plot: {out_png}")
 
 
 if __name__ == "__main__":
