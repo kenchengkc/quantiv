@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import WatchlistPage from '@/app/(authenticated)/watchlist/WatchlistPageClient';
 import SymbolPage from '@/app/(public)/[symbol]/SymbolPageClient';
+import type { SymbolDetail } from '@/app/(public)/[symbol]/symbolPageTypes';
 
 vi.mock('next/navigation', () => ({ useParams: () => ({}), useRouter: () => ({}) }));
 vi.mock('@/lib/watchlist', () => {
@@ -19,7 +20,7 @@ const symbol = {
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function serve(data = symbol, calendar: Response | Promise<Response> = Response.json({ events: reference }),
+function serve(data: SymbolDetail = symbol, calendar: Response | Promise<Response> = Response.json({ events: reference }),
   predict = vi.fn<(url: string) => Response | Promise<Response>>(() => Response.json({ items: [] })),
   price = () => 100) {
   vi.stubGlobal('fetch', async (url: string) => {
@@ -31,6 +32,31 @@ function serve(data = symbol, calendar: Response | Promise<Response> = Response.
   });
   return predict;
 }
+
+it('keeps an undated expiry out of the ticker and watchlist earnings forecasts', async () => {
+  const generic = { ...symbol, expected_move: { expiration: date, iv_pct: .091, straddle_pct: .025 } };
+  serve(generic, Response.json({ events: [] }));
+  const ticker = render(<SymbolPage initialSymbol="TEST" initialData={generic} calendarEvents={[]} />);
+  expect(await screen.findByText('$100.00')).toBeTruthy();
+  expect(screen.getByText('Earnings date unconfirmed')).toBeTruthy();
+  expect(ticker.container.textContent).not.toContain('±9.1');
+  expect(screen.queryByText('Market vs model vs history')).toBeNull();
+  ticker.unmount();
+  const watch = render(<WatchlistPage />);
+  expect(await screen.findByText('$100.00')).toBeTruthy();
+  expect(watch.container.textContent).not.toContain('±9.1');
+});
+
+it('rejects a stale expiry when a newer earnings date has been supplied', async () => {
+  const data = { ...symbol, next_earnings: '2099-10-10', next_earnings_timing: 'amc' };
+  serve(data, Response.json({ events: [] }));
+  const { container, unmount } = render(<SymbolPage initialSymbol="TEST" initialData={data} calendarEvents={[]} />);
+  expect(await screen.findByText('$100.00')).toBeTruthy();
+  expect(container.textContent).not.toContain('±9.1');
+  unmount();
+  render(<WatchlistPage />);
+  expect(await screen.findByText('After close')).toBeTruthy();
+});
 
 it('withdraws the old ticker forecast and spot-update control after a same-date session change', async () => {
   serve();

@@ -282,6 +282,32 @@ export function matchedResearchTiming(
   return publishedTiming === 'unknown' || publishedTiming === timing ? timing : null;
 }
 
+export function resolveTickerEvent(
+  ticker: string,
+  data: {
+    symbol: string;
+    next_earnings?: string | null;
+    expected_move?: { earnings_date?: string; timing?: string } | null;
+  } | null | undefined,
+  events: readonly CalendarReferenceEvent[],
+  todayIso: string,
+) {
+  const published = publishedEventForTicker(events, ticker, todayIso);
+  const research = data?.expected_move;
+  const earningsDate = displayEarningsDate({
+    todayIso,
+    publishedDate: published?.earnings_date,
+    nextEarnings: data?.next_earnings,
+    researchDate: research?.earnings_date,
+  });
+  // An undated expected move describes a generic options expiry.
+  const researchTiming = data?.symbol.toUpperCase() === ticker.toUpperCase() &&
+    earningsDate && research?.earnings_date?.slice(0, 10) === earningsDate
+    ? matchedResearchTiming(data?.symbol, research.earnings_date, research.timing, published)
+    : null;
+  return { published, earningsDate, researchTiming };
+}
+
 /** Whole days until `iso`. Null when missing or already in the past so a
  *  stale research print cannot render as "Reports · -19d". */
 export function daysUntilEarnings(iso: string | null | undefined, todayIso: string): number | null {

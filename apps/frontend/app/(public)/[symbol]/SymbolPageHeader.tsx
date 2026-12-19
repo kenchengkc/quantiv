@@ -1139,12 +1139,12 @@ export function DetailHero({
                 textTransform: 'uppercase',
               }}
             >
-              Expected move · {forecastLabel}
+              Expected move{emMethod ? ` · ${forecastLabel}` : ''}
             </div>
             <div
-              className="serif tnum qv-detail-em"
+              className={earningsDate ? 'serif tnum qv-detail-em' : 'serif'}
               style={{
-                fontSize: hasForecast ? 64 : 34,
+                fontSize: hasForecast ? 64 : 28,
                 fontWeight: 800,
                 lineHeight: 1.06,
                 letterSpacing: hasForecast ? '-0.04em' : '-0.02em',
@@ -1152,7 +1152,7 @@ export function DetailHero({
                 background:
                   'linear-gradient(135deg, var(--brand-blue-1), var(--accent-hi))',
                 WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
+                WebkitTextFillColor: hasForecast ? 'transparent' : 'var(--ink-3)',
                 backgroundClip: 'text',
               }}
             >

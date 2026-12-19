@@ -13,9 +13,8 @@ import {
 } from '@/lib/displayForecast';
 import {
   daysUntilEarnings,
-  displayEarningsDate,
   localTodayIso,
-  publishedEventForTicker,
+  resolveTickerEvent,
   matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
@@ -593,13 +592,9 @@ export default function WatchlistPage() {
   }, [tickers, hydrated]);
 
   const todayIso = localTodayIso();
-  const reports = useMemo(() => Object.fromEntries(tickers.map((symbol) => {
-    const published = publishedEventForTicker(calendarEvents, symbol, todayIso);
-    const summary = summaries[symbol];
-    const em = summary?.expected_move;
-    const researchTiming = matchedResearchTiming(summary?.symbol, em?.earnings_date, em?.timing, published);
-    return [symbol, { published, researchTiming }] as const;
-  })), [calendarEvents, summaries, tickers, todayIso]);
+  const reports = useMemo(() => Object.fromEntries(tickers.map((symbol) =>
+    [symbol, resolveTickerEvent(symbol, summaries[symbol], calendarEvents, todayIso)] as const
+  )), [calendarEvents, summaries, tickers, todayIso]);
 
   const mlCandidates = useMemo<WatchlistMlCandidate[]>(() => {
     if (!calendarReadSettled || !hydrated || tickers.length === 0) return [];
@@ -607,10 +602,9 @@ export default function WatchlistPage() {
     for (const symbol of tickers) {
       const summary = summaries[symbol];
       const em = summary?.expected_move;
-      const { researchTiming } = reports[symbol];
+      const { researchTiming, earningsDate } = reports[symbol];
       if (researchTiming === null || em?.forecast_frozen) continue;
       const horizon = em?.model_horizon;
-      const earningsDate = em?.earnings_date ?? summary?.next_earnings ?? null;
       const liveSpot = live[symbol]?.price;
       const spot = liveSpot != null && liveSpot > 0 ? liveSpot : summary?.spot_price ?? null;
       if (!horizon || !earningsDate || spot == null || spot <= 0) continue;
@@ -838,14 +832,8 @@ export default function WatchlistPage() {
         >
           {tickers.map((t, i) => {
             const sum = summaries[t];
-            const em = sum?.expected_move;
-            const { published, researchTiming } = reports[t];
-            const earningsIso = displayEarningsDate({
-              todayIso,
-              publishedDate: published?.earnings_date,
-              nextEarnings: sum?.next_earnings,
-              researchDate: em?.earnings_date,
-            });
+            const { published, researchTiming, earningsDate: earningsIso } = reports[t];
+            const em = researchTiming !== null ? sum?.expected_move : undefined;
             const earningsLabel = shortDate(earningsIso);
             const timing = timingText(
               published ? (researchTiming ?? published.timing) : em?.timing ?? sum?.next_earnings_timing,

@@ -8,9 +8,8 @@ import type { ComparableResearchContext } from '@/lib/comparableResearch';
 import { companyName } from '@/lib/companyNames';
 import {
   daysUntilEarnings,
-  displayEarningsDate,
   localTodayIso,
-  publishedEventForTicker,
+  resolveTickerEvent,
   matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
@@ -167,14 +166,12 @@ function frozenHistoryForecastForEvent(row: EarningsHistoryRow | undefined, toda
 }
 
 function eventLabelFor(data: SymbolDetail, earningsDate: string | null): string {
+  if (!earningsDate) return 'Earnings date unconfirmed';
   const history = data.earnings_history ?? [];
-  const eventDate = earningsDate?.slice(0, 10) ?? null;
-
-  if (eventDate) {
-    const exact = history.find((row) => row.date.slice(0, 10) === eventDate);
-    const exactQuarter = quarterFromRow(exact);
-    if (exactQuarter) return `${formatQuarterLabel(exactQuarter)} Earnings`;
-  }
+  const eventDate = earningsDate.slice(0, 10);
+  const exact = history.find((row) => row.date.slice(0, 10) === eventDate);
+  const exactQuarter = quarterFromRow(exact);
+  if (exactQuarter) return `${formatQuarterLabel(exactQuarter)} Earnings`;
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -186,7 +183,7 @@ function eventLabelFor(data: SymbolDetail, earningsDate: string | null): string 
   if (futureQuarter) return `${formatQuarterLabel(futureQuarter)} Earnings`;
 
   const latestBeforeEvent = history
-    .filter((row) => !eventDate || row.date.slice(0, 10) < eventDate)
+    .filter((row) => row.date.slice(0, 10) < eventDate)
     .sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime())
     .find((row) => quarterFromRow(row));
   const previousQuarter = quarterFromRow(latestBeforeEvent);
@@ -484,16 +481,13 @@ export default function SymbolPage({
   }, [symbol]);
 
   const todayIso = localTodayIso();
-  const publishedEvent = publishedEventForTicker(calendarEvents, symbol, todayIso);
-  const researchTiming = matchedResearchTiming(
-    data?.symbol, data?.expected_move?.earnings_date, data?.expected_move?.timing, publishedEvent,
-  );
+  const { published: publishedEvent, earningsDate, researchTiming } =
+    resolveTickerEvent(symbol, data, calendarEvents, todayIso);
   const calendarReady = initialCalendarEvents.length > 0 || calendarReadSettled;
 
   const livePredictionRequest = useMemo(() => {
     const em = data?.expected_move;
     const horizon = em?.model_horizon;
-    const earningsDate = em?.earnings_date ?? data?.next_earnings ?? null;
     const price = live?.price ?? data?.spot_price ?? null;
     if (!calendarReady || researchTiming === null || em?.forecast_frozen) return null;
     if (!symbol || data?.symbol.toUpperCase() !== symbol || !em || !horizon || !earningsDate || !price || price <= 0) {
@@ -513,7 +507,7 @@ export default function SymbolPage({
         earnings_date: eventDate,
       },
     };
-  }, [calendarReady, data, live?.price, researchTiming, symbol]);
+  }, [calendarReady, data, earningsDate, live?.price, researchTiming, symbol]);
 
   const eventKey = livePredictionRequest?.eventKey;
   useEffect(() => {
@@ -638,19 +632,12 @@ export default function SymbolPage({
   }
 
   const em = researchTiming !== null ? data.expected_move : undefined;
-  const earningsDate = displayEarningsDate({
-    todayIso,
-    publishedDate: publishedEvent?.earnings_date,
-    nextEarnings: data.next_earnings,
-    researchDate: data.expected_move?.earnings_date,
-  });
   const historySeries = buildHistorySeries(data.earnings_history);
   const comparisonHistory = priorHistoricalForecastWindow(historySeries, earningsDate);
   const historicalMedianMovePct =
     comparisonHistory.length >= 2
       ? medianAbsoluteHistoryMove(comparisonHistory)
       : null;
-  const historicalCompatPct = historicalMedianMovePct;
 
   const liveForSymbol = live?.symbol === symbol ? live : null;
   const intradayForSymbol = intraday?.symbol === symbol ? intraday : null;
@@ -743,7 +730,7 @@ export default function SymbolPage({
   };
   const compatDisplayForecast = resolveDisplayForecastCompat(
     headlineForecastFields,
-    historicalCompatPct,
+    earningsDate ? historicalMedianMovePct : null,
     earningsDate,
   );
   const staticDisplayPct = compatDisplayForecast.pct;
@@ -810,7 +797,7 @@ export default function SymbolPage({
       </Reveal>
 
       <ResearchAvailability
-        hasModel={activePredictionPct != null}
+        hasModel={earningsDate ? activePredictionPct != null : null}
         mlPublicationStatus={mlPublicationStatus}
         hasOptions={termRows.length > 0}
         historyCount={historySeries.length}

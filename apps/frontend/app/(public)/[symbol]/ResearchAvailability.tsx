@@ -1,7 +1,7 @@
 import type { SymbolDetail } from './symbolPageTypes';
 
 type Props = {
-  hasModel: boolean;
+  hasModel: boolean | null;
   mlPublicationStatus?: 'held' | 'eligible' | null;
   hasOptions: boolean;
   historyCount: number;
@@ -14,7 +14,7 @@ export default function ResearchAvailability({ hasModel, mlPublicationStatus, ha
   const past = (history ?? []).filter((row) => row.date <= today);
   const hasEps = past.some((row) => row.eps_actual != null && Number.isFinite(row.eps_actual));
   const messages = [
-    ...(!hasModel ? [mlPublicationStatus === 'held'
+    ...(hasModel === false ? [mlPublicationStatus === 'held'
       ? { title: 'ML forecast held', detail: 'The current forecast did not pass publication checks. Independent estimates remain available.' }
       : { title: 'ML forecast unavailable', detail: 'No eligible model forecast is available for this earnings event.' }] : []),
     ...(!hasOptions ? [{ title: 'Options and Greeks unavailable', detail: 'This snapshot has no option pairs that pass quote-quality checks. Expiration analysis and contract Greeks are unavailable.' }] : []),
