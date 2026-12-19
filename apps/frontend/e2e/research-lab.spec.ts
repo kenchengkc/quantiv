@@ -145,3 +145,30 @@ test('research lab renders historical calibration and event evidence', async ({ 
   await expect(page.getByRole('link', { name: 'CSV' })).toBeVisible();
   await expect(page.getByRole('button', { name: /copy cohort id/i })).toBeVisible();
 });
+
+test('mobile evidence keeps the report and both moves together', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/research?limit=1');
+  const cells = page.locator('tbody tr').first().getByRole('cell');
+  await expect(cells).toHaveCount(11);
+  const [ticker, date, session, quarter, implied, realized, ratio, edge, iv, lead, eps] = await cells.allTextContents();
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const row = page.locator('.qv-screen-row');
+  await expect(row.getByRole('link', { name: ticker })).toHaveAttribute('href', `/${ticker}`);
+  const toggle = row.getByRole('button');
+  await expect(toggle.locator('time')).toHaveAttribute('datetime', date);
+  await expect(toggle.locator('time')).toHaveText(date.slice(5, 10).replace('-', '/') + date.slice(0, 4));
+  await expect(toggle).toContainText(implied);
+  await expect(toggle).toContainText(realized);
+  expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await toggle.click();
+  await expect(row.locator('dd')).toHaveText([session, quarter, ratio, edge, iv, lead, eps]);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(row.locator('dl')).toBeHidden();
+
+  await page.goto('/research?q=ZZZZZZZ');
+  await expect(page.getByText('No events match these filters.')).toBeVisible();
+  await expect(row).toHaveCount(0);
+});

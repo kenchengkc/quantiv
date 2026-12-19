@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowDown, ArrowUp, ChevronDown, Info } from 'lucide-react';
 import { TableVirtuoso, Virtuoso, type TableComponents } from 'react-virtuoso';
 import { companyName } from '@/lib/companyNames';
+import { useMobileViewport } from '@/lib/useMobileViewport';
 import {
   displayForecastLabel,
   resolveDisplayForecastCompat,
@@ -792,16 +793,9 @@ export default function EarningsScreener() {
 
   const searchParams = useSearchParams();
 
-  const [mobile, setMobile] = useState(false);
+  const mobile = useMobileViewport();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 640px)');
-    const sync = () => setMobile(media.matches);
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
 
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [events, setEvents] = useState<ScreenerEvent[]>([]);

@@ -3,8 +3,9 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Copy, Download, RotateCcw } from 'lucide-react';
+import { ChevronDown, Copy, Download, RotateCcw } from 'lucide-react';
 import type { CohortEvent, CohortSummary } from '@/lib/researchCohort';
+import { useMobileViewport } from '@/lib/useMobileViewport';
 
 type CohortResponse = {
   schema: string;
@@ -101,6 +102,102 @@ function Metric({ label, value, detail }: { label: string; value: string; detail
   );
 }
 
+function MobileEvidenceRow({ event }: { event: CohortEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  const implied = pct(event.implied);
+  const realized = pct(event.realized_abs);
+  return (
+    <div className="qv-screen-row">
+      <Link href={`/${event.ticker}`}>{event.ticker}</Link>
+      <button
+        type="button"
+        className="mono tnum"
+        aria-label={`${event.ticker} ${event.date}, implied ${implied}, realized ${realized}, details`}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <time dateTime={event.date}>
+          {event.date.slice(5, 10).replace('-', '/')}
+          <small>{event.date.slice(0, 4)}</small>
+        </time>
+        <strong>{implied}</strong>
+        <span style={{ color: event.outside_implied ? 'var(--flag)' : 'var(--ink-2)' }}>{realized}</span>
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      {expanded && (
+        <div className="qv-screen-details">
+          <dl>
+            <dt>Session</dt><dd>{sessionLabel(event.timing)}</dd>
+            <dt>Quarter</dt><dd>{event.fiscal_q ?? '—'}</dd>
+            <dt>Realized / implied</dt><dd>{ratio(event.ratio)}</dd>
+            <dt>Edge</dt><dd>{pct(event.edge)}</dd>
+            <dt>ATM IV</dt><dd>{pct(event.implied_atm_iv)}</dd>
+            <dt>Lead</dt><dd>{event.implied_lead_days == null ? '—' : `T-${event.implied_lead_days}`}</dd>
+            <dt>EPS surprise</dt><dd>{pct(event.eps_surprise_pct)}</dd>
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EventEvidence({ events, mobile }: { events: CohortEvent[]; mobile: boolean }) {
+  if (!events.length) {
+    return (
+      <p role="status" style={{ padding: 16, color: 'var(--ink-3)', fontSize: 13 }}>
+        No events match these filters.
+      </p>
+    );
+  }
+  if (mobile) {
+    return (
+      <div style={{ padding: '0 12px' }}>
+        <div className="qv-screen-labels">
+          <span>Ticker</span><span>Date</span><span>Implied</span><span>Realized</span>
+        </div>
+        {events.map((event) => (
+          <MobileEvidenceRow key={`${event.ticker}-${event.date}`} event={event} />
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', minWidth: 1040, borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <thead>
+          <tr style={{ background: 'var(--bg)' }}>
+            {['Ticker', 'Date', 'Session', 'Quarter', 'Implied', 'Realized |move|', 'R / I', 'Edge', 'ATM IV', 'Lead', 'EPS surprise'].map((label) => (
+              <th key={label} className="mono" style={{ padding: '11px 12px', textAlign: label === 'Ticker' || label === 'Date' ? 'left' : 'right', fontSize: 9.5, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink-4)', borderBottom: '1px solid var(--line)' }}>
+                {label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((event) => (
+            <tr key={`${event.ticker}-${event.date}`} style={{ borderBottom: '1px solid var(--line)' }}>
+              <td style={{ padding: '11px 12px' }}>
+                <Link href={`/${event.ticker}`} style={{ color: 'var(--ink)', fontWeight: 700 }}>{event.ticker}</Link>
+              </td>
+              <td className="mono tnum" style={{ padding: '11px 12px', color: 'var(--ink-3)' }}>{event.date}</td>
+              <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{sessionLabel(event.timing)}</td>
+              <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{event.fiscal_q ?? '—'}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.outside_implied ? 'var(--warn)' : 'var(--ink-2)' }}>{pct(event.realized_abs)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{ratio(event.ratio)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.edge > 0 ? 'var(--warn)' : 'var(--ink-3)' }}>{pct(event.edge)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied_atm_iv)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{event.implied_lead_days == null ? '—' : `T-${event.implied_lead_days}`}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.eps_surprise_pct == null ? 'var(--ink-4)' : event.eps_surprise_pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{pct(event.eps_surprise_pct)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function CalibrationScatter({
   events,
   populationCount,
@@ -177,6 +274,7 @@ function CalibrationScatter({
 }
 
 export default function ResearchLabClient() {
+  const mobile = useMobileViewport();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [data, setData] = useState<CohortResponse | null>(null);
@@ -389,40 +487,9 @@ export default function ResearchLabClient() {
                 <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.15em', textTransform: 'uppercase', color: 'var(--brand-blue-1)', fontWeight: 700 }}>Event evidence</div>
                 <div style={{ marginTop: 4, fontSize: 12, color: 'var(--ink-3)' }}>Only rows with point-in-time eligible option evidence are included.</div>
               </div>
-              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)' }}>{data.returned_count} shown</div>
+              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)', whiteSpace: 'nowrap' }}>{data.returned_count} shown</div>
             </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', minWidth: 1040, borderCollapse: 'collapse', fontSize: 12.5 }}>
-                <thead>
-                  <tr style={{ background: 'var(--bg)' }}>
-                    {['Ticker', 'Date', 'Session', 'Quarter', 'Implied', 'Realized |move|', 'R / I', 'Edge', 'ATM IV', 'Lead', 'EPS surprise'].map((label) => (
-                      <th key={label} className="mono" style={{ padding: '11px 12px', textAlign: label === 'Ticker' || label === 'Date' ? 'left' : 'right', fontSize: 9.5, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink-4)', borderBottom: '1px solid var(--line)' }}>
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.events.map((event) => (
-                    <tr key={`${event.ticker}-${event.date}`} style={{ borderBottom: '1px solid var(--line)' }}>
-                      <td style={{ padding: '11px 12px' }}>
-                        <Link href={`/${event.ticker}`} style={{ color: 'var(--ink)', fontWeight: 700 }}>{event.ticker}</Link>
-                      </td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', color: 'var(--ink-3)' }}>{event.date}</td>
-                      <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{sessionLabel(event.timing)}</td>
-                      <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{event.fiscal_q ?? '—'}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied)}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.outside_implied ? 'var(--warn)' : 'var(--ink-2)' }}>{pct(event.realized_abs)}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{ratio(event.ratio)}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.edge > 0 ? 'var(--warn)' : 'var(--ink-3)' }}>{pct(event.edge)}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied_atm_iv)}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{event.implied_lead_days == null ? '—' : `T-${event.implied_lead_days}`}</td>
-                      <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.eps_surprise_pct == null ? 'var(--ink-4)' : event.eps_surprise_pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{pct(event.eps_surprise_pct)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <EventEvidence events={data.events} mobile={mobile} />
           </section>
 
           <section style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', fontSize: 11, color: 'var(--ink-4)', lineHeight: 1.5 }}>
