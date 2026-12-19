@@ -17,14 +17,15 @@ const symbol = {
     model_horizon: 7, p10: .02, p25: .04, p50: .07, p75: .1, p90: .13 },
 };
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 function serve(data = symbol, calendar: Response | Promise<Response> = Response.json({ events: reference }),
-  predict = vi.fn<(url: string) => Response | Promise<Response>>(() => Response.json({ items: [] }))) {
+  predict = vi.fn<(url: string) => Response | Promise<Response>>(() => Response.json({ items: [] })),
+  price = () => 100) {
   vi.stubGlobal('fetch', async (url: string) => {
     if (url === '/calendar-reference.json') return calendar;
     if (url === '/symbols/TEST.json') return Response.json(data);
-    if (url.startsWith('/api/stocks/batch-price')) return Response.json({ data: [{ symbol: 'TEST', price: 100 }] });
+    if (url.startsWith('/api/stocks/batch-price')) return Response.json({ data: [{ symbol: 'TEST', price: price() }] });
     if (url.startsWith('/api/ml/')) return predict(url);
     return Response.json({});
   });
@@ -93,6 +94,29 @@ it('waits for the initial watchlist reference before asking for a spot update', 
   expect(predict).not.toHaveBeenCalled();
   await act(async () => { release(new Response(null, { status: 503 })); });
   expect(predict).toHaveBeenCalledWith('/api/ml/batch-predict');
+});
+
+it.each([false, true])('queues a changed quote until the cooldown ends unless switching to nightly (%s)', async (switchBack) => {
+  vi.useFakeTimers();
+  const beforeOpen = [{ ...reference[0], timing: 'bmo' }];
+  let price = 100;
+  const predict = vi.fn<(url: string) => Response>(() => Response.json({
+    source: 'computed', inference_mode: 'spot_updated_snapshot', em_ml_pct: .18,
+  }));
+  serve(symbol, Response.json({ events: beforeOpen }), predict, () => price);
+  const { container } = render(<SymbolPage initialSymbol="TEST" initialData={symbol} calendarEvents={beforeOpen} />);
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await advance(1000);
+  await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Spot-updated' })); });
+  expect(container.textContent).toContain('Spot-updated model±18.0%');
+  price = 101;
+  await advance(29050);
+  expect(predict).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('tab', { name: 'Updating…' })).toBeTruthy();
+  if (switchBack) fireEvent.click(screen.getByRole('tab', { name: 'Nightly' }));
+  await advance(1000);
+  expect(predict).toHaveBeenCalledTimes(switchBack ? 1 : 2);
+  expect(container.textContent).toContain(switchBack ? 'Nightly model±7.0%' : 'Spot-updated model±18.0%');
 });
 
 it('ignores a late spot prediction from the previous reporting session', async () => {

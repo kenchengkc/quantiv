@@ -50,6 +50,7 @@ import type {
 } from './symbolPageTypes';
 import { historicalMlForecast, parseLocalDate } from './symbolPageUtils';
 
+const PREDICTION_INTERVAL_MS = 30_000;
 const EMPTY_LIVE_PREDICTION: LivePredictionState = {
   status: 'idle',
   key: null,
@@ -522,18 +523,17 @@ export default function SymbolPage({
   }, [eventKey]);
 
   const loadLivePrediction = useCallback(
-    async (force = false) => {
+    async () => {
       if (!livePredictionRequest) return;
       const now = Date.now();
       if (
-        !force &&
         livePrediction.key === livePredictionRequest.key &&
         livePrediction.status === 'ready' &&
-        now - livePrediction.updatedAt < 30_000
+        now - livePrediction.updatedAt < PREDICTION_INTERVAL_MS
       ) {
         return;
       }
-      if (!force && now - lastPredictionFetchAtRef.current < 30_000) return;
+      if (now - lastPredictionFetchAtRef.current < PREDICTION_INTERVAL_MS) return;
       if (inFlightPredictionKeyRef.current === livePredictionRequest.key) return;
 
       inFlightPredictionKeyRef.current = livePredictionRequest.key;
@@ -589,8 +589,14 @@ export default function SymbolPage({
   );
 
   useEffect(() => {
-    if (predictionMode === 'spot_updated') void loadLivePrediction();
-  }, [loadLivePrediction, predictionMode]);
+    if (predictionMode !== 'spot_updated' || !livePredictionRequest) return;
+    const remaining = lastPredictionFetchAtRef.current + PREDICTION_INTERVAL_MS - Date.now();
+    if (livePrediction.key !== livePredictionRequest.key && remaining > 0) {
+      const timer = window.setTimeout(() => void loadLivePrediction(), remaining);
+      return () => window.clearTimeout(timer);
+    }
+    void loadLivePrediction();
+  }, [livePrediction.key, livePredictionRequest, loadLivePrediction, predictionMode]);
 
   useEffect(() => {
     if (predictionMode !== 'spot_updated') return;
@@ -693,6 +699,8 @@ export default function SymbolPage({
   );
   const currentPrediction = livePredictionRequest != null && livePrediction.key === livePredictionRequest.key
     ? livePrediction : EMPTY_LIVE_PREDICTION;
+  const spotPending = predictionMode === 'spot_updated' && livePredictionRequest != null &&
+    (currentPrediction.status === 'idle' || currentPrediction.status === 'loading');
   const liveQuantiles =
     currentPrediction.status === 'ready' ? normalizeForecastQuantiles(currentPrediction.response?.quantiles) : null;
   const showingLivePrediction =
@@ -825,8 +833,8 @@ export default function SymbolPage({
             mode={predictionMode}
             onModeChange={setPredictionMode}
             spotUpdateDisabled={livePredictionRequest == null}
-            spotUpdateStatus={currentPrediction.status}
-            modelMeta={quantileMeta}
+            spotUpdateStatus={spotPending ? 'loading' : currentPrediction.status}
+            modelMeta={spotPending ? 'Updating for the latest price. Showing the nightly model while you wait.' : quantileMeta}
             unavailableReason={liveUnavailableReason}
           />
         </Reveal>
