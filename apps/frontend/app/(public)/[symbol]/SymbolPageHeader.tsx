@@ -40,8 +40,7 @@ function WatchlistButton({
   ticker: string;
   onToast: (msg: string) => void;
 }) {
-  const [added, setAdded] = useState(false);
-  const [known, setKnown] = useState(false);
+  const [added, setAdded] = useState<boolean>();
   const [busy, setBusy] = useState(false);
   const [animating, setAnimating] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -51,36 +50,26 @@ function WatchlistButton({
     setBusy(true);
 
     try {
-      const current = await fetch('/api/watchlist', { cache: 'no-store' });
-      if (current.status === 401) {
+      const result = added
+        ? await fetch(`/api/watchlist/${encodeURIComponent(ticker)}`, { method: 'DELETE' })
+        : await fetch('/api/watchlist', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ symbol: ticker }),
+          });
+      if (result.status === 401) {
         window.location.assign(
           `/sign-in?redirect_url=${encodeURIComponent(window.location.pathname)}`,
         );
         return;
       }
-      if (!current.ok)
-        throw new Error(`watchlist read failed (${current.status})`);
-
-      const payload = (await current.json()) as { symbols?: string[] };
-      const isAdded = (payload.symbols ?? []).includes(ticker);
-      const result = await fetch(
-        isAdded
-          ? `/api/watchlist/${encodeURIComponent(ticker)}`
-          : '/api/watchlist',
-        isAdded
-          ? { method: 'DELETE' }
-          : {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ symbol: ticker }),
-            },
-      );
       if (!result.ok)
         throw new Error(`watchlist update failed (${result.status})`);
 
-      setKnown(true);
-      setAdded(!isAdded);
-      if (isAdded) {
+      const { symbols } = (await result.json()) as { symbols: string[] };
+      const saved = symbols.includes(ticker);
+      setAdded(saved);
+      if (!saved) {
         onToast(`${ticker} removed from watchlist`);
       } else {
         setAnimating(true);
@@ -109,10 +98,10 @@ function WatchlistButton({
       onClick={toggle}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      title={known && added ? 'Remove from watchlist' : 'Add to watchlist'}
+      title={added ? 'Remove from watchlist' : 'Add to watchlist'}
       aria-label={busy ? 'Updating watchlist' : undefined}
-      aria-pressed={known ? added : undefined}
-      disabled={busy}
+      aria-pressed={added}
+      disabled={busy || animating}
       style={{
         position: 'relative',
         width: size,
@@ -904,7 +893,7 @@ export function DetailHero({
                 }}
               >
                 {symbol}
-                <WatchlistButton ticker={symbol} onToast={onToast} />
+                <WatchlistButton key={symbol} ticker={symbol} onToast={onToast} />
               </div>
             </div>
           </div>

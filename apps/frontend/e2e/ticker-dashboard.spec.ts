@@ -31,6 +31,30 @@ function forecastFixtureSymbol(): string | null {
   return fixture?.replace(/\.json$/, "") ?? null;
 }
 
+test("adding a saved ticker and retrying a lost response never remove it", async ({ page }) => {
+  const symbol = forecastFixtureSymbol();
+  if (!symbol) throw new Error("Missing ticker fixture");
+  const writes: string[] = [];
+  await page.route("**/api/watchlist**", (route) => {
+    const method = route.request().method();
+    if (method !== "GET") writes.push(method);
+    if (method === "POST" && writes.length === 1) return route.abort();
+    return route.fulfill({ json: { symbols: method === "DELETE" ? [] : [symbol] } });
+  });
+
+  await page.goto(`/${symbol}`);
+  const add = page.getByTitle("Add to watchlist");
+  await add.click();
+  await expect(page.getByText("Watchlist update failed. Try again.")).toBeVisible();
+  await add.click();
+  const remove = page.getByTitle("Remove from watchlist");
+  await expect(remove).toBeVisible();
+  expect(writes).toEqual(["POST", "POST"]);
+  await remove.click();
+  await expect(add).toBeVisible();
+  expect(writes).toEqual(["POST", "POST", "DELETE"]);
+});
+
 test("a cached price keeps its date on narrow screens until its own quote refreshes", async ({ page }) => {
   const symbol = forecastFixtureSymbol();
   if (!symbol) throw new Error("Missing ticker fixture");
