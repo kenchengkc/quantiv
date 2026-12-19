@@ -3,7 +3,8 @@ from datetime import date
 import duckdb
 import pytest
 
-from frontend_data.payloads import build_symbol_detail
+from frontend_data.payloads import build_symbol_detail, build_week_events
+from frontend_data.realized_moves import enrich_realized_moves_from_ohlcv, reaction_label_lookup
 
 
 def sparse_symbol_connection():
@@ -51,6 +52,43 @@ def test_valid_event_forecast_survives_missing_current_options():
     assert detail['expected_move']['em_ml_pct'] == .07
     assert detail['expected_move'].get('atm_iv') is None
     assert detail['straddle_features'] == []
+
+
+@pytest.mark.parametrize("forecast_timing", ["bmo", "amc"])
+def test_published_session_controls_forecast_and_realized_window(forecast_timing):
+    day = date(2026, 2, 5)
+    key = ("HUBG", day.isoformat())
+    forecasts = {key: {"timing": forecast_timing, "em_ml_pct": .07}}
+    with sparse_symbol_connection() as conn:
+        conn.execute("ALTER TABLE earnings_events ADD COLUMN timing_source VARCHAR DEFAULT 'reported'")
+        conn.execute("INSERT INTO v_ohlcv VALUES ('HUBG', '2026-02-04', 32)")
+        events = build_week_events(conn, date(2026, 2, 11), day, day, forecasts, published={key: "bmo"})
+        event, = events
+        assert event["timing"] == "bmo"
+        assert event.get("em_ml_pct") == (.07 if forecast_timing == "bmo" else None)
+        assert event["realized_move_pct"] == pytest.approx(.25)
+        enrich_realized_moves_from_ohlcv(conn, events, {key: "bmo"})
+        assert event["realized_move_pct"] == pytest.approx(.25)
+        assert event["realized_pre_price_date"] == "2026-02-04"
+        assert event["realized_post_price_date"] == "2026-02-05"
+        detail = build_symbol_detail(conn, "HUBG", date(2026, 2, 11), day, forecasts, published_timing="bmo")
+        row = next(row for row in detail["earnings_history"] if row["date"] == day.isoformat())
+        assert row["timing"] == "bmo"
+        assert row["actual"] == pytest.approx(.25)
+
+
+def test_inferred_duplicate_cannot_replace_reported_session_or_drop_other_labels():
+    day = date(2026, 2, 5)
+    with sparse_symbol_connection() as conn:
+        conn.execute("ALTER TABLE earnings_events ADD COLUMN timing_source VARCHAR DEFAULT 'reported'")
+        conn.execute("""INSERT INTO earnings_events (ticker, earnings_dt, timing, timing_source) VALUES
+            ('HUBG', '2026-02-05', 'bmo', 'inferred'), ('OTHER', '2026-02-05', 'amc', 'reported')""")
+        conn.execute("""INSERT INTO v_ohlcv VALUES ('HUBG', '2026-02-04', 32),
+            ('OTHER', '2026-02-05', 20), ('OTHER', '2026-02-06', 21)""")
+        events = [("HUBG", day, "bmo"), ("HUBG", day, "amc"), ("OTHER", day, "amc")]
+        labels = reaction_label_lookup(conn, events, as_of_date=date(2026, 2, 11))
+        assert labels["HUBG", day].signed_realized_move_pct == pytest.approx(-.1)
+        assert labels["OTHER", day].signed_realized_move_pct == pytest.approx(.05)
 
 
 def test_corrected_symbol_prices_fresh_options_for_new_session_and_skips_old_ml(monkeypatch):

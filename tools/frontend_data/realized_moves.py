@@ -16,8 +16,10 @@ from twelvedata_basic import (
 import pandas as pd
 
 try:
+    from calendar_reference import normalize_timing
     from ticker_lifecycle_sql import market_data_window_is_comparable
 except ModuleNotFoundError:
+    from scripts.calendar_reference import normalize_timing
     from scripts.ticker_lifecycle_sql import market_data_window_is_comparable
 
 from ml.causal_features import extract_reaction_labels, reaction_sessions
@@ -64,6 +66,18 @@ def load_market_sessions() -> tuple[set[date], dict[date, int]]:
 
 
 MARKET_HOLIDAYS, MARKET_EARLY_CLOSES = load_market_sessions()
+
+
+def resolve_event_timing(
+    research_timing: str | None, published_timing: str | None, *, forecast: dict | None = None,
+) -> str:
+    """Choose a session before pricing; use scored evidence when other sources are silent."""
+    published = normalize_timing(published_timing)
+    if published != "unknown":
+        return published
+    if normalize_timing(research_timing) != "unknown":
+        return research_timing
+    return normalize_timing((forecast or {}).get("timing"))
 
 
 def timing_bucket(timing: str | None) -> str:
@@ -118,7 +132,10 @@ def realized_move_from_ohlcv(
     return None if label is None else float(label.signed_realized_move_pct)
 
 
-def reaction_label_lookup(conn, events: list[tuple[str, date, str | None]], *, as_of_date: date) -> dict:
+def reaction_label_lookup(
+    conn, events: list[tuple[str, date, str | None]], *, as_of_date: date,
+    published: dict[tuple[str, str], str] | None = None,
+) -> dict:
     """Shared exact labels for product queries whose calendar uses ticker aliases."""
     if not events:
         return {}
@@ -145,6 +162,11 @@ def reaction_label_lookup(conn, events: list[tuple[str, date, str | None]], *, a
             finally:
                 conn.unregister("_product_reaction_events")
             frame["timing"] = frame["timing"].map(timing_bucket)
+        if published:
+            frame["timing"] = [
+                timing_bucket(resolve_event_timing(timing, published.get((ticker, day.strftime("%Y-%m-%d")))))
+                for ticker, day, timing in frame.itertuples(index=False, name=None)
+            ]
         labels = extract_reaction_labels(conn, as_of_date=as_of_date, events=frame)
     except Exception:
         return {}
@@ -152,7 +174,9 @@ def reaction_label_lookup(conn, events: list[tuple[str, date, str | None]], *, a
             for row in labels.itertuples(index=False)}
 
 
-def enrich_realized_moves_from_ohlcv(conn, events: list[dict]) -> int:
+def enrich_realized_moves_from_ohlcv(
+    conn, events: list[dict], published: dict[tuple[str, str], str] | None = None,
+) -> int:
     """Reconcile product outcomes with exact, normalized and mature ML targets."""
     candidates = []
     updated = 0
@@ -176,7 +200,7 @@ def enrich_realized_moves_from_ohlcv(conn, events: list[dict]) -> int:
         return updated
     moves = reaction_label_lookup(conn, [(ticker, earnings_dt, timing)
                                         for _, ticker, earnings_dt, timing in candidates],
-                                  as_of_date=date.today())
+                                  as_of_date=date.today(), published=published)
     for ev, ticker, earnings_dt, timing in candidates:
         label = moves.get((ticker, earnings_dt))
         move = None if label is None else jsonable(label.signed_realized_move_pct)

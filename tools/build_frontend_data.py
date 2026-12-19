@@ -320,7 +320,7 @@ def main():
                 flush=True,
             )
 
-        ohlcv_realized = enrich_realized_moves_from_ohlcv(conn, events)
+        ohlcv_realized = enrich_realized_moves_from_ohlcv(conn, events, published_timings)
         twelve_realized = enrich_realized_moves_from_twelvedata(
             events,
             dry_run=args.twelvedata_dry_run,

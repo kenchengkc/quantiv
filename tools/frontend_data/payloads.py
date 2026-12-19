@@ -20,7 +20,7 @@ from math_baseline import compute_em_math
 
 from .forecast_artifacts import has_reported_actuals, ml_fields, provider_event_fields
 from .shared import WEEK_OFFSETS, jsonable
-from .realized_moves import reaction_label_lookup, timing_bucket
+from .realized_moves import reaction_label_lookup, resolve_event_timing, timing_bucket
 try:
     from calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing
 except ModuleNotFoundError:
@@ -702,10 +702,13 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
     ).fetchall()
     reaction_labels = reaction_label_lookup(
         conn, [(ticker, row[0], row[1]) for row in history_rows], as_of_date=as_of_date,
+        published={(ticker, earnings_dt.isoformat()): published_timing} if earnings_dt and published_timing else None,
     )
     history = []
     for day, timing, fy, fq, epa, epe, rva, rve, event_source in history_rows:
         label = reaction_labels.get((ticker, day))
+        if day == earnings_dt and published_timing:
+            timing = resolve_event_timing(timing, published_timing)
         history.append((day, label.timing if label else timing, fy, fq, epa, epe, rva, rve,
                         label.signed_realized_move_pct if label else None, event_source))
 
@@ -991,18 +994,6 @@ def apply_published_canonical(
     return kept, dropped
 
 
-def resolve_event_timing(
-    research_timing: str | None, published_timing: str | None, *, forecast: dict | None = None,
-) -> str:
-    """Choose a session before pricing; use scored evidence when other sources are silent."""
-    published = normalize_timing(published_timing)
-    if published != "unknown":
-        return published
-    if normalize_timing(research_timing) != "unknown":
-        return research_timing
-    return normalize_timing((forecast or {}).get("timing"))
-
-
 def _published_timing(
     published: dict[tuple[str, str], str] | set[tuple[str, str]] | None,
     ticker: str,
@@ -1177,6 +1168,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
     ).fetchall()
     reaction_labels = reaction_label_lookup(
         conn, [(row[0], row[1], row[2]) for row in event_rows], as_of_date=as_of_date,
+        published=published if isinstance(published, dict) else None,
     )
     unique_events = {}
     for row in event_rows:
@@ -1184,9 +1176,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
         rank = (timing_bucket(row[2]) != "unknown", row[4] is not None, row[6] is not None)
         if key not in unique_events or rank > unique_events[key][0]:
             unique_events[key] = (rank, row)
-    event_rows = [row for _, row in unique_events.values()]
-    rows = [(*row[:8], reaction_labels[(row[0], row[1])].signed_realized_move_pct
-             if (row[0], row[1]) in reaction_labels else None) for row in event_rows]
+    rows = [row[:8] for _, row in unique_events.values()]
 
     events = []
     skipped_no_ml = 0
@@ -1206,7 +1196,6 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
         eps_estimate,
         revenue_actual,
         revenue_estimate,
-        realized_move,
     ) in enumerate(rows, 1):
         # Drop revised/duplicate dates: keep only the canonical date chosen per
         # (ticker, fiscal quarter) by collapse_duplicate_earnings.
@@ -1215,10 +1204,10 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             continue
         earnings_iso = earnings_dt.isoformat()
         fc = ml_lookup.get((ticker, earnings_iso))
-        timing = resolve_event_timing(timing, _published_timing(published, ticker, earnings_iso), forecast=fc)
         label = reaction_labels.get((ticker, earnings_dt))
-        if label is not None:
-            timing = label.timing
+        timing = resolve_event_timing(
+            label.timing if label else timing, _published_timing(published, ticker, earnings_iso), forecast=fc,
+        )
         if ml_gate_drops_event(ticker, earnings_iso, today, ml_lookup, require_ml, published, timing):
             skipped_no_ml += 1
             continue
@@ -1250,7 +1239,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             # already-reported events. The calendar shows this (clearly marked
             # as the earnings-day reaction) instead of the live tick once a
             # reporter's date has passed. NULL for upcoming events.
-            "realized_move_pct": jsonable(realized_move),
+            "realized_move_pct": jsonable(label.signed_realized_move_pct) if label else None,
             "realized_target_protocol": label.target_protocol if label else None,
             "realized_label_source": label.label_source if label else None,
             "as_of_date": as_of_date.isoformat(),
