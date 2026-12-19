@@ -1,0 +1,30 @@
+{
+  "study": "optionless-t1-2027-h1",
+  "hypothesis": "The frozen Quantiv point forecast has lower mean absolute error than the calibrated four-report historical median for one-day-ahead forecasts without usable options.",
+  "bundle_id": "b593506618728c14a8bc13660fa7c6a373ba595566ee5bee01e59eed93083881",
+  "feature_protocol": "quantiv.earnings-causal.v2",
+  "target_protocol": "quantiv.session-reaction.v2",
+  "cohort": "optionless",
+  "horizon_calendar_days": 1,
+  "timezone": "America/New_York",
+  "first_event": "2027-01-01",
+  "last_event": "2027-06-30",
+  "checkpoint_utc": "2027-07-15T00:00:00Z",
+  "baseline": "hist_move_med_4q",
+  "multiplier": 0.746611177998,
+  "calibration_evidence_sha256": "cbd506c082063b48ec83a4a822a294c4313005ed1ec657a22d78314c4b5d0ee7",
+  "eligibility": "First signed monitoring record per symbol and event date for this bundle, independent of model role. Snapshot, scoring and recording must all be on the prior local calendar day, in order, after training exposure and before the event deadline. Require verified fresh inputs, matching known session, optionless cohort and no positive straddle.",
+  "outcome": "Absolute split- and dividend-adjusted close-to-close move across the announcement. Pair finite nonnegative point forecasts and frozen baselines with verified mature session labels. Count missing pairs and exclude them from both arms.",
+  "estimand": "Average of absolute calibrated baseline error minus absolute model error in percentage points, equally weighted by distinct matched event.",
+  "minimum_events": 200,
+  "minimum_issuers": 2,
+  "minimum_earnings_weeks": 12,
+  "bootstrap": {
+    "method": "Separate paired percentile resampling by issuer and Monday-Sunday earnings week. Use the wider envelope of the two 95% intervals.",
+    "draws": 5000,
+    "issuer_seed": 17,
+    "week_seed": 18
+  },
+  "decision": "Insufficient if any sample minimum is missed. Otherwise win if the envelope is strictly positive, loss if strictly negative, inconclusive if it includes zero.",
+  "publication": "One final analysis at the first successful verified publication on or after the checkpoint. Publish aggregate results for every verdict including an empty sample. Retry unavailable or invalid sources. Never replace the result, extend the window, refit or select a different model."
+}
