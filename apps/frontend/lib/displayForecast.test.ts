@@ -145,6 +145,21 @@ describe('display forecast helpers', () => {
 
 
 describe('upcoming ranked forecast contract', () => {
+  it.each(['straddle_implied', 'options_indicative'] as const)(
+    'preserves the published indicative %s estimate over raw chain inputs', (method) => {
+      const fields = {
+        earnings_date: '2099-01-27', display_forecast_pct: 0.121959,
+        display_forecast_method: method, options_status: 'indicative',
+        fallback_reason: 'quote_quality', iv_pct: 0.151138, straddle_pct: 0.119925,
+        ml_publication_status: 'held', em_ml_pct: 0.07,
+      } as const;
+      expect(resolveDisplayForecastCompat(fields)).toEqual({ pct: 0.121959, method });
+      expect(resolveDisplayForecastCompat({ ...fields, options_publication_status: 'held' }).pct).toBeNull();
+      expect(resolveDisplayForecastCompat({ ...fields, ml_publication_status: 'eligible' }))
+        .toEqual({ pct: 0.07, method: 'ml' });
+    },
+  );
+
   it.each(['historical', 'historical_prior', 'options_math', 'options_indicative'] as const)(
     'uses independent IV ahead of %s when ML is unavailable', (method) => {
       expect(resolveDisplayForecastCompat({

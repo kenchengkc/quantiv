@@ -167,6 +167,15 @@ export function resolveDisplayForecastCompat(
     return { pct: canonical, method: fields.display_forecast_method };
   }
 
+  // An indicative quote has already been screened for quality by the publisher.
+  if (
+    !optionsHeld && canonical != null && fields.options_status === 'indicative' &&
+    (fields.display_forecast_method === 'straddle_implied' ||
+      fields.display_forecast_method === 'options_indicative')
+  ) {
+    return { pct: canonical, method: fields.display_forecast_method };
+  }
+
   const iv = optionsHeld ? null :
     finiteDisplayForecast(fields.em_iv_pct) ?? finiteDisplayForecast(fields.iv_pct);
   if (iv != null) return { pct: iv, method: 'options_math' };
@@ -180,13 +189,8 @@ export function resolveDisplayForecastCompat(
     finiteDisplayForecast(fields.em_straddle_pct) ?? finiteDisplayForecast(fields.straddle_pct);
   if (straddle != null) return { pct: straddle, method: 'straddle_implied' };
 
-  if (
-    !optionsHeld && canonical != null &&
-    (fields.display_forecast_method === 'options_math' ||
-      fields.display_forecast_method === 'options_indicative' ||
-      fields.display_forecast_method === 'straddle_implied')
-  ) {
-    return { pct: canonical, method: fields.display_forecast_method };
+  if (!optionsHeld && canonical != null && fields.display_forecast_method === 'straddle_implied') {
+    return { pct: canonical, method: 'straddle_implied' };
   }
 
   const canonicalHistorical =
