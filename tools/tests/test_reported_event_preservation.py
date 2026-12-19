@@ -341,6 +341,7 @@ def test_reported_symbol_uses_iv_forecast_before_historical_median():
     assert expected["display_forecast_method"] == "options_math"
     assert expected["display_forecast_pct"] == pytest.approx(round(0.62145 * (10 / 365.0) ** 0.5, 6))
     assert expected["display_forecast_as_of"] == "2026-09-08"
+    assert expected["as_of_date"] == "2026-09-08"
     assert expected["options_status"] == "decision_eligible"
     assert expected["forecast_frozen"] is True
 

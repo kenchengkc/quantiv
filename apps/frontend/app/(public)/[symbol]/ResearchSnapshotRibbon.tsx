@@ -135,7 +135,7 @@ export default function ResearchSnapshotRibbon({
   modelHorizon,
 }: {
   evidence: unknown;
-  optionsDate: string;
+  optionsDate: string | null;
   earningsDate?: string | null;
   earningsTiming?: string | null;
   modelSnapshotDate?: string | null;
@@ -233,7 +233,7 @@ export default function ResearchSnapshotRibbon({
           icon={<Database size={13} />}
           label="Options snapshot"
           value={shortDate(optionsDate)}
-          detail="Frozen chain inputs"
+          detail={optionsDate ? 'Frozen chain inputs' : ''}
         />
         <SnapshotStage
           icon={<CalendarDays size={13} />}
@@ -245,7 +245,7 @@ export default function ResearchSnapshotRibbon({
           icon={<BrainCircuit size={13} />}
           label="Forecast model"
           value={modelLabel}
-          detail={`Inputs from ${shortDate(modelSnapshotDate ?? optionsDate)}`}
+          detail={modelSnapshotDate ? `Inputs from ${shortDate(modelSnapshotDate)}` : ''}
         />
         <SnapshotStage
           icon={<ShieldCheck size={13} />}

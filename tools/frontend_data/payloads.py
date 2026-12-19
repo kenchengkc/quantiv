@@ -512,6 +512,7 @@ def attach_frozen_event_forecasts(
     detail["expected_move"] = {
         "earnings_date": event_iso,
         "timing": fields.get("timing", (history_row or {}).get("timing")),
+        "as_of_date": fields.get("as_of_date"),
         "expiration": fields.get("expiry_date"),
         "dte": fields.get("days_to_expiry"),
         "lead_time_days": fields.get("lead_time_days"),
@@ -667,6 +668,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
             em = {
                 "earnings_date": earnings_dt.isoformat(),
                 "timing": earnings_timing,
+                "as_of_date": as_of_date.isoformat(),
                 "expiration": em_math_data["expiry_date"],
                 "dte": em_math_data["days_to_expiry"],
                 "lead_time_days": em_math_data["lead_time_days"],

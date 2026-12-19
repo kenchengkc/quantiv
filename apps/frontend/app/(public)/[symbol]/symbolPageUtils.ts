@@ -1,5 +1,27 @@
 import { finiteDisplayForecast } from '@/lib/displayForecast';
-import type { SymbolDetail } from './symbolPageTypes';
+import type { ExpectedMove, SymbolDetail } from './symbolPageTypes';
+
+export function optionObservationDate(
+  move: ExpectedMove,
+  data: SymbolDetail,
+  report?: NonNullable<SymbolDetail['earnings_history']>[number],
+): string | null {
+  if (!finiteDisplayForecast(move.straddle_pct)) return null;
+  if (move.as_of_date) return move.as_of_date;
+
+  // Older releases omitted the date on the headline. Only use a matching observation.
+  if (!move.expiration) return null;
+  if (move.forecast_frozen) {
+    return report?.implied_expiration === move.expiration && report.implied === move.straddle_pct
+      ? report.implied_as_of ?? null
+      : null;
+  }
+  const matchesChain = data.straddle_features.some((row) =>
+    row.expiration === move.expiration && row.dte === move.dte &&
+    row.atm_strike === move.atm_strike && row.em_straddle_pct === move.straddle_pct,
+  );
+  return matchesChain ? data.as_of_date : null;
+}
 
 /** A retained forecast ID can outlive the decision to publish that event's ML. */
 export function historicalMlForecast(row: NonNullable<SymbolDetail['earnings_history']>[number]): number | null {

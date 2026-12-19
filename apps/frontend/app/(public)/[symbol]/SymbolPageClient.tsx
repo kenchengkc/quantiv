@@ -49,7 +49,7 @@ import type {
   PredictionMode,
   SymbolDetail,
 } from './symbolPageTypes';
-import { historicalMlForecast, parseLocalDate } from './symbolPageUtils';
+import { historicalMlForecast, optionObservationDate, parseLocalDate } from './symbolPageUtils';
 
 const PREDICTION_INTERVAL_MS = 30_000;
 const EMPTY_LIVE_PREDICTION: LivePredictionState = {
@@ -939,7 +939,7 @@ export default function SymbolPage({
         {em && (em.em_ml_pct != null || em.straddle_pct != null) && (
           <ResearchSnapshotRibbon
             evidence={initialEvidence}
-            optionsDate={data.as_of_date}
+            optionsDate={optionObservationDate(em, data, reportedEvent)}
             earningsDate={earningsDate}
             earningsTiming={em.timing ?? data.next_earnings_timing}
             modelSnapshotDate={em.ml_snapshot_date}

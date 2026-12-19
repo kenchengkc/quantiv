@@ -153,6 +153,7 @@ def test_event_day_calendar_and_symbol_use_the_same_option_iv(
     assert event["em_iv_pct"] == expected_iv_move
     assert event["as_of_date"] == snapshot.isoformat()
     assert symbol["as_of_date"] == snapshot.isoformat()
+    assert symbol["expected_move"]["as_of_date"] == snapshot.isoformat()
     assert event["expiry_date"] == symbol["expected_move"]["expiration"] == "2026-10-30"
 
     # Exercise the same publication gate that stopped the real refresh.
