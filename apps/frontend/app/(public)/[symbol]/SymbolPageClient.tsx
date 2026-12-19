@@ -6,6 +6,8 @@ import { useParams, useRouter } from 'next/navigation';
 import SymbolResearchExport, { ComparableHistoryLink } from '@/components/SymbolResearchExport';
 import type { ComparableResearchContext } from '@/lib/comparableResearch';
 import { companyName } from '@/lib/companyNames';
+import { isLiveQuote, quoteAsOf, type QuoteTiming } from '@/lib/quoteCachePolicy';
+import { useQuoteExpiry } from '@/lib/useQuoteExpiry';
 import {
   daysUntilEarnings,
   localTodayIso,
@@ -197,17 +199,17 @@ function eventLabelFor(data: SymbolDetail, earningsDate: string | null): string 
  *  is honest about what the user is looking at. */
 function quoteSourceLabel(live: LivePrice | null, ticker: string, asOfDate: string): string {
   if (!live) return `Snapshot · ${asOfDate}`;
-  if (live.source === 'alpaca_iex') {
-    return live.session === 'premarket' || live.session === 'afterhours'
-      ? 'Live extended hours · IEX'
-      : 'Last quote · IEX';
+  const now = new Date();
+  if (isLiveQuote(live, now)) {
+    if (live.source === 'alpaca_iex') return 'Live extended hours · IEX';
+    if (live.source === 'finnhub' && live.marketOpen) return `Live · ${listingExchangeLabel(ticker)}`;
+    if (live.source === 'mixed') return 'Live · mixed venues';
   }
-  if (live.source === 'finnhub') {
-    const exchange = listingExchangeLabel(ticker);
-    return live.marketOpen ? `Live · ${exchange}` : `Last close · ${exchange}`;
+  if (live.quoteCloseDate) return `Close · ${live.quoteCloseDate}`;
+  if (live.quoteUpdatedAt != null && live.quoteUpdatedAt <= now.getTime()) {
+    return `As of · ${quoteAsOf(live.quoteUpdatedAt, now)}`;
   }
-  if (live.source === 'mixed') return 'Live · mixed venues';
-  return `As of ${asOfDate}`;
+  return 'Last quote · time unavailable';
 }
 
 function Reveal({
@@ -264,6 +266,7 @@ export default function SymbolPage({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(() => seededData === null);
   const [live, setLive] = useState<LivePrice | null>(null);
+  useQuoteExpiry(live?.quoteUpdatedAt);
   const [quoteReady, setQuoteReady] = useState(false);
   const [predictionMode, setPredictionMode] = useState<PredictionMode>('snapshot');
   const [livePrediction, setLivePrediction] = useState<LivePredictionState>(EMPTY_LIVE_PREDICTION);
@@ -396,19 +399,16 @@ export default function SymbolPage({
         if (!res.ok) return 0;
         const json = (await res.json()) as {
           pending?: number;
-          updated: string | null;
           source: 'finnhub' | 'alpaca_iex' | 'polygon_grouped' | 'mixed' | 'unavailable';
-          session?: 'premarket' | 'regular' | 'afterhours' | 'delayed' | 'closed';
           marketOpen?: boolean;
           quoteRefreshActive?: boolean;
-          data: Array<{
+          data: Array<QuoteTiming & {
             symbol: string;
             price: number | null;
             previousClose: number | null;
             change: number | null;
             changePct: number | null;
             source?: 'finnhub' | 'alpaca_iex' | 'polygon_grouped';
-            session?: 'premarket' | 'regular' | 'afterhours' | 'delayed' | 'closed';
           }>;
         };
         const open = json.marketOpen ?? true;
@@ -422,9 +422,10 @@ export default function SymbolPage({
             previousClose: tick.previousClose,
             change: tick.change,
             changePct: tick.changePct,
-            updated: json.updated,
+            quoteUpdatedAt: tick.quoteUpdatedAt,
+            quoteCloseDate: tick.quoteCloseDate,
             source: tick.source ?? json.source ?? 'unavailable',
-            session: tick.session ?? json.session,
+            session: tick.session,
             marketOpen: open,
           });
         }

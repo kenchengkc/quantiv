@@ -7,6 +7,8 @@ import { POPULAR_WEIGHT } from '@/lib/popular';
 import { companyName } from '@/lib/companyNames';
 import { useEnsureCompanyNames } from '@/lib/useCompanyNames';
 import { useTickerHover } from '@/components/TickerHoverCard';
+import { quoteAsOf, type QuoteTiming } from '@/lib/quoteCachePolicy';
+import { useQuoteExpiry } from '@/lib/useQuoteExpiry';
 import { CalendarGridSkeleton } from '@/components/EarningsGridSkeleton';
 import { useFitNowrapText } from '@/lib/useFitNowrapText';
 import {
@@ -305,11 +307,14 @@ function TickerRow({
     live?.realizedDate && live.realizedDate === ev.earnings_date
       ? live.realizedMovePct ?? null
       : null;
+  useQuoteExpiry(live?.quoteUpdatedAt);
   const reaction = resolveEarningsReactionDisplay({
     earningsDate: ev.earnings_date,
     timing: ev.timing,
     realizedMovePct: ev.realized_move_pct ?? realizedFromBackfill,
     liveChangePct: live?.changePct ?? null,
+    quoteUpdatedAt: live?.quoteUpdatedAt,
+    session: live?.session,
     quoteCloseDate: live?.quoteCloseDate ?? null,
   });
   const changePct = reaction.changePct;
@@ -319,6 +324,8 @@ function TickerRow({
   const arrow = flat ? '–' : up ? '▲' : '▼';
   const color = flat ? 'var(--ink-4)' : up ? 'var(--up)' : 'var(--down)';
   const moveTag = reaction.tag;
+  const asOf = moveTag === 'CLOSE' ? live?.quoteCloseDate :
+    moveTag === 'AS OF' && live?.quoteUpdatedAt != null ? quoteAsOf(live.quoteUpdatedAt) : null;
   const hover = useTickerHover(ev.ticker);
   return (
     <Link
@@ -395,7 +402,7 @@ function TickerRow({
                     marginLeft: 4,
                   }}
                 >
-                  {moveTag}
+                  {moveTag}{asOf && <span title={asOf}> {asOf.replace(/^\d{4}-/, '').replace('-', '/')}</span>}
                 </span>
               )}
             </div>
@@ -1075,15 +1082,14 @@ export default function EarningsGrid({
       pending?: number;
       marketOpen?: boolean;
       quoteRefreshActive?: boolean;
-      data: {
+      data: (QuoteTiming & {
         symbol: string;
         price: number | null;
         change: number | null;
         changePct: number | null;
-        quoteCloseDate?: string | null;
         realizedMovePct?: number | null;
         realizedDate?: string | null;
-      }[];
+      })[];
     };
     const fetchOnce = async (): Promise<{ pending: number; marketOpen: boolean; quoteRefreshActive: boolean }> => {
       // A busy earnings week exceeds the endpoint's per-request limit. Read
@@ -1102,7 +1108,8 @@ export default function EarningsGrid({
               next[t.symbol] = {
                 change: t.price !== null ? t.change : prevEntry?.change ?? null,
                 changePct: t.price !== null ? t.changePct : prevEntry?.changePct ?? null,
-                // Clear the closing-session marker when a new rolling quote lands.
+                session: t.price !== null ? t.session : prevEntry?.session,
+                quoteUpdatedAt: t.price !== null ? t.quoteUpdatedAt : prevEntry?.quoteUpdatedAt,
                 quoteCloseDate: t.price !== null ? t.quoteCloseDate ?? null : prevEntry?.quoteCloseDate ?? null,
                 realizedMovePct: t.realizedMovePct ?? prevEntry?.realizedMovePct ?? null,
                 realizedDate: t.realizedDate ?? prevEntry?.realizedDate ?? null,

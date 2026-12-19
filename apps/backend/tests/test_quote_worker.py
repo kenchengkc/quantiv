@@ -1,8 +1,11 @@
 from datetime import datetime
+import json
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
+import httpx
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -265,6 +268,27 @@ async def test_cursor_checkpoint_requires_lease_and_is_owner_guarded():
         assert lease_key == LEASE_KEY
         assert owner == worker.lease_owner
         assert cursor == 42
+    finally:
+        await _close_test_worker(worker)
+
+
+@pytest.mark.asyncio
+async def test_provider_time_stays_with_the_price_across_cache_writes(monkeypatch):
+    worker = _worker(batch_writes=True)
+    worker.lease_event.set()
+    try:
+        response = httpx.Response(200, json={"c": 100, "pc": 99, "t": 1779973200})
+        monkeypatch.setattr(worker.http, "get", AsyncMock(return_value=response))
+        tick = await worker.fetch_quote("AAPL")
+        assert tick["quoteUpdatedAt"] == 1779973200000
+
+        await worker.handle_ws_message(json.dumps({
+            "type": "trade",
+            "data": [{"s": "AAPL", "p": 101, "t": 1779973200123}],
+        }))
+        cached = json.loads(worker.pending_quotes["quote:AAPL"])
+        assert cached["tick"]["price"] == 101
+        assert cached["tick"]["quoteUpdatedAt"] == 1779973200123
     finally:
         await _close_test_worker(worker)
 

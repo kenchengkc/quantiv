@@ -16,7 +16,7 @@ import {
   classifyRailwayOwnership,
   type RailwayOwnershipState,
 } from '@/lib/quoteWorkerLease';
-import { enrichQuoteTick } from '@/lib/quoteTick';
+import { enrichQuoteTick, type QuoteTick as Tick } from '@/lib/quoteTick';
 import { parseMarketSymbol, type MarketSymbol } from '@/lib/marketSymbol';
 
 // Quote refresh controller triggered by the Cloudflare scheduler. Railway owns
@@ -66,14 +66,6 @@ if redis.call("GET", KEYS[1]) == ARGV[1] then
 end
 return 0
 `;
-
-type Tick = {
-  symbol: string;
-  price: number | null;
-  previousClose: number | null;
-  change: number | null;
-  changePct: number | null;
-};
 
 /** Cache envelope stored in Upstash under `quote:SYMBOL`. The two new
  *  fields (source, session) are additive — older readers that destructure
@@ -240,12 +232,13 @@ async function fetchQuote(symbol: MarketSymbol, apiKey: string): Promise<Tick | 
   const url = `https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${apiKey}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) return null;
-  const json = (await res.json()) as { c?: number; pc?: number; d?: number; dp?: number };
+  const json = (await res.json()) as { t?: number; c?: number; pc?: number; d?: number; dp?: number };
   const price = typeof json.c === 'number' && json.c > 0 ? json.c : null;
   if (price === null) return null;
   return {
     symbol,
     price,
+    quoteUpdatedAt: typeof json.t === 'number' && json.t > 0 ? json.t * 1000 : null,
     previousClose: typeof json.pc === 'number' && json.pc > 0 ? json.pc : null,
     change: typeof json.d === 'number' ? json.d : null,
     changePct: typeof json.dp === 'number' ? json.dp / 100 : null,

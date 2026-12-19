@@ -1363,6 +1363,15 @@ tr:hover .qv-m-sticky-cell {
   .qv-detail-hero-grid {
     gap: 18px !important;
   }
+  .qv-detail-quote {
+    grid-template-columns: auto 1fr !important;
+    row-gap: 4px;
+  }
+  .qv-detail-quote > :last-child {
+    grid-column: 1 / -1;
+    justify-self: start !important;
+    text-align: left !important;
+  }
   .qv-detail-hero-right {
     border-left: none !important;
     padding-left: 0 !important;

@@ -35,6 +35,7 @@ type CachedQuote = {
   tick: Tick;
   source?: 'polygon_grouped';
   session?: 'delayed' | 'closed';
+  sessionDate: string;
 };
 
 function publicDir(): string {
@@ -181,6 +182,7 @@ export async function GET(req: NextRequest) {
         at: now,
         tick: { price: latest.close, previousClose: prior ? prior.close : null },
         source: 'polygon_grouped',
+        sessionDate: sessions.latest.date,
         session,
       };
       // Seven days covers long weekends and a missed post-close run.

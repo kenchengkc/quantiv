@@ -806,9 +806,12 @@ class QuoteWorker:
         change_pct_raw = (
             body.get("dp") if isinstance(body.get("dp"), (int, float)) else None
         )
+        # REST reports seconds. WebSocket trades already use milliseconds.
+        timestamp = body.get("t")
         return {
             "symbol": symbol,
             "price": float(price),
+            "quoteUpdatedAt": timestamp * 1000 if isinstance(timestamp, int) and timestamp > 0 else None,
             "previousClose": float(previous_close) if previous_close else None,
             "change": float(change) if change is not None else None,
             "changePct": float(change_pct_raw) / 100
@@ -1060,20 +1063,23 @@ class QuoteWorker:
         rows = payload.get("data")
         if not isinstance(rows, list):
             return
-        latest: dict[str, float] = {}
+        latest: dict[str, tuple[float, int | None]] = {}
         for row in rows:
             if not isinstance(row, dict):
                 continue
             symbol = normalize_symbol(row.get("s"))
             price = row.get("p")
             if symbol and isinstance(price, (int, float)) and price > 0:
-                latest[symbol] = float(price)
-        for symbol, price in latest.items():
+                timestamp = row.get("t")
+                updated_at = timestamp if isinstance(timestamp, int) and timestamp > 0 else None
+                latest[symbol] = (float(price), updated_at)
+        for symbol, (price, updated_at) in latest.items():
             pc = self.state.previous_close.get(symbol)
             change = price - pc if pc and pc > 0 else None
             tick = {
                 "symbol": symbol,
                 "price": price,
+                "quoteUpdatedAt": updated_at,
                 "previousClose": pc,
                 "change": change,
                 "changePct": change / pc if change is not None and pc else None,

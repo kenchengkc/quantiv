@@ -45,6 +45,7 @@ for (const firstBatch of ['success', 'failure', 'delayed']) {
         marketOpen: true, quoteRefreshActive: true, pending: 0,
         data: symbols.slice(0, 400).map((symbol) => ({
           symbol, price: 101.23, change: 1.23, changePct: 0.0123,
+          session: 'regular', quoteUpdatedAt: Date.parse('2026-10-26T15:00:00Z'),
         })),
       } });
     });

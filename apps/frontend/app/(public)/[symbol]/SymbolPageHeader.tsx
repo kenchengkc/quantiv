@@ -910,6 +910,7 @@ export function DetailHero({
           </div>
 
           <div
+            className="qv-detail-quote"
             aria-busy={quotePending}
             aria-label={quotePending ? 'Loading live quote' : undefined}
             style={{
@@ -963,7 +964,6 @@ export function DetailHero({
                     color: 'var(--ink-4)',
                     letterSpacing: '0.14em',
                     textTransform: 'uppercase',
-                    whiteSpace: 'nowrap',
                   }}
                 >
                   {quoteLabel}

@@ -31,6 +31,31 @@ function forecastFixtureSymbol(): string | null {
   return fixture?.replace(/\.json$/, "") ?? null;
 }
 
+test("a cached price keeps its date on narrow screens until its own quote refreshes", async ({ page }) => {
+  const symbol = forecastFixtureSymbol();
+  if (!symbol) throw new Error("Missing ticker fixture");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const now = new Date("2026-12-22T15:30:00Z");
+  await page.clock.setFixedTime(now);
+  let fresh = false;
+  await page.route("**/api/stocks/batch-price?*", (route) => route.fulfill({ json: {
+    updated: now.toISOString(), marketOpen: true, quoteRefreshActive: true, pending: fresh ? 0 : 1,
+    data: [{
+      symbol, price: 44, previousClose: 40, change: 4, changePct: 0.1,
+      source: "finnhub", session: "regular",
+      quoteCloseDate: fresh ? null : "2026-12-18",
+      quoteUpdatedAt: fresh ? now.getTime() : Date.parse("2026-12-18T20:57:00Z"),
+    }],
+  } }));
+  await page.goto(`/${symbol}`);
+  const quote = page.locator(".qv-detail-quote");
+  await expect(quote).toContainText("Close · 2026-12-18");
+  expect(await quote.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  fresh = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(quote).toContainText("Live ·");
+});
+
 test("a same-date change from before open to after close retires the ticker forecast and live requests", async ({
   page, baseURL,
 }) => {

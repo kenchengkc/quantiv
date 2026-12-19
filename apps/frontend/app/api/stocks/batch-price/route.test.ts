@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cachedQuoteCloseDate,
   isFreshMemoryQuote,
+  isLiveQuote,
   isUsableSharedQuote,
 } from "../../../../lib/quoteCachePolicy";
 
@@ -17,6 +18,30 @@ const cached = {
 };
 
 describe("batch quote cache policy", () => {
+  it("requires a fresh, session-appropriate timestamp for each symbol", () => {
+    const now = new Date('2026-12-22T15:30:00Z');
+    const live = { quoteUpdatedAt: now.getTime(), session: 'regular' as const };
+    expect(isLiveQuote(live, now)).toBe(true);
+    expect(isLiveQuote(live, new Date(now.getTime() + 60_000))).toBe(false);
+    expect(isLiveQuote(live, new Date(now.getTime() - 1))).toBe(false);
+    expect(isLiveQuote({ ...live, session: 'premarket' }, now)).toBe(false);
+    expect(isLiveQuote({ session: 'regular' }, now)).toBe(false);
+    const end = new Date('2026-12-22T22:00:00Z');
+    expect(isLiveQuote({ session: 'afterhours', quoteUpdatedAt: end.getTime() - 1 }, end)).toBe(false);
+  });
+
+  it('does not assign a new cache write date to an older or undated trade', () => {
+    const entry = {
+      source: 'finnhub', session: 'regular', sessionDate: '2026-12-22',
+      at: Date.parse('2026-12-22T21:00:00Z'),
+    };
+    for (const quoteUpdatedAt of [Date.parse('2026-12-18T20:57:00Z'), null]) {
+      const tick = { ...cached.tick, quoteUpdatedAt };
+      expect(cachedQuoteCloseDate({ ...entry, tick }, entry.at)).toBeNull();
+      expect(cachedQuoteCloseDate({ ...entry, tick, sessionDate: undefined }, entry.at)).toBeNull();
+    }
+  });
+
   it("expires process-memory entries after five seconds", () => {
     expect(isFreshMemoryQuote(1_000, 5_999)).toBe(true);
     expect(isFreshMemoryQuote(1_000, 6_000)).toBe(false);
@@ -49,6 +74,13 @@ describe("cached closing quote provenance", () => {
 
   it('supports older explicitly regular Finnhub envelopes without sessionDate', () => {
     expect(cachedQuoteCloseDate({ ...close, sessionDate: undefined }, now)).toBe('2026-09-23');
+  });
+
+  it('dates grouped bars only from an explicit completed session', () => {
+    const grouped = { at: now, source: 'polygon_grouped', session: 'closed' };
+    expect(cachedQuoteCloseDate(grouped, now)).toBeNull();
+    expect(cachedQuoteCloseDate({ ...grouped, sessionDate: '2026-09-23' }, now)).toBe('2026-09-23');
+    expect(cachedQuoteCloseDate({ ...grouped, sessionDate: '2026-09-24' }, now)).toBeNull();
   });
 
   it.each([

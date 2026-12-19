@@ -119,6 +119,8 @@ test.describe('earnings calendar reaction labels', () => {
             previousClose: 100,
             change: 10,
             changePct: 0.1,
+            session: 'afterhours',
+            quoteUpdatedAt: PINNED.getTime(),
           })),
         },
       });

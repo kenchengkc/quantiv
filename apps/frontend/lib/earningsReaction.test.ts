@@ -44,6 +44,7 @@ describe('earningsReaction', () => {
       timing: 'before_market_open',
       realizedMovePct: 0.04,
       liveChangePct: 0.018,
+      session: 'regular', quoteUpdatedAt: oneMinuteBeforeClose.getTime(),
       now: oneMinuteBeforeClose,
     });
     expect(out).toEqual({ changePct: 0.018, tag: 'LIVE' });
@@ -59,6 +60,7 @@ describe('earningsReaction', () => {
       timing: 'amc',
       realizedMovePct: 0.05,
       liveChangePct: 0.02,
+      session: 'afterhours', quoteUpdatedAt: friAfterClose.getTime(),
       now: friAfterClose,
     });
     expect(out).toEqual({ changePct: 0.02, tag: 'LIVE' });
@@ -100,6 +102,7 @@ describe('earningsReaction', () => {
       timing: 'before_market_open',
       realizedMovePct: null,
       liveChangePct: -0.0208,
+      quoteCloseDate: '2026-06-01',
       now: reportDayAfterClose,
     });
     expect(out).toEqual({ changePct: -0.0208, tag: 'CLOSE' });
@@ -117,6 +120,7 @@ describe('earningsReaction', () => {
         timing: 'amc',
         realizedMovePct: null,
         liveChangePct: 0.07,
+        quoteCloseDate: '2026-06-01',
         now: realizationDayAfterClose,
       }),
     ).toEqual({ changePct: 0.07, tag: 'CLOSE' });
@@ -164,6 +168,7 @@ describe('earningsReaction', () => {
         timing: 'amc',
         realizedMovePct: null,
         liveChangePct: 0.03,
+        quoteCloseDate: '2026-05-29',
         now: saturday,
       }),
     ).toEqual({ changePct: 0.03, tag: 'CLOSE' });
@@ -220,9 +225,21 @@ describe('earningsReaction', () => {
   });
 
 
+  it('dates an older close during a later trading session without treating it as a reaction', () => {
+    const quote = {
+      earningsDate: '2026-12-22', timing: 'amc', liveChangePct: 0.1,
+      quoteUpdatedAt: Date.parse('2026-12-18T20:57:00Z'), session: 'regular' as const,
+      quoteCloseDate: '2026-12-18', now: new Date('2026-12-22T15:30:00Z'),
+    };
+    expect(resolveEarningsReactionDisplay(quote)).toEqual({ changePct: 0.1, tag: 'CLOSE' });
+    expect(resolveEarningsReactionDisplay({ ...quote, earningsDate: '2026-12-21', timing: 'bmo' }))
+      .toEqual({ changePct: null, tag: null });
+  });
+
   it('keeps the existing LIVE label during the same-day quote settle window', () => {
     expect(resolveEarningsReactionDisplay({
       earningsDate: '2026-09-23', timing: 'bmo', liveChangePct: -0.034,
+      session: 'regular', quoteUpdatedAt: Date.parse('2026-09-23T20:29:55Z'),
       quoteCloseDate: '2026-09-23', now: new Date('2026-09-23T20:30:00Z'),
     })).toEqual({ changePct: -0.034, tag: 'LIVE' });
   });

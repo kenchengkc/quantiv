@@ -10,6 +10,7 @@ import {
 } from '@/lib/marketHours';
 import {
   cachedQuoteCloseDate,
+  FRESH_QUOTE_TTL_MS,
   isFreshMemoryQuote,
   isUsableSharedQuote,
 } from '@/lib/quoteCachePolicy';
@@ -18,7 +19,7 @@ import {
   writeQuoteInterest,
   type InterestContext,
 } from '@/lib/quoteInterest';
-import { enrichQuoteTick } from '@/lib/quoteTick';
+import { enrichQuoteTick, type QuoteTick as Tick } from '@/lib/quoteTick';
 import { MAX_QUOTE_BATCH_SYMBOLS } from '@/lib/earningsQuoteRequest';
 import { enforceRateLimit, PUBLIC_RATE_LIMITS } from '@/lib/rateLimit';
 
@@ -29,20 +30,11 @@ export const revalidate = 0;
 // `quote:{SYM}` keys and the Vercel cron is its lease-aware fallback. This
 // route serves the shared cache and records which symbols users are viewing
 // so the worker can prioritize them.
-const FRESH_TTL_MS = 60_000;
 const BATCH_PRICE_HEADERS = {
   // Shared quote data is already normalized through Upstash; this tiny edge
   // window only absorbs bursts without letting live prices sit stale for a
   // full minute like the former blanket /api rule did.
   'Cache-Control': 'public, max-age=0, s-maxage=5, stale-while-revalidate=10',
-};
-
-type Tick = {
-  symbol: string;
-  price: number | null;
-  previousClose: number | null;
-  change: number | null;
-  changePct: number | null;
 };
 
 /** Cache envelope — must stay in sync with the writer at
@@ -354,7 +346,7 @@ export async function GET(req: NextRequest) {
   });
 
   // `pending` is the count of symbols whose Upstash entry is missing OR
-  // staler than FRESH_TTL_MS during an active refresh window. Clients use
+  // staler than FRESH_QUOTE_TTL_MS during an active refresh window. Clients use
   // this to decide whether to poll faster — they'll see the count drop as
   // the cron's next rotation lands fresh ticks.
   const refreshableSymbols =
@@ -364,7 +356,7 @@ export async function GET(req: NextRequest) {
     if (!isRefreshable(sym)) return acc;
     const entry = cache.get(sym) ?? null;
     if (!entry) return acc + 1;
-    if (now - entry.at >= FRESH_TTL_MS) return acc + 1;
+    if (now - entry.at >= FRESH_QUOTE_TTL_MS) return acc + 1;
     return acc;
   }, 0);
 

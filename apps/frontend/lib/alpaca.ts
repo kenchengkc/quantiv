@@ -22,6 +22,7 @@
 // Docs: https://docs.alpaca.markets/reference/stocksnapshots-1
 
 import { etDateIso } from './marketHours';
+import type { QuoteTick } from './quoteTick';
 import { parseMarketSymbol } from './marketSymbol';
 
 const BASE_URL = 'https://data.alpaca.markets';
@@ -33,15 +34,7 @@ const BASE_URL = 'https://data.alpaca.markets';
  *  carryover at 08:05 ET, or a sparse-volume name with no recent print). */
 const MAX_TICK_STALENESS_MS = 10 * 60 * 1000;
 
-/** Mirrors the Tick shape used by refresh-prices and batch-price routes.
- *  Kept inline here so this file has no cross-route dependency. */
-export type Tick = {
-  symbol: string;
-  price: number | null;
-  previousClose: number | null;
-  change: number | null;
-  changePct: number | null;
-};
+export type Tick = QuoteTick;
 
 interface AlpacaQuote {
   /** Bid price */
@@ -275,8 +268,10 @@ export async function fetchExtendedHoursSnapshot(
     const quote = snap.latestQuote;
 
     let price: number | null = null;
+    let quoteUpdatedAt: number | null = null;
     if (trade && isFresh(trade.t, nowMs) && trade.p > 0) {
       price = trade.p;
+      quoteUpdatedAt = Date.parse(trade.t);
     } else if (
       quote &&
       isFresh(quote.t, nowMs) &&
@@ -284,6 +279,7 @@ export async function fetchExtendedHoursSnapshot(
       quote.ap > 0
     ) {
       price = (quote.bp + quote.ap) / 2;
+      quoteUpdatedAt = Date.parse(quote.t);
     }
 
     if (price == null) continue;
@@ -294,7 +290,7 @@ export async function fetchExtendedHoursSnapshot(
       previousClose != null && previousClose > 0
         ? (price - previousClose) / previousClose
         : null;
-    out.set(symbol, { symbol, price, previousClose, change, changePct });
+    out.set(symbol, { symbol, price, quoteUpdatedAt, previousClose, change, changePct });
   }
   return out;
 }

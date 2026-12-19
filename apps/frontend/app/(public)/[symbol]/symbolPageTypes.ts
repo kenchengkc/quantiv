@@ -1,4 +1,5 @@
 import type { DisplayForecastFields } from '@/lib/displayForecast';
+import type { QuoteTiming } from '@/lib/quoteCachePolicy';
 
 export interface Straddle {
   expiration: string;
@@ -168,15 +169,13 @@ export interface SymbolDetail {
   provider_signal_score?: number | null;
 }
 
-export interface LivePrice {
+export interface LivePrice extends QuoteTiming {
   symbol: string;
   price: number | null;
   previousClose: number | null;
   change: number | null;
   changePct: number | null;
-  updated: string | null;
   source: 'finnhub' | 'alpaca_iex' | 'polygon_grouped' | 'mixed' | 'unavailable';
-  session?: 'premarket' | 'regular' | 'afterhours' | 'delayed' | 'closed';
   marketOpen: boolean;
 }
 

@@ -2,6 +2,8 @@
 export type QuoteTick = {
   symbol: string;
   price: number | null;
+  /** Provider timestamp in milliseconds, independent of the cache write. */
+  quoteUpdatedAt?: number | null;
   previousClose: number | null;
   change: number | null;
   changePct: number | null;

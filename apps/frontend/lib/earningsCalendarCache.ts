@@ -1,14 +1,15 @@
 /** Persist earnings-calendar week JSON + live quotes across back/forward
  *  navigations and full reloads (module-level Maps alone are wiped on reload). */
 
+import type { QuoteTiming } from './quoteCachePolicy';
+
 const LIVE_KEY = 'quantiv:earnings:live';
 const WEEK_PREFIX = 'quantiv:earnings:week:';
 const MAX_WEEK_ENTRIES = 3;
 
-export type CachedLiveQuote = {
+export type CachedLiveQuote = QuoteTiming & {
   change: number | null;
   changePct: number | null;
-  quoteCloseDate?: string | null;
   realizedMovePct?: number | null;
   realizedDate?: string | null;
 };

@@ -10,15 +10,16 @@
  *   Today BMO — through report-day regular close
  *   Today AMC — through next trading day's regular close (weekends/holidays skipped)
  *
- * Close — same quote as LIVE but shown when the market is closed or quotes
- *   are no longer refreshing (weekends/holidays, after 17:00 ET IEX cutoff).
+ * Close — dated provisional regular close. Other stale quotes show their
+ *   capture time only while the reaction window is still open.
  */
 import MARKET_SESSIONS from '../../../config/market_sessions.json';
-import { areEarningsQuotesLive, etDateIso, hasRegularClosePassedET } from './marketHours';
+import { etDateIso, hasRegularClosePassedET } from './marketHours';
+import { isLiveQuote, type QuoteTiming } from './quoteCachePolicy';
 
 export type EarningsTimingBucket = 'bmo' | 'amc' | 'unknown';
 
-export type EarningsReactionTag = 'REALIZED' | 'LIVE' | 'CLOSE';
+export type EarningsReactionTag = 'REALIZED' | 'LIVE' | 'CLOSE' | 'AS OF';
 
 export type EarningsReactionDisplay = {
   changePct: number | null;
@@ -133,12 +134,11 @@ export function shouldPollLiveQuote(
   );
 }
 
-export function resolveEarningsReactionDisplay(args: {
+export function resolveEarningsReactionDisplay(args: QuoteTiming & {
   earningsDate: string;
   timing?: string;
   realizedMovePct?: number | null;
   liveChangePct?: number | null;
-  quoteCloseDate?: string | null;
   now?: Date;
 }): EarningsReactionDisplay {
   const {
@@ -172,9 +172,14 @@ export function resolveEarningsReactionDisplay(args: {
     earningsDate > today ||
     !complete ||
     isRealizedPending(earningsDate, timing, realizedMovePct, now);
-  if (showQuote && liveChangePct != null) {
-    const tag: EarningsReactionTag = areEarningsQuotesLive(now) ? 'LIVE' : 'CLOSE';
-    return { changePct: liveChangePct, tag };
+  if (showQuote && liveChangePct != null && Number.isFinite(liveChangePct)) {
+    if (isLiveQuote(args, now)) return { changePct: liveChangePct, tag: 'LIVE' };
+    if (quoteCloseDate && (!complete || quoteCloseDate === today)) {
+      return { changePct: liveChangePct, tag: 'CLOSE' };
+    }
+    if (!complete && args.quoteUpdatedAt != null && args.quoteUpdatedAt <= now.getTime()) {
+      return { changePct: liveChangePct, tag: 'AS OF' };
+    }
   }
 
   return { changePct: null, tag: null };
