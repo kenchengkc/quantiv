@@ -24,6 +24,7 @@ describe('scenarioInputs', () => {
 
   it('still uses current spot for a pending event', () => {
     expect(scenarioInputs({ ...frozen, forecast_frozen: false }, 240)?.spot).toBe(240);
+    expect(scenarioInputs({ ...frozen, forecast_frozen: false }, null)).toBeNull();
   });
 });
 

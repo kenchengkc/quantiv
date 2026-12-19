@@ -5,12 +5,14 @@ import {
   type CohortEvent,
 } from './researchCohort';
 import { readPublicJson } from './researchSnapshot.server';
+import { researchReports } from './retainedResearch.server';
 import {
   buildComparableResearchDefinition,
   type ComparableResearchContext,
 } from './comparableResearch';
 
 type HistoricalUniverse = {
+  source?: { transformation_version?: string };
   events?: CohortEvent[];
 };
 
@@ -26,7 +28,7 @@ export function buildComparableResearchContext(
   if (!definition) return null;
 
   const universe = readPublicJson<HistoricalUniverse>('research-history.json');
-  const rows = Array.isArray(universe?.events) ? universe.events : [];
+  const rows = researchReports(universe?.events ?? [], universe?.source?.transformation_version);
   if (rows.length === 0) {
     return { ...definition, summary: null };
   }

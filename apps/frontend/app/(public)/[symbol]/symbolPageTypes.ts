@@ -108,6 +108,8 @@ export interface SymbolDetail {
   symbol: string;
   as_of_date: string;
   spot_price: number | null;
+  spot_price_source?: string | null;
+  spot_price_as_of?: string | null;
   expected_move?: ExpectedMove | null;
   straddle_features: Straddle[];
   earnings_history?: Array<{
@@ -186,9 +188,9 @@ export interface LivePredictionResponse {
   symbol: string;
   horizon_days: number;
   em_ml_pct: number;
-  em_ml_abs: number;
+  em_ml_abs: number | null;
   quantiles: Record<string, number>;
-  spot_used: number;
+  spot_used: number | null;
   feature_snapshot_date: string | null;
   earnings_date: string | null;
   source: 'computed' | 'cached' | 'nightly_fallback';

@@ -2,6 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { PredictRequestSchema, buildNightlyFallbackPayload } from './_shared';
 
 describe('ML nightly fallback payload', () => {
+  it('requires a real price before scaling a nightly move into dollars', () => {
+    const req = PredictRequestSchema.parse({ symbol: 'TEST', horizon_days: 7 });
+    const nightly = { spot_price: 70, straddle_features: [{ atm_strike: 70 }],
+      expected_move: { model_horizon: 7, em_ml_pct: 0.1 } };
+    expect(buildNightlyFallbackPayload(req, nightly, 'offline'))
+      .toMatchObject({ spot_used: null, em_ml_abs: null, em_ml_pct: 0.1 });
+    expect(buildNightlyFallbackPayload({ ...req, spot_override: 65 }, nightly, 'offline'))
+      .toMatchObject({ spot_used: 65, em_ml_abs: 6.5 });
+  });
+
   it.each([
     { earnings_date: '2027-01-06', model_horizon: 7 },
     { earnings_date: '2026-09-30', model_horizon: 19 },

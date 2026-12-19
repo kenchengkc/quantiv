@@ -12,13 +12,16 @@ export function optionObservationDate(
   // Older releases omitted the date on the headline. Only use a matching observation.
   if (!move.expiration) return null;
   if (move.forecast_frozen) {
-    return report?.implied_expiration === move.expiration && report.implied === move.straddle_pct
+    return report?.implied_expiration === move.expiration &&
+      (report.implied === move.straddle_pct ||
+        (move.straddle_abs != null && report.implied_straddle_abs === move.straddle_abs && report.implied_atm_strike === move.atm_strike))
       ? report.implied_as_of ?? null
       : null;
   }
   const matchesChain = data.straddle_features.some((row) =>
     row.expiration === move.expiration && row.dte === move.dte &&
-    row.atm_strike === move.atm_strike && row.em_straddle_pct === move.straddle_pct,
+    row.atm_strike === move.atm_strike && (row.em_straddle_pct === move.straddle_pct ||
+      (move.straddle_abs != null && row.straddle_mid === move.straddle_abs)),
   );
   return matchesChain ? data.as_of_date : null;
 }

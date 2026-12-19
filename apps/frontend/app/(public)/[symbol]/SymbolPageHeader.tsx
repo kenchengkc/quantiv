@@ -605,7 +605,7 @@ function HeroSpark({
   loading,
 }: {
   ticker: string;
-  up: boolean;
+  up: boolean | null;
   bars: SparkBar[] | null;
   loading: boolean;
 }) {
@@ -649,7 +649,7 @@ function HeroSpark({
     pts.map((p) => `L ${p.x * 100},${p.y * 36}`).join(' ') +
     ' L 100 36 Z';
   const isReal = !!bars && bars.length >= 2;
-  const stroke = isReal ? (up ? 'var(--up)' : 'var(--down)') : 'var(--ink-4)';
+  const stroke = isReal && up != null ? (up ? 'var(--up)' : 'var(--down)') : 'var(--ink-4)';
   return (
     <svg
       viewBox="0 0 100 36"
@@ -765,9 +765,9 @@ export function DetailHero({
 }: {
   ticker: string;
   symbol: string;
-  spot: number;
-  change: number;
-  changePct: number;
+  spot: number | null;
+  change: number | null;
+  changePct: number | null;
   quotePending: boolean;
   emPct: number | null;
   emMethod: DisplayForecastMethod | null;
@@ -784,11 +784,11 @@ export function DetailHero({
   backLabel: string;
   onToast: (msg: string) => void;
 }) {
-  const flat =
+  const hasChange = change != null && changePct != null;
+  const flat = hasChange &&
     Math.round(change * 100) / 100 === 0 &&
     Math.round(changePct * 10000) / 10000 === 0;
-  const up = !flat && change >= 0;
-  const sparkUp = up;
+  const up = hasChange ? !flat && change >= 0 : null;
   const sparkCaption = (() => {
     if (intradayLoading) return 'IEX bars loading';
     if (!intradayBars || intradayBars.length < 2) return 'IEX bars unavailable';
@@ -803,8 +803,8 @@ export function DetailHero({
       : `IEX · latest session · ${dateLabel}`;
   })();
   const hasForecast = emPct != null && Number.isFinite(emPct) && emPct > 0;
-  const lower = hasForecast ? spot * (1 - emPct) : null;
-  const upper = hasForecast ? spot * (1 + emPct) : null;
+  const lower = hasForecast && spot != null ? spot * (1 - emPct) : null;
+  const upper = hasForecast && spot != null ? spot * (1 + emPct) : null;
   const forecastLabel = displayForecastLabel(emMethod);
   const forecastSource =
     emMethod === 'ml'
@@ -928,21 +928,22 @@ export function DetailHero({
                     letterSpacing: '-0.02em',
                   }}
                 >
-                  ${spot.toFixed(2)}
+                  {spot == null ? '—' : `$${spot.toFixed(2)}`}
                 </span>
                 <span
                   className="mono tnum"
                   style={{
                     fontSize: 13,
-                    color: flat
+                    color: !hasChange || flat
                       ? 'var(--ink-4)'
                       : up
                         ? 'var(--up)'
                         : 'var(--down)',
                   }}
                 >
-                  {flat ? '–' : up ? '▲' : '▼'} {Math.abs(change).toFixed(2)} (
-                  {(Math.abs(changePct) * 100).toFixed(2)}%)
+                  {hasChange
+                    ? `${flat ? '–' : up ? '▲' : '▼'} ${Math.abs(change).toFixed(2)} (${(Math.abs(changePct) * 100).toFixed(2)}%)`
+                    : '—'}
                 </span>
                 <span
                   title={quoteLabel}
@@ -965,7 +966,7 @@ export function DetailHero({
             <div style={{ height: 42 }}>
               <HeroSpark
                 ticker={symbol}
-                up={sparkUp}
+                up={up}
                 bars={intradayBars}
                 loading={intradayLoading}
               />
@@ -1018,7 +1019,7 @@ export function DetailHero({
                     }}
                   >
                     {changePct == null
-                      ? '--'
+                      ? '—'
                       : `${changePct >= 0 ? '+' : ''}${(changePct * 100).toFixed(2)}%`}
                   </span>
                 </>

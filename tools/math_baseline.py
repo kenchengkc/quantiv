@@ -119,7 +119,7 @@ def compute_atm_straddle_pct(conn: duckdb.DuckDBPyConnection, ticker: str, as_of
         'earnings_dt': earnings_dt.isoformat(),
         'expiry_date': expiry_date.isoformat(),
         'days_to_expiry': days_to_expiry,
-        'estimated_spot': float(estimated_spot),
+        'estimated_spot': estimated_spot,
         'atm_strike': float(atm_strike),
         'call_mid': float(call_mid),
         'put_mid': float(put_mid),

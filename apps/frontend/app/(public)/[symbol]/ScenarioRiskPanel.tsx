@@ -4,7 +4,7 @@ import { AlertTriangle } from 'lucide-react';
 import { finiteDisplayForecast } from '@/lib/displayForecast';
 import type { ExpectedMove } from './symbolPageTypes';
 
-export function scenarioInputs(em: ExpectedMove, currentSpot: number) {
+export function scenarioInputs(em: ExpectedMove, currentSpot: number | null) {
   if (!em.expiration || (em.earnings_date && em.expiration < em.earnings_date)) return null;
   if (em.forecast_frozen && (!em.earnings_date || !em.as_of_date || em.as_of_date >= em.earnings_date)) {
     return null;
@@ -68,12 +68,13 @@ export default function ScenarioRiskPanel({
   expectedMovePct,
   modelMovePct,
 }: {
-  spot: number;
+  spot: number | null;
   strike: number;
   premium: number;
   expectedMovePct: number;
   modelMovePct: number | null;
 }) {
+  if (spot == null) return null;
   const rows = buildScenarioRows(spot, strike, premium, expectedMovePct);
   if (rows.length === 0) return null;
   const maxAbsPnl = Math.max(

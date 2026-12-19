@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { readSymbolResearch } from '@/lib/legacyFiscalPeriod.server';
+import { readSymbolResearch } from '@/lib/retainedResearch.server';
 import {
   csvCell,
   downloadHeaders,

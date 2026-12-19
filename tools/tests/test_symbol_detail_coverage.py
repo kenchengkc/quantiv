@@ -21,7 +21,8 @@ def sparse_symbol_connection():
         ticker VARCHAR, as_of_date DATE, expiry_date DATE, dte INTEGER,
         atm_strike DOUBLE, atm_iv DOUBLE, call_iv DOUBLE, put_iv DOUBLE,
         straddle_mid DOUBLE, straddle_pct DOUBLE, call_delta DOUBLE,
-        call_gamma DOUBLE, call_vega DOUBLE, call_theta DOUBLE, quote_quality_status VARCHAR)''')
+        call_gamma DOUBLE, call_vega DOUBLE, call_theta DOUBLE, quote_quality_status VARCHAR,
+        estimated_spot DOUBLE)''')
     conn.execute('CREATE TABLE v_ohlcv (act_symbol VARCHAR, date DATE, close DOUBLE)')
     conn.execute('''INSERT INTO v_ohlcv VALUES
         ('HUBG', '2026-02-05', 40), ('HUBG', '2026-02-06', 36),
@@ -120,6 +121,8 @@ def test_screener_keeps_the_last_known_close_without_options(calendar_only):
                                    published={key: "bmo"}, options_available=False)
         row, = build_screener_payload(cutoff, monday, {monday: {"events": events}})["events"]
         assert row["spot_price"] == 31.68
+        assert row["spot_price_as_of"] == "2026-09-21"
+        assert row["spot_price_source"] == "eod_close"
         assert row["em_ml_pct"] == .07
         assert row["em_straddle_pct"] is None
         assert "atm_strike" not in row

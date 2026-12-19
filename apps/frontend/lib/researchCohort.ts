@@ -13,6 +13,13 @@ export interface CohortEvent {
   actual: number;
   realized_abs: number;
   implied: number;
+  implied_straddle_abs?: number | null;
+  realized_window?: {
+    pre_date: string;
+    pre_price: number;
+    post_date: string;
+    post_price_raw: number;
+  };
   implied_as_of: string;
   implied_expiration: string | null;
   implied_dte: number | null;

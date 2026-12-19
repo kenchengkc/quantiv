@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { legacyFiscalPeriod } from './legacyFiscalPeriod.server';
+import { legacyFiscalPeriod } from './retainedResearch.server';
 
 it.each([
   ['AAPL', '2026-07-30', 2026, 'Q2', 2026, 'Q3'],
@@ -21,7 +21,7 @@ it.each(['source-level-v1', 'source-level-v2'])('aligns retained symbol history 
       ? { earnings_history: [{ date: event.date, q: 'Q2 26' }] }
       : { source: { transformation_version: version }, events: [event] },
   }));
-  const { readSymbolResearch } = await import('./legacyFiscalPeriod.server');
+  const { readSymbolResearch } = await import('./retainedResearch.server');
   expect(readSymbolResearch('AAPL')?.earnings_history).toEqual([
     { date: event.date, q: 'Q3 26', fiscal_year: 2026, fiscal_q: 'Q3' },
   ]);

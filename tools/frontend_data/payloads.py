@@ -11,7 +11,7 @@ from pathlib import Path
 
 from math_baseline import compute_em_math
 
-from .display_forecast import eod_spot
+from .display_forecast import dated_eod_spot, spot_fields
 from .forecast_artifacts import has_reported_actuals, ml_fields, provider_event_fields
 from .shared import WEEK_OFFSETS, jsonable
 from .history import Report, history_reports
@@ -94,6 +94,7 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
             selected.dte,
             DATE_DIFF('day', selected.as_of_date, e.earnings_dt) AS lead_time_days,
             selected.atm_strike,
+            selected.estimated_spot,
             selected.straddle_mid,
             selected.straddle_pct,
             selected.atm_iv,
@@ -136,6 +137,7 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
             "implied_dte": int(dte) if dte is not None else None,
             "implied_lead_days": int(lead_days) if lead_days is not None else None,
             "implied_atm_strike": jsonable(atm_strike),
+            "implied_spot": jsonable(estimated_spot),
             "implied_straddle_abs": jsonable(straddle_mid),
             "implied_atm_iv": jsonable(atm_iv),
             "implied_quality_status": quality_status,
@@ -148,12 +150,13 @@ def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, d
             dte,
             lead_days,
             atm_strike,
+            estimated_spot,
             straddle_mid,
             straddle_pct,
             atm_iv,
             quality_status,
         ) in rows
-        if straddle_pct is not None
+        if source_date is not None
     }
 
 
@@ -260,6 +263,7 @@ def _reported_forecast_fields(
     option_fields = (
         {
             "as_of_date": implied_as_of,
+            **spot_fields(implied_as_of, row.get("implied_spot")),
             "atm_strike": row.get("implied_atm_strike"),
             "atm_iv": row.get("implied_atm_iv"),
             "em_straddle_abs": row.get("implied_straddle_abs"),
@@ -365,6 +369,7 @@ def _history_row(report: Report, timing, actual_move, option_evidence):
         "implied_dte": evidence.get("implied_dte"),
         "implied_lead_days": evidence.get("implied_lead_days"),
         "implied_atm_strike": evidence.get("implied_atm_strike"),
+        "implied_spot": evidence.get("implied_spot"),
         "implied_straddle_abs": evidence.get("implied_straddle_abs"),
         "implied_atm_iv": evidence.get("implied_atm_iv"),
         "implied_quality_status": evidence.get("implied_quality_status"),
@@ -429,18 +434,7 @@ def attach_frozen_event_forecasts(
             symbol,
             event_date,
             row.get("timing"),
-            {
-                "timing": row.get("timing"),
-                "implied": row.get("implied"),
-                "implied_as_of": row.get("implied_as_of"),
-                "implied_expiration": row.get("implied_expiration"),
-                "implied_dte": row.get("implied_dte"),
-                "implied_lead_days": row.get("implied_lead_days"),
-                "implied_atm_strike": row.get("implied_atm_strike"),
-                "implied_straddle_abs": row.get("implied_straddle_abs"),
-                "implied_atm_iv": row.get("implied_atm_iv"),
-                "implied_quality_status": row.get("implied_quality_status"),
-            },
+            row,
             archive,
             row,
         )
@@ -483,26 +477,11 @@ def attach_frozen_event_forecasts(
         (row for row in history if str(row.get("date") or "")[:10] == event_iso),
         None,
     )
-    evidence = None
-    if history_row is not None:
-        evidence = {
-            "timing": history_row.get("timing"),
-            "implied": history_row.get("implied"),
-            "implied_as_of": history_row.get("implied_as_of"),
-            "implied_expiration": history_row.get("implied_expiration"),
-            "implied_dte": history_row.get("implied_dte"),
-            "implied_lead_days": history_row.get("implied_lead_days"),
-            "implied_atm_strike": history_row.get("implied_atm_strike"),
-            "implied_straddle_abs": history_row.get("implied_straddle_abs"),
-            "implied_atm_iv": history_row.get("implied_atm_iv"),
-            "implied_quality_status": history_row.get("implied_quality_status"),
-        }
-
     fields = _reported_forecast_fields(
         symbol,
         current_event_date,
         (history_row or {}).get("timing"),
-        evidence,
+        history_row,
         archive,
         history_row,
     )
@@ -513,6 +492,7 @@ def attach_frozen_event_forecasts(
         "earnings_date": event_iso,
         "timing": fields.get("timing", (history_row or {}).get("timing")),
         "as_of_date": fields.get("as_of_date"),
+        **spot_fields(fields.get("as_of_date"), fields.get("spot_price")),
         "expiration": fields.get("expiry_date"),
         "dte": fields.get("days_to_expiry"),
         "lead_time_days": fields.get("lead_time_days"),
@@ -578,8 +558,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
 
     # Missing current options must not erase independently available history,
     # fundamentals, or an eligible event forecast.
-    spot = (float(eligible_pairs[0][2]) if eligible_pairs else
-            eod_spot(conn, ticker=ticker, as_of_date=as_of_date))
+    spot_day, spot = dated_eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
 
     straddles = []
     for (
@@ -596,11 +575,8 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
         call_vega,
         call_theta,
     ) in eligible_pairs:
-        em_iv_abs = (
-            atm_strike * atm_iv * math.sqrt(dte / 365.0)
-            if atm_strike and atm_iv and dte > 0
-            else None
-        )
+        em_iv_pct = atm_iv * math.sqrt(dte / 365.0) if atm_iv and dte > 0 else None
+        em_iv_abs = spot * em_iv_pct if spot_day == as_of_date and spot and em_iv_pct else None
 
         straddles.append({
             "expiration": exp.isoformat(),
@@ -613,7 +589,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
             "em_straddle": jsonable(straddle_mid),
             "em_straddle_pct": jsonable(straddle_pct),
             "em_iv": jsonable(em_iv_abs),
-            "em_iv_pct": jsonable((em_iv_abs / atm_strike) if (em_iv_abs and atm_strike) else None),
+            "em_iv_pct": jsonable(em_iv_pct),
             "call_delta": jsonable(call_delta),
             "call_gamma": jsonable(call_gamma),
             "call_vega": jsonable(call_vega),
@@ -669,6 +645,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
                 "earnings_date": earnings_dt.isoformat(),
                 "timing": earnings_timing,
                 "as_of_date": as_of_date.isoformat(),
+                **spot_fields(as_of_date, em_math_data.get("estimated_spot")),
                 "expiration": em_math_data["expiry_date"],
                 "dte": em_math_data["days_to_expiry"],
                 "lead_time_days": em_math_data["lead_time_days"],
@@ -742,7 +719,7 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
     return {
         "symbol": ticker,
         "as_of_date": as_of_date.isoformat(),
-        "spot_price": jsonable(spot),
+        **spot_fields(spot_day, spot),
         "expected_move": em,
         "straddle_features": straddles,
         "earnings_history": earnings_history,
@@ -1052,19 +1029,20 @@ def ml_gate_drops_event(
 def _weekly_pricing_fields(conn, ticker: str, as_of_date: date, earnings_dt: date,
                            em: dict | None, *, has_ml: bool) -> dict:
     spot = em.get("estimated_spot") if em else None
+    spot_day = as_of_date
     if spot is None:
         # A date-only close on the report date cannot prove it preceded the announcement.
         cutoff = min(as_of_date, earnings_dt - timedelta(days=1))
-        spot = eod_spot(conn, ticker=ticker, as_of_date=cutoff)
+        spot_day, spot = dated_eod_spot(conn, ticker=ticker, as_of_date=cutoff)
     if not em:
         return {
-            "spot_price": jsonable(spot),
+            **spot_fields(spot_day, spot),
             "em_method": "ml_lightgbm" if has_ml else None,
             "em_straddle_pct": None,
             "em_iv_pct": None,
         }
     return {
-        "spot_price": jsonable(spot),
+        **spot_fields(spot_day, spot),
         "atm_strike": jsonable(em["atm_strike"]),
         "atm_iv": jsonable(em["avg_iv"]),
         "em_straddle_pct": jsonable(em["em_baseline_straddle"]),
@@ -1306,6 +1284,8 @@ def preserve_reported_events(
     forecast_fields = {
         "as_of_date",
         "spot_price",
+        "spot_price_source",
+        "spot_price_as_of",
         "atm_strike",
         "atm_iv",
         "em_straddle_pct",

@@ -13,8 +13,9 @@ import duckdb
 
 from .display_forecast import (
     DisplayForecastError,
-    eod_spot,
+    dated_eod_spot,
     resolve_upcoming_display_forecast,
+    spot_fields,
 )
 from .history import history_reports
 from .realized_moves import reaction_label_lookup
@@ -509,7 +510,7 @@ def ensure_symbol_display_detail(
     if earnings_date is None or not fields:
         return detail
 
-    spot = eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
+    spot_day, spot = dated_eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
 
     expected_move = {
         "earnings_date": earnings_date.isoformat(),
@@ -535,7 +536,7 @@ def ensure_symbol_display_detail(
     return {
         "symbol": ticker,
         "as_of_date": as_of_date.isoformat(),
-        "spot_price": jsonable(spot),
+        **spot_fields(spot_day, spot),
         "expected_move": expected_move,
         "straddle_features": [],
         "earnings_history": _symbol_history(conn, ticker, as_of_date=as_of_date),

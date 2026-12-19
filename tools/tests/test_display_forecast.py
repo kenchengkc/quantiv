@@ -229,6 +229,7 @@ def test_held_options_without_ticker_history_use_universe_prior():
 
 def test_payx_like_pair_becomes_indicative():
     conn = _conn()
+    conn.execute("INSERT INTO v_ohlcv VALUES (?, 'PAYX', 120)", [AS_OF])
     _pair(conn)
     result = _resolve(conn)
     assert result.method == "straddle_implied"
@@ -238,6 +239,14 @@ def test_payx_like_pair_becomes_indicative():
     assert result.selected_options_details["call_relative_spread"] > 0.50
     assert result.selected_options_details["call_relative_spread"] < 1.0
     assert result.pct > 0
+
+
+def test_indicative_straddle_requires_the_close_from_the_quote_date():
+    conn = _conn()
+    _pair(conn)
+    conn.execute("INSERT INTO v_ohlcv VALUES (?, 'PAYX', 110), (?, 'PAYX', 120)",
+                 [AS_OF - timedelta(days=3), AS_OF + timedelta(days=1)])
+    assert _resolve(conn).method == "historical_prior"
 
 
 def test_indicative_expected_move_uses_eod_spot_not_atm_strike():
@@ -267,6 +276,7 @@ def test_indicative_expected_move_uses_eod_spot_not_atm_strike():
 
 def test_indicative_selection_advances_to_next_spanning_expiry():
     conn = _conn()
+    conn.execute("INSERT INTO v_ohlcv VALUES (?, 'PAYX', 120)", [AS_OF])
     first_expiry = date(2026, 9, 25)
     second_expiry = date(2026, 10, 2)
     # Nearest expiry is structurally valid but too wide for the display policy.
@@ -408,6 +418,7 @@ def test_crossed_quote_is_never_indicative():
 
 def test_amc_same_day_expiry_rejected_but_bmo_same_day_expiry_allowed():
     conn = _conn()
+    conn.execute("INSERT INTO v_ohlcv VALUES (?, 'PAYX', 120)", [AS_OF])
     _pair(conn, expiry=EVENT)
     _history(conn, "PAYX", [0.02, 0.04])
 
@@ -421,6 +432,7 @@ def test_amc_same_day_expiry_rejected_but_bmo_same_day_expiry_allowed():
 
 def test_missing_deltas_fall_back_to_strike_proximity():
     conn = _conn()
+    conn.execute("INSERT INTO v_ohlcv VALUES (?, 'PAYX', 120)", [AS_OF])
     _pair(conn, call_delta=None, put_delta=None)
     result = _resolve(conn)
     assert result.method == "straddle_implied"

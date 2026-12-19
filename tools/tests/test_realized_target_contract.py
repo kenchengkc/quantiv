@@ -224,7 +224,7 @@ def add_product_views(conn):
         NULL::DATE expiry_date,NULL::INTEGER dte,NULL::DOUBLE atm_strike,NULL::DOUBLE atm_iv,
         NULL::DOUBLE call_iv,NULL::DOUBLE put_iv,NULL::DOUBLE straddle_mid,NULL::DOUBLE straddle_pct,
         NULL::DOUBLE call_delta,NULL::DOUBLE call_gamma,NULL::DOUBLE call_vega,NULL::DOUBLE call_theta,
-        NULL::VARCHAR quote_quality_status WHERE FALSE""")
+        NULL::VARCHAR quote_quality_status,NULL::DOUBLE estimated_spot WHERE FALSE""")
 
 
 def test_symbol_history_and_published_median_use_normalized_shared_reactions(

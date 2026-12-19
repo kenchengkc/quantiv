@@ -72,10 +72,14 @@ describe('MoveComparisonChart', () => {
     expect(onModeChange).toHaveBeenCalledWith('spot_updated');
   });
 
-  it.each([0.031, null])('shows only available estimates without intervals (model %s)', (model) => {
+  it.each([
+    [0.031, 13],
+    [null, 13],
+    [null, null],
+  ])('shows only available estimates without intervals (model %s, spot %s)', (model, spot) => {
     const container = render(
       <MoveComparisonChart
-        spot={13}
+        spot={spot}
         optionsMovePct={0.039}
         modelMovePct={model}
         modelQuantiles={null}
@@ -94,6 +98,10 @@ describe('MoveComparisonChart', () => {
 
     expect(container.textContent).toContain('Options-implied±3.9%');
     expect(container.textContent).toContain('Historical median±1.9%');
+    if (spot == null) {
+      expect(container.innerHTML).not.toContain('$');
+      expect(container.querySelector('[aria-label*="price range"]')).toBeNull();
+    }
     if (model == null) {
       expect(container.textContent).not.toContain('model±');
     } else {

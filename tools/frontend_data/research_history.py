@@ -22,7 +22,7 @@ from .history import historical_period
 from .shared import jsonable
 
 SCHEMA = "quantiv.historical-event-universe.v1"
-TRANSFORMATION_VERSION = "source-level-v2"
+TRANSFORMATION_VERSION = "source-level-v3"
 EVIDENCE_RULE = (
     "decision_eligible_eod pre-event straddle paired with timing-aware, "
     "corporate-action-normalized realized close-to-close move"
@@ -170,6 +170,7 @@ def _event_rows(conn, cutoff: date) -> list[tuple[Any, ...]]:
             SELECT s.*
             FROM v_eligible_straddles s
             WHERE s.ticker = e.ticker
+              AND s.straddle_pct > 0
               AND s.as_of_date >= e.earnings_dt - INTERVAL '14' DAY
               AND (
                   (e.research_timing = 'after_market_close'

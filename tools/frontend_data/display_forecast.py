@@ -19,7 +19,7 @@ from typing import Any, Literal
 import duckdb
 
 from .realized_moves import reaction_label_lookup
-from .shared import DATA_DIR
+from .shared import DATA_DIR, jsonable
 
 try:
     from ticker_lifecycle_sql import market_data_history_filter_sql
@@ -150,34 +150,48 @@ def _raw_options_source(conn: duckdb.DuckDBPyConnection) -> str | None:
     return None
 
 
-def eod_spot(
+def dated_eod_spot(
     conn: duckdb.DuckDBPyConnection,
     *,
     ticker: str,
     as_of_date: date,
-) -> float | None:
+) -> tuple[date | None, float | None]:
     """Return the latest point-in-time EOD close available at the snapshot cutoff."""
 
     if not _relation_exists(conn, "v_ohlcv"):
-        return None
+        return None, None
     try:
         row = conn.execute(
             f"""
-            SELECT close
+            SELECT CAST(date AS DATE) AS session_date, MIN(TRY_CAST(close AS DOUBLE))
             FROM v_ohlcv
             WHERE UPPER(CAST(act_symbol AS VARCHAR)) = ?
               AND CAST(date AS DATE) <= ?
               AND {market_data_history_filter_sql(symbol='UPPER(CAST(act_symbol AS VARCHAR))')}
               AND TRY_CAST(close AS DOUBLE) > 0
               AND isfinite(TRY_CAST(close AS DOUBLE))
-            ORDER BY CAST(date AS DATE) DESC
+            GROUP BY session_date
+            HAVING MIN(TRY_CAST(close AS DOUBLE)) = MAX(TRY_CAST(close AS DOUBLE))
+            ORDER BY session_date DESC
             LIMIT 1
             """,
             [ticker.upper(), as_of_date],
         ).fetchone()
     except duckdb.Error:
-        return None
-    return _finite_positive(row[0]) if row else None
+        return None, None
+    return row if row else (None, None)
+
+
+def eod_spot(conn: duckdb.DuckDBPyConnection, *, ticker: str, as_of_date: date) -> float | None:
+    return dated_eod_spot(conn, ticker=ticker, as_of_date=as_of_date)[1]
+
+
+def spot_fields(day: date | str | None, close: float | None) -> dict[str, Any]:
+    return {
+        "spot_price": jsonable(close),
+        "spot_price_as_of": jsonable(day) if close is not None else None,
+        "spot_price_source": "eod_close" if close is not None else None,
+    }
 
 
 def _pair_rows(
@@ -338,32 +352,18 @@ def _select_indicative_pair(
     if not pairs:
         return None, failure_reason
 
-    actual_spot = eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
+    day, actual_spot = dated_eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
+    if day != as_of_date or actual_spot is None:
+        return None, "quote_quality"
     expiries = sorted({row["expiry_date"] for row in pairs})
     for expiry in expiries:
         expiry_pairs = [row for row in pairs if row["expiry_date"] == expiry]
-        delta_spot_candidates = [
-            row for row in expiry_pairs if row["call_delta"] is not None
-        ]
-        if actual_spot is not None:
-            estimated_spot = actual_spot
-            spot_source = "eod_close"
-        elif delta_spot_candidates:
-            spot_row = min(
-                delta_spot_candidates,
-                key=lambda row: (abs(row["call_delta"] - 0.5), row["strike"]),
-            )
-            estimated_spot = float(spot_row["strike"])
-            spot_source = "call_delta_strike_proxy"
-        else:
-            estimated_spot = float(median(row["strike"] for row in expiry_pairs))
-            spot_source = "median_strike_proxy"
 
         eligible: list[dict[str, Any]] = []
         for row in expiry_pairs:
             atm_metric = row["atm_delta_distance"]
             if atm_metric is None:
-                atm_metric = abs(row["strike"] / estimated_spot - 1.0)
+                atm_metric = abs(row["strike"] / actual_spot - 1.0)
             worst_leg = max(row["call_relative_spread"], row["put_relative_spread"])
             if worst_leg > policy.max_leg_relative_spread:
                 continue
@@ -372,8 +372,8 @@ def _select_indicative_pair(
             if atm_metric > policy.max_atm_delta_distance:
                 continue
             enriched = dict(row)
-            enriched["estimated_spot"] = estimated_spot
-            enriched["spot_source"] = spot_source
+            enriched["estimated_spot"] = actual_spot
+            enriched["spot_source"] = "eod_close"
             enriched["atm_metric"] = atm_metric
             enriched["worst_leg_relative_spread"] = worst_leg
             eligible.append(enriched)

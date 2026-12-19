@@ -48,6 +48,8 @@ EventKey = tuple[str, str]
 FORECAST_FIELDS = {
     "as_of_date",
     "spot_price",
+    "spot_price_as_of",
+    "spot_price_source",
     "atm_strike",
     "atm_iv",
     "em_straddle_pct",
@@ -96,7 +98,8 @@ FORECAST_FIELDS = {
 # An option observation is one unit: never attach a new percentage to an old
 # expiry, strike, or observation date. ML identity and quantiles are separate.
 OPTION_FIELDS = {
-    "as_of_date", "spot_price", "atm_strike", "atm_iv", "em_straddle_pct",
+    "as_of_date", "spot_price", "spot_price_as_of", "spot_price_source",
+    "atm_strike", "atm_iv", "em_straddle_pct",
     "em_iv_pct", "em_straddle_abs", "expiry_date", "days_to_expiry",
     "lead_time_days", "skew_atm", "term_slope",
 }
@@ -549,6 +552,8 @@ def _symbol_expected_move_candidate(key: EventKey) -> dict | None:
         "timing": expected.get("timing"),
         "as_of_date": expected.get("as_of_date") or payload.get("as_of_date"),
         "spot_price": expected.get("spot_price"),
+        "spot_price_as_of": expected.get("spot_price_as_of"),
+        "spot_price_source": expected.get("spot_price_source"),
         "skew_atm": expected.get("skew_atm"),
         "term_slope": expected.get("term_slope"),
         "expiry_date": expected.get("expiration"),
@@ -874,6 +879,8 @@ def _symbol_expected_move(event: dict) -> dict:
         "timing": event.get("timing"),
         "as_of_date": event.get("as_of_date"),
         "spot_price": event.get("spot_price"),
+        "spot_price_as_of": event.get("spot_price_as_of"),
+        "spot_price_source": event.get("spot_price_source"),
         "skew_atm": event.get("skew_atm"),
         "term_slope": event.get("term_slope"),
         "expiration": event.get("expiry_date"),

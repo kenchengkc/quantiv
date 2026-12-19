@@ -6,7 +6,7 @@ import { buildComparableResearchContext } from '@/lib/comparableResearch.server'
 import { companyName, stripLegalSuffix } from '@/lib/companyNames';
 import type { CalendarReference } from '@/lib/calendarReference';
 import { readPublicJson } from '@/lib/researchSnapshot.server';
-import { readSymbolResearch } from '@/lib/legacyFiscalPeriod.server';
+import { readSymbolResearch } from '@/lib/retainedResearch.server';
 import SymbolPageClient from './SymbolPageClient';
 
 type SymbolPageProps = {

@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { MetricHelp } from '@/components/MetricExplainer';
+import { finiteDisplayForecast } from '@/lib/displayForecast';
 import type { Straddle } from './symbolPageTypes';
 import { axisDate, parseLocalDate, shortDate } from './symbolPageUtils';
 
@@ -12,7 +13,7 @@ export type TermRow = {
   expiration: string;
   dte: number;
   iv: number;        // ATM IV (decimal)
-  emPct: number;     // straddle-implied move (decimal fraction)
+  emPct: number | null;
   straddle: number;  // $
   strike: number;    // $
   delta: number | null;
@@ -27,36 +28,28 @@ export function buildTermRows(
   earningsExpiration: string | null,
 ): TermRow[] {
   return expiries
-    .filter(
-      (e) =>
-        e.em_straddle_pct != null &&
-        Number.isFinite(e.em_straddle_pct) &&
-        e.atm_iv != null &&
-        Number.isFinite(e.atm_iv),
-    )
-    .sort(
-      (a, b) =>
-        parseLocalDate(a.expiration).getTime() -
-        parseLocalDate(b.expiration).getTime(),
-    )
     .map((e) => ({
       expiration: e.expiration,
       dte: e.dte,
       iv: e.atm_iv as number,
-      emPct: e.em_straddle_pct as number,
-      straddle: e.straddle_mid ?? 0,
+      emPct: finiteDisplayForecast(e.em_straddle_pct),
+      straddle: finiteDisplayForecast(e.straddle_mid) ?? 0,
       strike: e.atm_strike,
       delta: e.call_delta,
       gamma: e.call_gamma,
       vega: e.call_vega,
       theta: e.call_theta,
       isEarnings: earningsExpiration != null && e.expiration === earningsExpiration,
-    }));
+    }))
+    .filter((r) => Number.isFinite(r.iv) && (r.emPct != null || r.straddle > 0))
+    .sort(
+      (a, b) =>
+        parseLocalDate(a.expiration).getTime() -
+        parseLocalDate(b.expiration).getTime(),
+    );
 }
 
-// Term-structure fan — two lines from today's spot: spot×(1±EM) at each
-// expiry. X axis is days-to-expiry. Hover dots show DTE, IV, EM, straddle.
-export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
+export function TermFan({ rows: terms, spot }: { rows: TermRow[]; spot: number | null }) {
   const [hovered, setHovered] = useState<number | null>(null);
 
   // Measure the SVG's rendered width so axis/label/tooltip sizes can be
@@ -78,39 +71,48 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
     return () => observer.disconnect();
   }, []);
 
+  // Keep every expiry on the same scale when an archived quote lacks a close.
+  const premiums = terms.some((r) => r.emPct == null);
+  const rows = terms.flatMap((r) => {
+    const move = premiums ? r.straddle : r.emPct;
+    return move != null && move > 0 ? [{ ...r, move }] : [];
+  });
   if (rows.length === 0) return null;
   const maxDte = Math.max(...rows.map((r) => r.dte), 1);
-  const maxPrice = Math.max(...rows.map((r) => spot * (1 + r.emPct)));
-  const minPrice = Math.min(...rows.map((r) => spot * (1 - r.emPct)));
-  const pad = (maxPrice - minPrice) * 0.08;
-  const yMax = maxPrice + pad;
-  const yMin = minPrice - pad;
+  const maxMove = Math.max(...rows.map((r) => r.move));
+  const yMax = maxMove * 1.16;
+  const yMin = -yMax;
+  const label = (move: number) => {
+    if (premiums) return move === 0 ? '0' : `${move < 0 ? '-' : '+'}$${Math.abs(move).toFixed(2)}`;
+    return spot == null ? `${(move * 100).toFixed(1)}%` : `$${(spot * (1 + move)).toFixed(0)}`;
+  };
 
   const W = 720;
-  const H = 320;
-  const M = { top: 16, right: 96, bottom: 48, left: 72 };
-  const innerW = W - M.left - M.right;
-  const innerH = H - M.top - M.bottom;
   // Screen-px → viewBox units. Always returns a finite number so a 0
   // initial scale (before measurement) doesn't propagate NaN into the DOM.
   const px = (screenPx: number) => screenPx / (chartScale || 1);
+  const H = Math.max(320, px(190));
+  const labelMargin = px(premiums ? 65 : 54);
+  const M = { top: 16, right: Math.max(96, labelMargin), bottom: Math.max(48, px(42)), left: Math.max(72, labelMargin) };
+  const innerW = W - M.left - M.right;
+  const innerH = H - M.top - M.bottom;
   const x = (dte: number) => M.left + (dte / maxDte) * innerW;
   const y = (p: number) =>
     M.top + innerH - ((p - yMin) / (yMax - yMin)) * innerH;
 
   const upPath =
-    `M ${x(0)} ${y(spot)} ` +
-    rows.map((r) => `L ${x(r.dte)} ${y(spot * (1 + r.emPct))}`).join(' ');
+    `M ${x(0)} ${y(0)} ` +
+    rows.map((r) => `L ${x(r.dte)} ${y(r.move)}`).join(' ');
   const dnPath =
-    `M ${x(0)} ${y(spot)} ` +
-    rows.map((r) => `L ${x(r.dte)} ${y(spot * (1 - r.emPct))}`).join(' ');
+    `M ${x(0)} ${y(0)} ` +
+    rows.map((r) => `L ${x(r.dte)} ${y(-r.move)}`).join(' ');
   const areaPath =
     upPath +
     ' ' +
     rows
       .slice()
       .reverse()
-      .map((r) => `L ${x(r.dte)} ${y(spot * (1 - r.emPct))}`)
+      .map((r) => `L ${x(r.dte)} ${y(-r.move)}`)
       .join(' ') +
     ' Z';
 
@@ -142,12 +144,14 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
                 letterSpacing: '-0.01em',
               }}
             >
-              Implied range across expiries
+              {premiums ? 'Straddle premium at each expiry' : 'Implied range across expiries'}
             </h3>
             <MetricHelp metric="termStructure" align="left" />
           </div>
           <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 4 }}>
-            Spot × (1 ± EM) at each expiry. Hover an expiry for details.
+            {premiums ? 'The premium is shown as a move in either direction.' :
+              spot == null ? 'Expected move at each expiry.' : 'Spot × (1 ± EM) at each expiry.'}{' '}
+            Hover an expiry for details.
           </div>
         </div>
         <div className="mono tnum" style={{ fontSize: 12.5, color: 'var(--ink-4)' }}>
@@ -195,7 +199,7 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
               fontFamily="ui-monospace, monospace"
               fill="var(--ink-3)"
             >
-              ${v.toFixed(0)}
+              {label(v)}
             </text>
           </g>
         ))}
@@ -205,8 +209,8 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
         <line
           x1={M.left}
           x2={W - M.right}
-          y1={y(spot)}
-          y2={y(spot)}
+          y1={y(0)}
+          y2={y(0)}
           stroke="var(--ink-3)"
           strokeDasharray="3 4"
           strokeWidth={1}
@@ -215,12 +219,12 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
         <path d={upPath} fill="none" stroke="url(#fan-up)" strokeWidth={2.2} strokeLinejoin="round" />
         <path d={dnPath} fill="none" stroke="url(#fan-dn)" strokeWidth={2.2} strokeLinejoin="round" />
 
-        <circle cx={x(0)} cy={y(spot)} r={5} fill="var(--ink)" stroke="var(--bg)" strokeWidth={2} />
+        <circle cx={x(0)} cy={y(0)} r={5} fill="var(--ink)" stroke="var(--bg)" strokeWidth={2} />
 
         {rows.map((r, i) => {
           const cx = x(r.dte);
-          const uy = y(spot * (1 + r.emPct));
-          const dy = y(spot * (1 - r.emPct));
+          const uy = y(r.move);
+          const dy = y(-r.move);
           const active = hovered === i;
           return (
             <g
@@ -276,7 +280,9 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
                 fontWeight={active ? 600 : 500}
                 pointerEvents="none"
               >
-                {axisDate(r.expiration)}
+                {innerW < px(52 * rows.length)
+                  ? parseLocalDate(r.expiration).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
+                  : axisDate(r.expiration)}
               </text>
               <text
                 x={cx}
@@ -299,25 +305,25 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
             <g>
               <text
                 x={x(last.dte) + 10}
-                y={y(spot * (1 + last.emPct))}
+                y={y(last.move)}
                 dominantBaseline="central"
                 fontSize={px(12)}
                 fontFamily="ui-monospace, monospace"
                 fontWeight="700"
                 fill="var(--up)"
               >
-                ${(spot * (1 + last.emPct)).toFixed(0)}
+                {label(last.move)}
               </text>
               <text
                 x={x(last.dte) + 10}
-                y={y(spot * (1 - last.emPct))}
+                y={y(-last.move)}
                 dominantBaseline="central"
                 fontSize={px(12)}
                 fontFamily="ui-monospace, monospace"
                 fontWeight="700"
                 fill="var(--down)"
               >
-                ${(spot * (1 - last.emPct)).toFixed(0)}
+                {label(-last.move)}
               </text>
             </g>
           );
@@ -336,13 +342,13 @@ export function TermFan({ rows, spot }: { rows: TermRow[]; spot: number }) {
             const lines: Array<[string, string]> = [
               ['DTE', `${r.dte}d`],
               ['ATM IV', `${(r.iv * 100).toFixed(2)}%`],
-              ['EM', `±${(r.emPct * 100).toFixed(2)}%`],
-              ['Straddle', `$${r.straddle.toFixed(2)}`],
             ];
+            if (r.emPct != null) lines.push(['EM', `±${(r.emPct * 100).toFixed(2)}%`]);
+            if (r.straddle > 0) lines.push(['Straddle', `$${r.straddle.toFixed(2)}`]);
             const tooltipH = padTop + px(8) + lines.length * lineH;
             const anchorX = x(r.dte);
-            const midY = (y(spot * (1 + r.emPct)) + y(spot * (1 - r.emPct))) / 2;
-            const tx = Math.max(
+            const midY = y(0);
+            const tx = innerW < tooltipW ? (W - tooltipW) / 2 : Math.max(
               M.left + 4,
               Math.min(
                 anchorX > W - M.right - tooltipW - 24

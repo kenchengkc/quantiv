@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { legacyFiscalPeriod } from '@/lib/legacyFiscalPeriod.server';
+import { researchReports } from '@/lib/retainedResearch.server';
 import {
   applyCohortQuery,
   canonicalCohortQuery,
@@ -172,9 +172,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const reports = isSourceLevel && universe.source?.transformation_version === 'source-level-v1'
-    ? universeEvents.map((event) => ({ ...event, ...legacyFiscalPeriod(event) }))
-    : universeEvents;
+  const reports = researchReports(universeEvents, universe.source?.transformation_version);
   const allMatching = applyCohortQuery(reports, {
     ...query,
     limit: Math.max(1, universeEvents.length),
@@ -204,9 +202,11 @@ export async function GET(request: Request) {
       source_as_of_max: universe.source?.as_of_max ?? sourceAsOf,
       source_as_of_date: sourceAsOf,
       source_canonical_events: universe.source?.canonical_event_identities_before_cutoff ?? null,
-      eligible_event_universe: universe.event_count ?? universeEvents.length,
+      eligible_event_universe: reports.length,
+      source_event_count: universeEvents.length,
       candidate_event_universe: universe.audit?.candidate_event_count ?? null,
-      excluded_event_universe: universe.audit?.excluded_event_count ?? null,
+      excluded_event_universe: universe.audit?.excluded_event_count == null ? null
+        : universe.audit.excluded_event_count + universeEvents.length - reports.length,
       forecast_receipt_id: evidence?.receipt_id ?? null,
       forecast_validated_at: evidence?.validated_at ?? null,
       forecast_quality: evidence?.quality?.status ?? null,

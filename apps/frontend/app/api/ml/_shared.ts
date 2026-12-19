@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { snapshotSpot, type SnapshotPrice } from '@/lib/snapshotSpot';
 
 export const NO_STORE = {
   'Cache-Control': 'private, no-store, max-age=0, must-revalidate',
@@ -45,8 +46,7 @@ export type BackendPredictResponse = {
   feature_schema_hash?: string | null;
 };
 
-export type SymbolJson = {
-  spot_price?: number | null;
+export type SymbolJson = SnapshotPrice & {
   as_of_date?: string;
   expected_move?: {
     earnings_date?: string | null;
@@ -75,9 +75,9 @@ export type NightlyFallbackPayload = {
   symbol: string;
   horizon_days: number;
   em_ml_pct: number;
-  em_ml_abs: number;
+  em_ml_abs: number | null;
   quantiles: Record<string, number>;
-  spot_used: number;
+  spot_used: number | null;
   feature_snapshot_date: string | null;
   earnings_date: string | null;
   source: 'nightly_fallback';
@@ -152,24 +152,24 @@ export function buildNightlyFallbackPayload(
   // Undated legacy requests may still use a straddle without a model horizon.
   if (expectedMove.model_horizon !== req.horizon_days &&
       (req.earnings_date || expectedMove.model_horizon != null)) return null;
-  const spot = req.spot_override ?? nightly?.spot_price ?? 0;
+  const spot = req.spot_override ?? snapshotSpot(nightly);
   const mlHeld = expectedMove.ml_publication_status === 'held' || expectedMove.model_horizon == null;
   const staticMlAbs = !mlHeld && finite(expectedMove.em_ml_abs) ? expectedMove.em_ml_abs : null;
   const straddleAbs = finite(expectedMove.straddle_abs) ? expectedMove.straddle_abs : null;
   const staticMlPct = !mlHeld && finite(expectedMove.em_ml_pct)
     ? expectedMove.em_ml_pct
-    : staticMlAbs !== null && spot > 0
+    : staticMlAbs !== null && spot != null
       ? staticMlAbs / spot
       : null;
   const straddlePct = finite(expectedMove.straddle_pct)
     ? expectedMove.straddle_pct
-    : straddleAbs !== null && spot > 0
+    : straddleAbs !== null && spot != null
       ? straddleAbs / spot
       : null;
   const pct = staticMlPct ?? straddlePct;
   if (pct === null) return null;
   const fallbackKind: NightlyFallbackKind = staticMlPct !== null ? 'static_ml' : 'straddle';
-  const emAbs = spot > 0 ? pct * spot : staticMlAbs ?? straddleAbs ?? 0;
+  const emAbs = spot == null ? null : pct * spot;
   const quantiles = fallbackKind === 'static_ml'
     ? quantilesFromExpectedMove(expectedMove)
     : {};

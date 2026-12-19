@@ -13,7 +13,7 @@ type MoveRowProps = {
   label: string;
   value: number;
   detail: string;
-  spot: number;
+  spot: number | null;
   maxMove: number;
   tone: string;
   quantiles?: Quantiles | null;
@@ -71,9 +71,10 @@ function MoveRow({
   quantiles,
 }: MoveRowProps) {
   const hasQuantiles = quantiles != null;
+  const range = spot == null ? null : priceRange(spot, value);
   const ariaLabel = hasQuantiles
     ? `${label}: point forecast ${percent(value)}; median ${percent(quantiles.p50)}; 80 percent range ${percent(quantiles.p10)} to ${percent(quantiles.p90)}`
-    : `${label}: ${percent(value)}; price range ${priceRange(spot, value)}`;
+    : `${label}: ${percent(value)}` + (range ? `; price range ${range}` : '');
 
   return (
     <div className="qv-move-comparison-row" aria-label={ariaLabel}>
@@ -99,12 +100,14 @@ function MoveRow({
         >
           ±{percent(value)}
         </div>
-        <div
-          className="mono tnum"
-          style={{ marginTop: 2, color: 'var(--ink-4)', fontSize: 10 }}
-        >
-          {priceRange(spot, value)}
-        </div>
+        {range && (
+          <div
+            className="mono tnum"
+            style={{ marginTop: 2, color: 'var(--ink-4)', fontSize: 10 }}
+          >
+            {range}
+          </div>
+        )}
         <div
           style={{
             marginTop: 3,
@@ -248,7 +251,7 @@ export default function MoveComparisonChart({
   modelMeta,
   unavailableReason,
 }: {
-  spot: number;
+  spot: number | null;
   optionsMovePct: number | null;
   modelMovePct: number | null;
   modelQuantiles: Quantiles | null;
@@ -269,7 +272,7 @@ export default function MoveComparisonChart({
     historicalMovePct,
     modelQuantiles?.p90,
   ].filter((value): value is number => value != null && Number.isFinite(value));
-  if (values.length < 2 || spot <= 0) return null;
+  if (values.length < 2) return null;
 
   const maxMove = Math.max(...values, 0.01) * 1.12;
   const comparison = comparisonText(
@@ -321,8 +324,9 @@ export default function MoveComparisonChart({
               lineHeight: 1.45,
             }}
           >
-            Absolute move magnitude around ${spot.toFixed(2)} spot. Price
-            ranges are symmetric references, not directional forecasts.
+            {spot == null
+              ? 'Absolute moves as a percentage of the stock price.'
+              : `Absolute move magnitude around $${spot.toFixed(2)} spot. Price ranges are symmetric references, not directional forecasts.`}
           </div>
         </div>
 

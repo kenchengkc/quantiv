@@ -171,9 +171,8 @@ test("ticker dashboard presents one market-model-history view before detail", as
   const comparison = page.getByRole("heading", {
     name: "Market vs model vs history",
   });
-  const termStructure = page.getByRole("heading", {
-    name: "Implied range across expiries",
-  });
+  const termTitle = /Implied range across expiries|Straddle premium at each expiry/;
+  const termStructure = page.getByRole("heading", { name: termTitle });
   const history = page.getByRole("heading", { name: /Event study/ });
 
   await expect(comparison).toBeVisible({ timeout: 60_000 });
@@ -183,7 +182,7 @@ test("ticker dashboard presents one market-model-history view before detail", as
 
   const headingOrder = await page.locator("h2, h3").allTextContents();
   const comparisonIndex = headingOrder.indexOf("Market vs model vs history");
-  const termStructureIndex = headingOrder.indexOf("Implied range across expiries");
+  const termStructureIndex = headingOrder.findIndex((heading) => termTitle.test(heading));
   const historyIndex = headingOrder.findIndex((heading) =>
     heading.startsWith("Event study"),
   );

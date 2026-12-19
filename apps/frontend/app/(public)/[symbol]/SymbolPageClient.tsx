@@ -7,6 +7,7 @@ import SymbolResearchExport, { ComparableHistoryLink } from '@/components/Symbol
 import type { ComparableResearchContext } from '@/lib/comparableResearch';
 import { companyName } from '@/lib/companyNames';
 import { isLiveQuote, quoteAsOf, type QuoteTiming } from '@/lib/quoteCachePolicy';
+import { snapshotSpot } from '@/lib/snapshotSpot';
 import { useQuoteExpiry } from '@/lib/useQuoteExpiry';
 import {
   daysUntilEarnings,
@@ -489,7 +490,7 @@ export default function SymbolPage({
   const livePredictionRequest = useMemo(() => {
     const em = data?.expected_move;
     const horizon = em?.model_horizon;
-    const price = live?.price ?? data?.spot_price ?? null;
+    const price = (live?.symbol === symbol ? live.price : null) ?? snapshotSpot(data);
     if (!calendarReady || researchTiming === null || em?.forecast_frozen) return null;
     if (!symbol || data?.symbol.toUpperCase() !== symbol || !em || !horizon || !earningsDate || !price || price <= 0) {
       return null;
@@ -508,7 +509,7 @@ export default function SymbolPage({
         earnings_date: eventDate,
       },
     };
-  }, [calendarReady, data, earningsDate, live?.price, researchTiming, symbol]);
+  }, [calendarReady, data, earningsDate, live, researchTiming, symbol]);
 
   const eventKey = livePredictionRequest?.eventKey;
   useEffect(() => {
@@ -647,21 +648,12 @@ export default function SymbolPage({
   const intradayForSymbol = intraday?.symbol === symbol ? intraday : null;
   const livePrice = liveForSymbol?.price ?? null;
   const quotePending = !quoteReady && livePrice == null;
-  const spot = livePrice ?? data.spot_price ?? 0;
-  const previousCloseForChange = liveForSymbol?.previousClose ?? intradayForSymbol?.previousClose ?? null;
-  const useLiveChangeFallback = liveForSymbol != null;
-  const change =
-    livePrice != null && previousCloseForChange != null && previousCloseForChange > 0
-      ? livePrice - previousCloseForChange
-      : useLiveChangeFallback
-        ? (liveForSymbol?.change ?? 0)
-        : 0;
-  const changePct =
-    livePrice != null && previousCloseForChange != null && previousCloseForChange > 0
-      ? change / previousCloseForChange
-      : useLiveChangeFallback
-        ? (liveForSymbol?.changePct ?? 0)
-        : 0;
+  const spot = livePrice ?? snapshotSpot(data);
+  const previousClose = liveForSymbol?.previousClose ?? intradayForSymbol?.previousClose;
+  const change = livePrice != null && previousClose != null && previousClose > 0
+    ? livePrice - previousClose : liveForSymbol?.change ?? null;
+  const changePct = change != null && previousClose != null && previousClose > 0
+    ? change / previousClose : liveForSymbol?.changePct ?? null;
 
   const scenario = em ? scenarioInputs(em, spot) : null;
   const earningsTiming = timingText(
@@ -782,7 +774,7 @@ export default function SymbolPage({
           earningsDate={earningsDate}
           earningsTiming={earningsTiming}
           eventLabel={eventLabel}
-          quoteLabel={quoteSourceLabel(liveForSymbol, symbol, data.as_of_date)}
+          quoteLabel={spot == null ? 'Price unavailable' : quoteSourceLabel(liveForSymbol, symbol, data.spot_price_as_of ?? data.as_of_date)}
           intradayBars={
             !quotePending && intradayForSymbol?.bars && intradayForSymbol.bars.length >= 2
               ? intradayForSymbol.bars
@@ -810,7 +802,7 @@ export default function SymbolPage({
         note={(RESEARCH_NOTES as Record<string, { title: string; detail: string; source_url: string }>)[symbol]}
       />
 
-      {em && spot > 0 && (
+      {em && (
         <Reveal>
           <MoveComparisonChart
             spot={spot}

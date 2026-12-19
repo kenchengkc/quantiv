@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { GripVertical, X, Plus, ChevronUp, ChevronDown, Check } from 'lucide-react';
 import { companyName } from '@/lib/companyNames';
+import { snapshotSpot, type SnapshotPrice } from '@/lib/snapshotSpot';
 import {
   displayForecastLabel,
   finiteDisplayForecast,
@@ -23,9 +24,8 @@ import { useEnsureCompanyNames } from '@/lib/useCompanyNames';
 import { useWatchlist } from '@/lib/watchlist';
 import { TickerLogo } from '@/components/TickerLogo';
 
-type SymbolSummary = {
+type SymbolSummary = SnapshotPrice & {
   symbol: string;
-  spot_price: number | null;
   expected_move?: DisplayForecastFields & {
     earnings_date?: string;
     straddle_pct?: number | null;
@@ -55,9 +55,9 @@ type WatchlistMlResponse = {
   symbol: string;
   horizon_days: number;
   em_ml_pct: number;
-  em_ml_abs: number;
+  em_ml_abs: number | null;
   quantiles: Record<string, number>;
-  spot_used: number;
+  spot_used: number | null;
   feature_snapshot_date: string | null;
   earnings_date: string | null;
   source: 'computed' | 'cached' | 'nightly_fallback';
@@ -561,7 +561,7 @@ export default function WatchlistPage() {
       if (researchTiming === null || em?.forecast_frozen) continue;
       const horizon = em?.model_horizon;
       const liveSpot = live[symbol]?.price;
-      const spot = liveSpot != null && liveSpot > 0 ? liveSpot : summary?.spot_price ?? null;
+      const spot = liveSpot != null && liveSpot > 0 ? liveSpot : snapshotSpot(summary);
       if (!horizon || !earningsDate || spot == null || spot <= 0) continue;
       const roundedSpot = Math.round(spot * 10) / 10;
       out.push({
@@ -790,7 +790,7 @@ export default function WatchlistPage() {
             const tickFlat = tickPctR === 0 && (tickChgR === null || tickChgR === 0);
             // Prefer live Finnhub price when available; fall back to the
             // snapshot only after the live quote request has resolved.
-            const spot = quotePending ? null : tick?.price ?? sum?.spot_price ?? null;
+            const spot = quotePending ? null : tick?.price ?? snapshotSpot(sum);
             const mlCandidate = mlCandidates.find((item) => item.symbol === t);
             const mlState = liveMl[t]?.key === mlCandidate?.key ? liveMl[t] : undefined;
             // Match the calendar and ticker hero: eligible ML or unavailable

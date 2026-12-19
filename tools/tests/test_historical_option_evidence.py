@@ -11,9 +11,11 @@ import pytest
 from build_earnings_events import create_duckdb_views
 from frontend_data.payloads import (
     _historical_option_evidence,
+    attach_frozen_event_forecasts,
     build_symbol_detail,
     enrich_reported_event_forecasts,
 )
+from frontend_data.research_history import build_historical_event_universe
 from math_baseline import _is_pre_event_observation
 
 
@@ -69,6 +71,7 @@ def test_historical_evidence_respects_bmo_and_amc_observation_cutoffs() -> None:
             """
         )
 
+        conn.execute("ALTER TABLE v_eligible_straddles ADD COLUMN estimated_spot DOUBLE")
         evidence = _historical_option_evidence(conn, "ACME", date(2026, 5, 10))
     finally:
         conn.close()
@@ -169,6 +172,56 @@ def test_event_day_calendar_and_symbol_use_the_same_option_iv(
     contracts.validate_forecast_surface_parity()
 
 
+def test_straddle_and_snapshots_use_the_close_on_their_own_dates(tmp_path: Path):
+    snapshot = date(2026, 11, 9)
+    event = date(2026, 11, 10)
+    options = tmp_path / "parquet/options_chain/year=2026/month=11/quotes.parquet"
+    prices = tmp_path / "parquet/ohlcv/year=2026/month=11/prices.parquet"
+    for path in (options, prices):
+        path.parent.mkdir(parents=True)
+    pd.DataFrame([
+        {**_option(ticker, side, bid=6.4, ask=6.6, delta=delta,
+                   expiration=date(2026, 11, 20), quote_timestamp=None),
+         "date": snapshot, "strike": 70.0}
+        for ticker in ("AAON", "NO_CLOSE")
+        for side, delta in (("Call", .5), ("Put", -.5))
+    ]).to_parquet(options, index=False)
+    pd.DataFrame([
+        dict(act_symbol=ticker, date=day, close=close, open=60, high=80, low=60, volume=10)
+        for ticker, day, close in [
+            ("AAON", snapshot, 62.87), ("AAON", event, 75.01),
+            ("NO_CLOSE", snapshot, 0), ("NO_CLOSE", event, 90),
+        ]
+    ]).to_parquet(prices, index=False)
+    with duckdb.connect() as conn:
+        create_duckdb_views(conn, tmp_path)
+        conn.execute("""CREATE TABLE earnings_events AS
+            SELECT 'AAON' ticker, DATE '2026-11-10' earnings_dt, 'before_market_open' timing,
+                   'reported' timing_source, 2026 fiscal_year, 'Q3' fiscal_q, .2 eps_actual,
+                   .3 eps_estimate, 100 revenue_actual, 99 revenue_estimate, 'test' AS source""")
+        current = build_symbol_detail(conn, "AAON", snapshot, event)
+        missing = build_symbol_detail(conn, "NO_CLOSE", snapshot, event)
+        later = build_symbol_detail(conn, "AAON", event, event)
+        attach_frozen_event_forecasts(later, "AAON", {}, current_event_date=event, today=date(2026, 11, 11))
+        research = build_historical_event_universe(conn, date(2026, 11, 11))
+
+    assert current["spot_price"] == 62.87
+    assert current["spot_price_source"] == "eod_close"
+    assert current["spot_price_as_of"] == snapshot.isoformat()
+    assert current["expected_move"]["atm_strike"] == 70
+    assert current["expected_move"]["straddle_pct"] == round(13 / 62.87, 6)
+    assert later["spot_price"] == 75.01
+    assert later["expected_move"]["spot_price"] == 62.87
+    assert later["expected_move"]["spot_price_source"] == "eod_close"
+    report, = research["events"]
+    assert report["implied"] == round(13 / 62.87, 6)
+    assert not report["outside_implied"]
+    assert missing["spot_price"] is missing["spot_price_source"] is None
+    assert missing["expected_move"]["straddle_pct"] is None
+    assert missing["expected_move"]["iv_pct"] > 0
+    assert missing["straddle_features"][0]["em_straddle"] == 13
+
+
 def test_historical_evidence_reuses_cached_pairs_and_filters_unrelated_symbols(
     tmp_path: Path,
 ) -> None:
@@ -180,6 +233,10 @@ def test_historical_evidence_reuses_cached_pairs_and_filters_unrelated_symbols(
     partition = tmp_path / "parquet/options_chain/year=2026/month=02/data.parquet"
     partition.parent.mkdir(parents=True)
     pd.DataFrame(rows).to_parquet(partition, index=False)
+    prices = tmp_path / "parquet/ohlcv/year=2026/month=02/prices.parquet"
+    prices.parent.mkdir(parents=True)
+    pd.DataFrame([dict(act_symbol="ACME", date=date(2026, 2, 10),
+                       open=99, high=100, low=98, close=100, volume=10)]).to_parquet(prices, index=False)
     conn = duckdb.connect()
 
     class PlannedConnection:
@@ -363,6 +420,7 @@ def test_known_event_never_falls_back_to_an_expiry_before_the_event() -> None:
             """
         )
 
+        conn.execute("ALTER TABLE v_eligible_straddles ADD COLUMN estimated_spot DOUBLE")
         payload = build_symbol_detail(
             conn,
             "ACME",

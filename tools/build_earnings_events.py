@@ -601,12 +601,20 @@ def create_duckdb_views(conn: duckdb.DuckDBPyConnection, data_dir: Path):
                   OR ABS(EPOCH(call_quote_timestamp) - EPOCH(put_quote_timestamp))
                       <= {max_quote_time_skew_seconds}
               )
+        ), closes AS (
+            -- An option strike identifies the contract. Only the underlying's
+            -- close on the quote date can price the straddle as a percentage.
+            SELECT act_symbol, date, MIN(close) AS estimated_spot
+            FROM v_ohlcv
+            WHERE close > 0 AND isfinite(close)
+            GROUP BY act_symbol, date
+            HAVING MIN(close) = MAX(close)
         )
         SELECT
-            *,
-            strike AS estimated_spot,
+            eligible.*,
+            closes.estimated_spot,
             strike AS atm_strike,
-            straddle_mid / NULLIF(strike, 0) AS straddle_pct,
+            straddle_mid / closes.estimated_spot AS straddle_pct,
             -- Current headlines and historical evidence must use the same IV.
             -- Preserve the current baseline's vega weighting when usable;
             -- missing or unusable weights fall back to the arithmetic mean.
@@ -623,6 +631,7 @@ def create_duckdb_views(conn: duckdb.DuckDBPyConnection, data_dir: Path):
                 ORDER BY atm_delta_distance, straddle_relative_spread, strike
             ) AS pair_rank
         FROM eligible
+        LEFT JOIN closes ON closes.act_symbol = ticker AND closes.date = as_of_date
         QUALIFY pair_rank = 1
     """)
     
