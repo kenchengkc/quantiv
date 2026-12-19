@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Copy, Download, RotateCcw } from 'lucide-react';
 import type { CohortEvent, CohortSummary } from '@/lib/researchCohort';
 import { useMobileViewport } from '@/lib/useMobileViewport';
@@ -167,7 +167,7 @@ function EventEvidence({ events, mobile }: { events: CohortEvent[]; mobile: bool
       <table style={{ width: '100%', minWidth: 1040, borderCollapse: 'collapse', fontSize: 12.5 }}>
         <thead>
           <tr style={{ background: 'var(--bg)' }}>
-            {['Ticker', 'Date', 'Session', 'Quarter', 'Implied', 'Realized |move|', 'R / I', 'Edge', 'ATM IV', 'Lead', 'EPS surprise'].map((label) => (
+            {['Ticker', 'Date', 'Session', 'Quarter', 'Implied', 'Absolute move', 'R / I', 'Edge', 'ATM IV', 'Lead', 'EPS surprise'].map((label) => (
               <th key={label} className="mono" style={{ padding: '11px 12px', textAlign: label === 'Ticker' || label === 'Date' ? 'left' : 'right', fontSize: 9.5, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--ink-4)', borderBottom: '1px solid var(--line)' }}>
                 {label}
               </th>
@@ -184,9 +184,9 @@ function EventEvidence({ events, mobile }: { events: CohortEvent[]; mobile: bool
               <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{sessionLabel(event.timing)}</td>
               <td className="mono" style={{ padding: '11px 12px', textAlign: 'right', color: 'var(--ink-3)' }}>{event.fiscal_q ?? '—'}</td>
               <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied)}</td>
-              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.outside_implied ? 'var(--warn)' : 'var(--ink-2)' }}>{pct(event.realized_abs)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.outside_implied ? 'var(--flag)' : 'var(--ink-2)' }}>{pct(event.realized_abs)}</td>
               <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{ratio(event.ratio)}</td>
-              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.edge > 0 ? 'var(--warn)' : 'var(--ink-3)' }}>{pct(event.edge)}</td>
+              <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.edge > 0 ? 'var(--flag)' : 'var(--ink-3)' }}>{pct(event.edge)}</td>
               <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{pct(event.implied_atm_iv)}</td>
               <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right' }}>{event.implied_lead_days == null ? '—' : `T-${event.implied_lead_days}`}</td>
               <td className="mono tnum" style={{ padding: '11px 12px', textAlign: 'right', color: event.eps_surprise_pct == null ? 'var(--ink-4)' : event.eps_surprise_pct >= 0 ? 'var(--up)' : 'var(--down)' }}>{pct(event.eps_surprise_pct)}</td>
@@ -209,16 +209,24 @@ function CalibrationScatter({
   sampleCount: number;
   sampling: string;
 }) {
-  const points = events;
   const maxValue = Math.max(
     0.08,
-    ...points.map((event) => Math.max(event.implied, event.realized_abs)),
+    ...events.map((event) => Math.max(event.implied, event.realized_abs)),
   );
-  const width = 720;
-  const height = 320;
-  const pad = 42;
-  const x = (value: number) => pad + (value / maxValue) * (width - pad * 2);
-  const y = (value: number) => height - pad - (value / maxValue) * (height - pad * 2);
+  const chart = useRef<SVGSVGElement>(null);
+  const [width, setWidth] = useState(720);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(entry.contentRect.width);
+    });
+    observer.observe(chart.current!);
+    return () => observer.disconnect();
+  }, []);
+
+  const height = Math.max(220, width * 0.45);
+  const pad = 48;
+  const x = (value: number) => pad + (value / maxValue) * (width - pad - 22);
+  const y = (value: number) => height - pad - (value / maxValue) * (height - pad - 22);
 
   return (
     <div
@@ -230,7 +238,7 @@ function CalibrationScatter({
         overflow: 'hidden',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, alignItems: 'baseline', marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline', flexWrap: 'wrap', marginBottom: 10 }}>
         <div>
           <div className="mono" style={{ fontSize: 9.5, color: 'var(--brand-blue-1)', letterSpacing: '0.15em', textTransform: 'uppercase', fontWeight: 700 }}>
             Calibration map
@@ -241,33 +249,39 @@ function CalibrationScatter({
           className="mono"
           data-testid="calibration-sample-count"
           title={sampling}
-          style={{ fontSize: 10, color: 'var(--ink-4)', textAlign: 'right', lineHeight: 1.45 }}
+          style={{ fontSize: 11, color: 'var(--ink-3)', textAlign: width < 520 ? 'left' : 'right', lineHeight: 1.45 }}
         >
           <div>{sampleCount} / {populationCount} plotted</div>
-          <div>Deterministic sample · diagonal = priced exactly</div>
+          {sampleCount < populationCount && <div>Deterministic sample</div>}
         </div>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Historical implied move versus realized move scatter plot" style={{ width: '100%', height: 'auto', display: 'block' }}>
-        <line x1={pad} y1={height - pad} x2={width - pad} y2={pad} stroke="var(--line-2)" strokeWidth="1.5" strokeDasharray="5 5" />
-        <line x1={pad} y1={height - pad} x2={width - pad} y2={height - pad} stroke="var(--line)" />
-        <line x1={pad} y1={pad} x2={pad} y2={height - pad} stroke="var(--line)" />
-        {points.map((event, index) => (
-          <circle
-            key={`${event.ticker}-${event.date}-${index}`}
-            cx={x(event.implied)}
-            cy={y(event.realized_abs)}
-            r={3.2}
-            fill={event.outside_implied ? 'var(--warn)' : 'var(--brand-blue-1)'}
-            opacity={0.72}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-2)' }}>
+        <span><span aria-hidden="true" style={{ color: 'var(--flag)' }}>◆</span> Outside</span>
+        <span><span aria-hidden="true" style={{ color: 'var(--brand-blue-1)' }}>●</span> Inside</span>
+        <span style={{ color: 'var(--ink-3)' }}>Diagonal = priced exactly</span>
+      </div>
+      <svg ref={chart} fontSize={12} viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Historical implied move versus realized move scatter plot" style={{ width: '100%', height: 'auto', display: 'block' }}>
+        <line x1={pad} y1={height - pad} x2={x(maxValue)} y2={y(maxValue)} stroke="var(--line-2)" strokeWidth="1.5" strokeDasharray="5 5" />
+        <line x1={pad} y1={height - pad} x2={x(maxValue)} y2={height - pad} stroke="var(--line)" />
+        <line x1={pad} y1={y(maxValue)} x2={pad} y2={height - pad} stroke="var(--line)" />
+        {events.map((event) => (
+          <g
+            key={`${event.ticker}-${event.date}`}
+            transform={`translate(${x(event.implied)} ${y(event.realized_abs)})`}
           >
             <title>{`${event.ticker} ${event.date}: implied ${pct(event.implied)}, realized ${pct(event.realized_abs)}`}</title>
-          </circle>
+            {event.outside_implied ? (
+              <polygon points="0,-4.5 4.5,0 0,4.5 -4.5,0" fill="var(--flag)" stroke="var(--bg-2)" strokeWidth={0.8} />
+            ) : (
+              <circle r={3.2} fill="var(--brand-blue-1)" opacity={0.72} />
+            )}
+          </g>
         ))}
-        <text x={width / 2} y={height - 8} textAnchor="middle" fill="var(--ink-4)" fontSize="10">Implied move</text>
-        <text x="12" y={height / 2} textAnchor="middle" fill="var(--ink-4)" fontSize="10" transform={`rotate(-90 12 ${height / 2})`}>Realized |move|</text>
-        <text x={pad} y={height - pad + 17} textAnchor="middle" fill="var(--ink-4)" fontSize="9">0%</text>
-        <text x={width - pad} y={height - pad + 17} textAnchor="middle" fill="var(--ink-4)" fontSize="9">{pct(maxValue, 0)}</text>
-        <text x={pad - 8} y={pad + 3} textAnchor="end" fill="var(--ink-4)" fontSize="9">{pct(maxValue, 0)}</text>
+        <text x={width / 2} y={height - 8} textAnchor="middle" fill="var(--ink-3)">Implied move</text>
+        <text x="12" y={height / 2} textAnchor="middle" fill="var(--ink-3)" transform={`rotate(-90 12 ${height / 2})`}>Realized move</text>
+        <text x={pad} y={height - pad + 17} textAnchor="middle" fill="var(--ink-3)">0%</text>
+        <text x={x(maxValue)} y={height - pad + 17} textAnchor="middle" fill="var(--ink-3)">{pct(maxValue, 0)}</text>
+        <text x={pad - 8} y={y(maxValue) + 4} textAnchor="end" fill="var(--ink-3)">{pct(maxValue, 0)}</text>
       </svg>
     </div>
   );

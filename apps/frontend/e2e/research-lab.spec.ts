@@ -180,6 +180,32 @@ test('typing retains the full filter and failed queries hide earlier evidence an
   await expect(csv).toHaveAttribute('href', '/api/research/cohort?format=csv');
 });
 
+test('outside moves use visible diamonds and legible axes on narrow screens', async ({ page }) => {
+  await page.goto('/research?limit=5');
+  const chart = page.getByRole('img', { name: /historical implied move/i });
+  await expect(chart).toBeVisible();
+  await page.getByLabel('Vs implied').selectOption('outside');
+  await expect(page.getByRole('link', { name: 'CSV' })).toHaveAttribute('href', /outcome=outside/);
+  const plotted = await page.getByTestId('calibration-sample-count').innerText();
+  const count = parseInt(plotted, 10);
+  expect(count).toBeGreaterThan(0);
+  const diamonds = chart.locator('polygon');
+  await expect(diamonds).toHaveCount(count);
+  await expect(chart.locator('circle')).toHaveCount(0);
+  const fill = await diamonds.first().evaluate((node) => getComputedStyle(node).fill);
+  expect(fill).not.toBe('rgb(0, 0, 0)');
+  await expect(page.locator('tbody tr').first().getByRole('cell').nth(5)).toHaveCSS('color', fill);
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(diamonds).toHaveCount(count);
+  await expect.poll(() => chart.locator('text').evaluateAll((labels) =>
+    Math.min(...labels.map((label) => {
+      const matrix = (label as SVGTextElement).getScreenCTM()!;
+      return parseFloat(getComputedStyle(label).fontSize) * Math.hypot(matrix.a, matrix.b);
+    })),
+  )).toBeGreaterThanOrEqual(10);
+});
+
 test('mobile evidence keeps the report and both moves together', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/research?limit=1');
