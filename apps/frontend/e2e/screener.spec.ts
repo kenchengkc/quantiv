@@ -60,6 +60,43 @@ test('mobile rows show the comparison and expand without horizontal scrolling', 
   await expect(row).toHaveCount(0);
 });
 
+async function serveSnapshot(page: Page) {
+  await page.route('**/screener.json', route => route.fulfill({ json: { events: [
+    { ticker: 'AMD', earnings_date: '2099-01-08', timing: 'bmo', spot_price: 120 },
+  ] } }));
+}
+
+test('direct links with empty results finish loading and let the user clear filters', async ({ page }) => {
+  await serveSnapshot(page);
+  let requests = 0;
+  await page.route('**/api/stocks/batch-price?*', route => {
+    requests++;
+    return route.fulfill({ json: { data: [] } });
+  });
+  await page.goto('/screener?q=ZZZNOMATCH');
+  await expect(page.getByText(/No rows match/)).toBeVisible();
+  await expect(page.getByLabel('Loading screener')).toHaveCount(0);
+  await expect(page.locator('.qv-screener-insight-skeleton')).toHaveCount(0);
+  expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByText('$120.00')).toBeVisible();
+});
+
+test('snapshot prices survive a rate limit and yield to a later quote', async ({ page }) => {
+  await serveSnapshot(page);
+  let limited = true;
+  await page.route('**/api/stocks/batch-price?*', route => limited
+    ? route.fulfill({ status: 429, json: { error: 'Too many requests' } })
+    : route.fulfill({ json: { data: [{ symbol: 'AMD', price: 125, changePct: .04 }] } }));
+  await gotoScreener(page);
+  await expect(page.getByText('$120.00')).toBeVisible();
+  await expect(page.getByText('Snapshot', { exact: true })).toBeVisible();
+  limited = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('$125.00')).toBeVisible();
+  await expect(page.getByText('Snapshot', { exact: true })).toHaveCount(0);
+});
+
 test.describe('screener · virtualization', () => {
   test.describe.configure({ timeout: 60_000 });
 

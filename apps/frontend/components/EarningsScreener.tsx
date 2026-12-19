@@ -150,14 +150,7 @@ function num(v: number | null | undefined, digits = 2) {
   return v.toFixed(digits);
 }
 
-// ── Loading-gate timings ─────────────────────────────────────────────────
-// MIN_LOADING_MS prevents the skeleton from flashing on a fast cache hit.
-// INITIAL_QUOTE_WAIT_MS bounds how long we wait for the live-quote batch
-// before unblocking the row render (rows show bundle spot + "—" 1d % if
-// the quote API is slow). LOGO_PRELOAD_TIMEOUT_MS keeps a single
-// failed/slow logo from holding up the whole page.
 const MIN_LOADING_MS = 600;
-const INITIAL_QUOTE_WAIT_MS = 3_200;
 const LOGO_PRELOAD_TIMEOUT_MS = 4_000;
 const SCREENER_NAME_COL_WIDTH = 280;
 
@@ -578,21 +571,14 @@ function IvRankBar({ rank }: { rank: number | null | undefined }) {
   );
 }
 
-function QuoteSkeleton({ width = 64, delayMs = 0 }: { width?: number; delayMs?: number }) {
+function SpotPrice({ tick, snapshot }: { tick?: LiveTick; snapshot?: number | null }) {
+  const price = tick?.price ?? snapshot;
+  if (price == null) return <>—</>;
   return (
-    <span
-      aria-hidden="true"
-      style={{
-        display: 'inline-block',
-        width,
-        height: 10,
-        borderRadius: 999,
-        background: 'var(--bg-3)',
-        animation: 'earnings-grid-pulse 1.1s ease-in-out infinite',
-        animationDelay: `${delayMs}ms`,
-        verticalAlign: '-1px',
-      }}
-    />
+    <>
+      <span>${num(price)}</span>
+      {tick?.price == null && <small style={{ display: 'block', color: 'var(--ink-3)' }}>Snapshot</small>}
+    </>
   );
 }
 
@@ -754,7 +740,6 @@ type ScreenerRow = ScreenerEvent & { days_to_earnings: number | null };
 
 function MobileScreenerRow({ ev, tick, past }: { ev: ScreenerRow; tick?: LiveTick; past: boolean }) {
   const [expanded, setExpanded] = useState(false);
-  const spot = tick?.price ?? ev.spot_price;
   return (
     <div className="qv-screen-row">
       <Link href={`/${ev.ticker}`} title={companyName(ev.ticker)}>{ev.ticker}</Link>
@@ -777,7 +762,7 @@ function MobileScreenerRow({ ev, tick, past }: { ev: ScreenerRow; tick?: LiveTic
           <dl>
             {past ? <><dt>4Q average</dt><dd>{pct1(ev.hist_move_avg_4q)}</dd></> :
               <><dt>Days to earnings</dt><dd>{ev.days_to_earnings ?? '—'}</dd></>}
-            <dt>Spot</dt><dd>{spot == null ? '—' : '$' + num(spot)}</dd>
+            <dt>Spot</dt><dd><SpotPrice tick={tick} snapshot={ev.spot_price} /></dd>
             <dt>1D change</dt><dd>{signedMove(tick?.changePct)}</dd>
             <dt>History edge</dt><dd>{signedMove(histEdge(ev))}</dd>
             <dt>ML forecast</dt><dd>{pct1(ev.em_ml_pct)}</dd>
@@ -824,12 +809,6 @@ export default function EarningsScreener() {
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<Record<string, LiveTick>>({});
 
-  // Two independent gates unblock the real table:
-  //   quotesReady — first live-quote batch returned, or fallback timer fired
-  //   minLoadingDone — minimum skeleton hold elapsed (kills sub-second flash)
-  // Logos are warmed in the background because fixed logo boxes can settle
-  // after paint without shifting rows.
-  const [quotesReady, setQuotesReady] = useState(false);
   const [minLoadingDone, setMinLoadingDone] = useState(false);
 
   const query = useMemo(() => parseScreenerResearchQuery(searchParams), [searchParams]);
@@ -974,72 +953,42 @@ export default function EarningsScreener() {
     return Math.max(0.04, ...sorted.map((e) => e.display_forecast_pct ?? 0));
   }, [sorted]);
 
+  // Quotes enhance the saved rows. Neither a missing quote nor a slow request blocks the screener.
+  const quoteSymbols = useMemo(
+    () => Array.from(new Set(sorted.map(event => event.ticker))).slice(0, 400).sort().join(','),
+    [sorted],
+  );
   useEffect(() => {
-    const syms = Array.from(new Set(sorted.map((e) => e.ticker)));
-    if (syms.length === 0) return;
-    const cap = syms.slice(0, 400);
-    let cancelled = false;
-    // Fallback: unblock the page even if the quote API is slow / down.
-    let initialReadyTimer: ReturnType<typeof setTimeout> | null = setTimeout(
-      () => setQuotesReady(true),
-      INITIAL_QUOTE_WAIT_MS,
-    );
-    const markQuotesReady = () => {
-      if (cancelled) return;
-      if (initialReadyTimer) {
-        clearTimeout(initialReadyTimer);
-        initialReadyTimer = null;
-      }
-      setQuotesReady(true);
-    };
-    const fetchOnce = async () => {
+    if (!quoteSymbols) return;
+    let request: AbortController | undefined;
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible') return;
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
       try {
-        const res = await fetch(`/api/stocks/batch-price?symbols=${cap.join(',')}&context=screener`, {
-          cache: 'no-store',
+        const res = await fetch(`/api/stocks/batch-price?symbols=${quoteSymbols}&context=screener`, {
+          cache: 'no-store', signal,
         });
-        if (!res.ok || cancelled) return;
-        const json = (await res.json()) as {
-          data: { symbol: string; price: number | null; change: number | null; changePct: number | null }[];
-        };
-        setLive((prev) => {
-          const next = { ...prev };
-          const seen = new Set<string>();
-          for (const t of json.data) {
-            seen.add(t.symbol);
-            next[t.symbol] = { price: t.price, change: t.change, changePct: t.changePct };
-          }
-          for (const symbol of cap) {
-            if (!seen.has(symbol) && !next[symbol]) {
-              next[symbol] = { price: null, change: null, changePct: null };
-            }
-          }
-          return next;
-        });
-        markQuotesReady();
+        const quotes: (LiveTick & { symbol: string })[] = res.ok ? (await res.json()).data ?? [] : [];
+        if (!signal.aborted) setLive(Object.fromEntries(quotes.map(tick => [tick.symbol, tick])));
       } catch {
-        setLive((prev) => {
-          const next = { ...prev };
-          for (const symbol of cap) {
-            if (!next[symbol]) next[symbol] = { price: null, change: null, changePct: null };
-          }
-          return next;
-        });
-        markQuotesReady();
+        if (!signal.aborted) setLive({});
       }
     };
-    void fetchOnce();
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void fetchOnce();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('focus', onVis);
+    void refresh();
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
     return () => {
-      cancelled = true;
-      if (initialReadyTimer) clearTimeout(initialReadyTimer);
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('focus', onVis);
+      request?.abort();
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
     };
-  }, [sorted]);
+  }, [quoteSymbols]);
+
+  function resetFilters() {
+    window.history.replaceState(null, '', past ? '/screener?view=past' : '/screener');
+  }
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -1049,11 +998,6 @@ export default function EarningsScreener() {
       setParam({ sort: key, dir: defaultDesc ? 'desc' : 'asc' });
     }
   };
-
-  const liveRequested = useMemo(
-    () => new Set(sorted.slice(0, 400).map((e) => e.ticker)),
-    [sorted],
-  );
 
   const th = (key: SortKey, label: string, hint?: string, width?: number) => (
     <SortHeader
@@ -1066,16 +1010,7 @@ export default function EarningsScreener() {
     />
   );
 
-  // Loading + error states are rendered inline below (inside the page chrome)
-  // rather than as early returns. Returning early swaps the entire layout
-  // when data lands, causing a jarring vertical jump from "Loading…" to the
-  // full table. Keeping the header + filters fixed eliminates the jitter.
-
-  // Real rows + KPI strip unblock once JSON is fetched, the initial quote
-  // batch returned or timed out, and the min skeleton hold elapsed. Logos warm
-  // independently in fixed-size boxes.
-  const contentReady =
-    !loading && !error && quotesReady && minLoadingDone;
+  const contentReady = !loading && !error && (sorted.length === 0 || minLoadingDone);
   const showSkeleton = !error && !contentReady;
 
   return (
@@ -1242,7 +1177,7 @@ export default function EarningsScreener() {
           placeholders during loading so the info line below doesn't
           jump up under the header subtext, then shift down when the
           real cards mount. */}
-      {(!mobile || summaryOpen) && (!(contentReady && summary) ? (
+      {(!mobile || summaryOpen) && (showSkeleton ? (
         <div
           className="qv-m-2col"
           aria-hidden
@@ -1274,7 +1209,7 @@ export default function EarningsScreener() {
             />
           ))}
         </div>
-      ) : (
+      ) : contentReady && summary && (
         <div
           className="qv-m-2col"
           style={{
@@ -1630,9 +1565,7 @@ export default function EarningsScreener() {
               <button
                 type="button"
                 title="Clear ticker search, filters, presets, and sort"
-                onClick={() =>
-                  window.history.replaceState(null, '', past ? '/screener?view=past' : '/screener')
-                }
+                onClick={resetFilters}
                 style={{
                   padding: '7px 12px',
                   borderRadius: 999,
@@ -1834,7 +1767,7 @@ export default function EarningsScreener() {
             >
               1d %
             </th>
-            {th('spot', 'Spot', 'Latest underlying share price at the snapshot.', col.spot)}
+            {th('spot', 'Spot', 'Latest available quote, or the saved snapshot price when a quote is unavailable.', col.spot)}
             <th className="mono" style={{ textAlign: 'right', padding: '14px 12px', fontSize: 10.5, color: 'var(--ink-3)', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600 }}>
               $ Straddle
             </th>
@@ -1846,12 +1779,10 @@ export default function EarningsScreener() {
 
         // Body cells for a single visible row. Returned as a fragment so
         // virtuoso can drop it inside its own auto-generated <tr>.
-        const renderRowCells = (ev: ScreenerRow, rowIndex: number) => {
+        const renderRowCells = (ev: ScreenerRow) => {
           const e = edgePct(ev);
           const bw = band80(ev);
           const tick = live[ev.ticker];
-          const quotePending = liveRequested.has(ev.ticker) && tick === undefined;
-          const quoteDelay = (rowIndex % 12) * 35;
           const chg = tick?.changePct;
           const flat = chg != null && Math.round(chg * 10000) / 10000 === 0;
           const up = !flat && (chg ?? 0) >= 0;
@@ -1860,7 +1791,6 @@ export default function EarningsScreener() {
             chg == null
               ? '—'
               : `${flat ? '–' : up ? '▲' : '▼'} ${(Math.abs(chg) * 100).toFixed(2)}%`;
-          const liveSpot = tick?.price ?? ev.spot_price ?? null;
           return (
             <>
               <NameCell ev={ev} />
@@ -2019,15 +1949,7 @@ export default function EarningsScreener() {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ display: 'inline-flex', justifyContent: 'flex-end', alignItems: 'center', width: 70 }}>
-                  {quotePending ? (
-                    <QuoteSkeleton width={58} delayMs={quoteDelay} />
-                  ) : (
-                    <span style={{ animation: 'earnings-grid-fade-in 160ms ease-out' }}>
-                      {chgText}
-                    </span>
-                  )}
-                </span>
+                {chgText}
               </td>
               <td
                 className="mono tnum"
@@ -2039,15 +1961,7 @@ export default function EarningsScreener() {
                   whiteSpace: 'nowrap',
                 }}
               >
-                <span style={{ display: 'inline-flex', justifyContent: 'flex-end', alignItems: 'center', width: 74 }}>
-                  {quotePending ? (
-                    <QuoteSkeleton width={62} delayMs={quoteDelay + 20} />
-                  ) : (
-                    <span style={{ animation: 'earnings-grid-fade-in 160ms ease-out' }}>
-                      {liveSpot != null ? `$${num(liveSpot, 2)}` : '—'}
-                    </span>
-                  )}
-                </span>
+                <SpotPrice tick={tick} snapshot={ev.spot_price} />
               </td>
               <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-2)' }}>
                 {ev.em_straddle_abs != null ? `$${num(ev.em_straddle_abs, 2)}` : '—'}
@@ -2113,7 +2027,14 @@ export default function EarningsScreener() {
         if (sorted.length === 0) {
           return (
             <div style={{ padding: '48px 0', color: 'var(--ink-3)', fontSize: 13 }}>
-              No rows match these filters. Try clearing ticker / S&amp;P / ML-only, or lowering min spot.
+              <p role="status">No rows match these filters.</p>
+              {q || hasFilters ? (
+                <button type="button" className="chip" style={{ marginTop: 12 }} onClick={resetFilters}>
+                  Clear filters
+                </button>
+              ) : (
+                <p>Try {past ? 'Upcoming' : 'Past earnings'} or lower the minimum spot price.</p>
+              )}
             </div>
           );
         }
@@ -2193,7 +2114,7 @@ export default function EarningsScreener() {
                   {renderHeaderCells()}
                 </tr>
               )}
-              itemContent={(index, ev) => renderRowCells(ev, index)}
+              itemContent={(_, ev) => renderRowCells(ev)}
             />
           </div>
         );
