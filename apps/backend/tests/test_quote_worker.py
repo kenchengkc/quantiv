@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 import json
 import sys
@@ -21,6 +22,7 @@ from workers.quote_worker import (  # noqa: E402
     STALE_TTL_S,
     WATCHLIST_REV_KEY,
     PREVIOUS_CLOSE_CACHE_MAX_AGE_S,
+    PREVIOUS_CLOSE_RETRY_S,
     QuoteWorker,
     QuoteWorkerState,
     WorkerConfig,
@@ -124,13 +126,13 @@ def test_previous_close_session_reset_clears_stale_values():
     state = QuoteWorkerState(
         previous_close={"DELL": 252.8},
         previous_close_session_date="2026-05-22",
-        missing_previous_close_cursor=4,
+        previous_close_retry_at={"TEST": 300},
     )
 
     assert reset_previous_close_session(state, "2026-05-26")
     assert state.previous_close == {}
     assert state.previous_close_session_date == "2026-05-26"
-    assert state.missing_previous_close_cursor == 0
+    assert state.previous_close_retry_at == {}
 
     state.previous_close["DELL"] = 295.19
     assert not reset_previous_close_session(state, "2026-05-26")
@@ -199,6 +201,44 @@ def _worker(*, batch_writes=False) -> QuoteWorker:
 
 async def _close_test_worker(worker: QuoteWorker) -> None:
     await worker.http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_missing_previous_closes_retry_without_starving_rest_rotation(monkeypatch):
+    worker = _worker()
+    worker.lease_event.set()
+    worker.state.ranked_symbols = ["ZERO", "MISSING", "AAPL", "NKE"]
+    worker.state.websocket_symbols = {"ZERO", "MISSING"}
+    worker.state.rest_cursor = 0
+    worker.refresh_universe = AsyncMock()
+    monkeypatch.setattr("workers.quote_worker.is_quote_window", lambda **kwargs: True)
+    loop = asyncio.get_running_loop()
+    now = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: now)
+    requests = []
+
+    async def quote(url, *, params):
+        symbol = params["symbol"]
+        requests.append(symbol)
+        pc = 108 if len(requests) > 6 else {"ZERO": 0, "MISSING": None}.get(symbol, 108)
+        return httpx.Response(200, json={"c": 110, "pc": pc})
+
+    async def pace(seconds):
+        nonlocal now
+        if len(requests) == 6:
+            now += PREVIOUS_CLOSE_RETRY_S
+        if len(requests) == 12:
+            worker.stop_event.set()
+
+    monkeypatch.setattr(worker.http, "get", quote)
+    monkeypatch.setattr(asyncio, "sleep", pace)
+    try:
+        await worker.rest_loop()
+        assert requests == ["ZERO", "AAPL", "MISSING", "NKE", "AAPL", "NKE"] * 2
+        assert worker.state.previous_close["ZERO"] == worker.state.previous_close["MISSING"] == 108
+        assert worker.state.rest_cursor == 0
+    finally:
+        await _close_test_worker(worker)
 
 
 @pytest.mark.asyncio

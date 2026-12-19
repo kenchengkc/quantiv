@@ -41,6 +41,7 @@ FORECAST_LOOKBACK_DAYS = 7
 FORECAST_LOOKAHEAD_DAYS = 21
 STALE_TTL_S = 7 * 24 * 60 * 60
 PREVIOUS_CLOSE_CACHE_MAX_AGE_S = 30 * 60
+PREVIOUS_CLOSE_RETRY_S = 60
 INTEREST_ZSET = "quote:interest"
 WATCHLIST_REV_KEY = "watchlist:rev"
 STATUS_KEY = "quote:worker:status"
@@ -419,7 +420,7 @@ class QuoteWorkerState:
     forecast_events_session_date: str | None = None
     previous_close: dict[str, float] = field(default_factory=dict)
     previous_close_session_date: str | None = None
-    missing_previous_close_cursor: int = 0
+    previous_close_retry_at: dict[str, float] = field(default_factory=dict)
     calls_ok: int = 0
     calls_failed: int = 0
     ws_messages: int = 0
@@ -439,7 +440,7 @@ def reset_previous_close_session(state: QuoteWorkerState, session_date: str) -> 
     if state.previous_close_session_date == session_date:
         return False
     state.previous_close.clear()
-    state.missing_previous_close_cursor = 0
+    state.previous_close_retry_at.clear()
     state.previous_close_session_date = session_date
     return True
 
@@ -937,6 +938,8 @@ class QuoteWorker:
 
     async def rest_loop(self) -> None:
         spacing = 60.0 / self.config.rest_per_minute
+        loop = asyncio.get_running_loop()
+        rotate_next = False
         while not self.stop_event.is_set():
             if not self.lease_event.is_set():
                 self.state.status = "standby"
@@ -952,38 +955,40 @@ class QuoteWorker:
 
             self.ensure_quote_session()
             await self.refresh_universe()
-            websocket_missing_previous_close = [
-                s
-                for s in self.state.ranked_symbols
-                if s in self.state.websocket_symbols
-                and s not in self.state.previous_close
-            ]
             longtail_symbols = [
                 s
                 for s in self.state.ranked_symbols
                 if s not in self.state.websocket_symbols
             ]
-            symbols = websocket_missing_previous_close + longtail_symbols
-            if not symbols:
+            # Reserve every other request for rotation while streaming quotes bootstrap.
+            priority = None
+            retry_at = self.state.previous_close_retry_at
+            if not rotate_next or not longtail_symbols:
+                now = loop.time()
+                pending = [
+                    s
+                    for s in self.state.ranked_symbols
+                    if s in self.state.websocket_symbols
+                    and s not in self.state.previous_close
+                    and retry_at.get(s, 0) <= now
+                ]
+                priority = min(pending, key=lambda s: retry_at.get(s, 0), default=None)
+            if priority:
+                symbol = priority
+                next_cursor = None
+            elif longtail_symbols:
+                cursor = await self.load_cursor(longtail_symbols)
+                symbol = longtail_symbols[cursor]
+                next_cursor = (cursor + 1) % len(longtail_symbols)
+            else:
                 self.state.status = "no_rest_symbols"
                 await asyncio.sleep(5)
                 continue
-            if websocket_missing_previous_close:
-                cursor = self.state.missing_previous_close_cursor % len(
-                    websocket_missing_previous_close
-                )
-                symbol = websocket_missing_previous_close[cursor]
-                self.state.missing_previous_close_cursor = (cursor + 1) % len(
-                    websocket_missing_previous_close
-                )
-                next_cursor = None
-            else:
-                self.state.missing_previous_close_cursor = 0
-                cursor = await self.load_cursor(symbols)
-                symbol = symbols[cursor]
-                next_cursor = (cursor + 1) % len(symbols)
 
+            rotate_next = priority is not None
             tick = await self.fetch_quote(symbol)
+            if priority and symbol not in self.state.previous_close:
+                retry_at[symbol] = loop.time() + PREVIOUS_CLOSE_RETRY_S
             if tick:
                 try:
                     await self.write_quote(tick, transport="rest")
