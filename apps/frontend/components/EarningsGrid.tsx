@@ -499,12 +499,14 @@ function DayBlock({
   dateLabel,
   label,
   events,
+  searching,
   isToday,
   live,
 }: {
   dateLabel: string;
   label: string;
   events: EarningsEvent[];
+  searching: boolean;
   isToday: boolean;
   live: LiveMap;
 }) {
@@ -585,7 +587,7 @@ function DayBlock({
             textAlign: 'center',
           }}
         >
-          Quiet day.
+          {searching ? 'No matches.' : 'Quiet day.'}
         </div>
       )}
     </div>
@@ -819,7 +821,8 @@ function WeekHeader({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value.toUpperCase())}
-            placeholder="Jump to ticker"
+            aria-label="Filter this week"
+            placeholder="Filter this week"
             className="qv-ticker-search-input outline-none"
             style={{
               display: 'block',
@@ -1207,21 +1210,26 @@ export default function EarningsGrid({
   const weekReady =
     !!data && !isFetching && !error && dataWeekKey === weekStartIso;
 
+  const query = search.trim();
+  const weekMatches = useMemo(() => {
+    const events = data?.events ?? [];
+    return query ? events.filter((event) => event.ticker.startsWith(query)) : events;
+  }, [data, query]);
+
   const filteredEvents = useMemo(() => {
     if (!data) return [] as EarningsEvent[];
-    let list = data.events;
+    let list = weekMatches;
     if (filter === 'popular') list = list.filter((e) => (POPULAR_WEIGHT[e.ticker] ?? 0) >= 76);
     if (filter === 'sp500') list = list.filter((e) => SP500_SET.has(e.ticker));
     if (filter === 'movers') {
       list = list.filter((e) => (resolveDisplayForecastCompat(e).pct ?? 0) >= 0.10);
     }
-    if (search) list = list.filter((e) => e.ticker.startsWith(search));
     return list.map((event) => {
       const range = typicalRanges[`${event.ticker}|${event.earnings_date}`];
       const asOf = event.display_forecast_as_of ?? data.metadata.as_of_date;
       return { ...event, historicalTypicalRange: range?.asOf === asOf ? range : null };
     });
-  }, [data, filter, search, typicalRanges]);
+  }, [data, filter, weekMatches, typicalRanges]);
 
   const allTickerKey = useMemo(() => {
     if (!data) return '';
@@ -1267,6 +1275,7 @@ export default function EarningsGrid({
     (quotesReadyWeek === weekStartIso ||
       (hasWeekCache(weekCacheKey) && Object.keys(live).length > 0));
   const showSkeleton = !error && !contentReady;
+  const emptySearch = contentReady && query !== '' && filteredEvents.length === 0;
 
   return (
     <>
@@ -1296,10 +1305,23 @@ export default function EarningsGrid({
         </div>
       )}
 
-      <div className="qv-calendar-shell">
+      <div className="qv-calendar-shell" style={contentReady && query ? { minHeight: 0 } : undefined}>
         {showSkeleton && !error && <CalendarGridSkeleton days={days} today={today} />}
 
-        {contentReady && data && (
+        {emptySearch && (
+          <div role="status" style={{ marginTop: 32, color: 'var(--ink-3)', fontSize: 13, textAlign: 'center' }}>
+            <p style={{ marginBottom: 12 }}>{weekMatches.length ? 'No matches in this group.' : 'No matches this week.'}</p>
+            {weekMatches.length ? (
+              <button className="chip" style={{ color: 'var(--accent)' }} onClick={() => setFilter('all')}>
+                Show {weekMatches.length === 1 ? weekMatches[0].ticker : 'matches'} in All
+              </button>
+            ) : (
+              <button className="chip" onClick={() => setSearch('')}>Clear filter</button>
+            )}
+          </div>
+        )}
+
+        {contentReady && data && !emptySearch && (
           <div
             className="qv-m-stack qv-calendar-grid"
             style={{
@@ -1314,7 +1336,7 @@ export default function EarningsGrid({
             {days.map((d, i) => (
               <div
                 key={d.toISOString()}
-                className="qv-calendar-day"
+                className={query && eventsByDay[i].length === 0 ? 'qv-calendar-day qv-m-hide' : 'qv-calendar-day'}
                 style={{
                   borderRight: i < 4 ? '1px solid var(--line)' : 'none',
                 }}
@@ -1323,6 +1345,7 @@ export default function EarningsGrid({
                   dateLabel={String(d.getDate())}
                   label={dayNames[i]}
                   events={eventsByDay[i]}
+                  searching={query !== ''}
                   isToday={d.getTime() === today.getTime()}
                   live={live}
                 />
@@ -1347,7 +1370,7 @@ export default function EarningsGrid({
         >
           {contentReady && data ? (
             <span className="mono">
-              {filteredEvents.length} reports · calendar {data.metadata.calendar_reference_observed_at?.slice(0, 10) ?? 'retained'} · research as of {data.metadata.research_as_of_date ?? data.metadata.as_of_date}
+              {filteredEvents.length} {query ? 'shown' : 'reports'} · calendar {data.metadata.calendar_reference_observed_at?.slice(0, 10) ?? 'retained'} · research as of {data.metadata.research_as_of_date ?? data.metadata.as_of_date}
             </span>
           ) : (
             <span className="mono" style={{ color: 'var(--ink-3)' }}>

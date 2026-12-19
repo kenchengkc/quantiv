@@ -41,6 +41,28 @@ async function installCalendar(page: Page) {
   return row;
 }
 
+test('the week filter distinguishes hidden reports from missing tickers', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const row = await installCalendar(page);
+  await page.getByRole('button', { name: 'Big movers' }).click();
+  const input = page.getByLabel('Filter this week');
+  await input.fill('avgo');
+  const showAll = page.getByRole('button', { name: 'Show AVGO in All' });
+  await expect(showAll).toBeVisible();
+  await expect(page.getByText('Quiet day.')).toHaveCount(0);
+  await showAll.click();
+  await expect(input).toHaveValue('AVGO');
+  await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toBeVisible();
+  await expect(page.locator('.qv-calendar-day:visible')).toHaveCount(1);
+
+  await input.fill('ZZZZZ');
+  await expect(page.getByText('No matches this week.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filter' }).click();
+  await expect(input).toHaveValue('');
+  await expect(row).toBeVisible();
+});
+
 for (const width of [1440, 768, 390]) {
   test(`name and move popups are mutually exclusive at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
