@@ -346,6 +346,91 @@ function MiniFact({
   );
 }
 
+function HorizonPerformance({ historical }: { historical: boolean }) {
+  const showMatched = validation.horizons.some((row) => row.n_matched_baseline != null);
+  const rowsLabel = showMatched ? 'Calibration rows' : 'Rows';
+  const baselineLabel = historical ? 'Benchmark MAE' : 'Straddle MAE';
+  const rows = validation.horizons.map((row) => ({
+    key: `${row.horizon_days}:${row.cohort ?? 'legacy'}`,
+    horizon: `T-${row.horizon_days}`,
+    cohort: row.cohort === 'strict_options' ? 'Strict options' : 'Optionless',
+    observations: count(row.n_validation),
+    matched: count(row.n_matched_baseline),
+    benchmark: row.baseline_label,
+    modelMae: pct(row.model_mae, 2),
+    baselineMae: pct(historical ? row.baseline_mae : row.straddle_baseline_mae, 2),
+    improvement: (
+      <span className="mono tnum" style={{ color: improvementColor(row.relative_mae_improvement) }}>
+        {pct(row.relative_mae_improvement)}
+      </span>
+    ),
+    interval50: pct(row.coverage.interval_50),
+    interval80: pct(row.coverage.interval_80),
+    range: row.interval_status === 'held' ? 'Withheld' : 'Available',
+  }));
+
+  return (
+    <>
+      <div className={styles.tableWrap}>
+        <table>
+          <thead>
+            <tr>
+              <th>Horizon</th>
+              {historical && <th>Cohort</th>}
+              <th>{rowsLabel}</th>
+              {showMatched && <th>Matched rows</th>}
+              {historical && <th>Benchmark</th>}
+              <th>Model MAE</th>
+              <th>{baselineLabel}</th>
+              <th>Improvement</th>
+              <th>50% interval</th>
+              <th>80% interval</th>
+              {historical && <th>ML range</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key}>
+                <td>{row.horizon}</td>
+                {historical && <td>{row.cohort}</td>}
+                <td className="mono tnum">{row.observations}</td>
+                {showMatched && <td className="mono tnum">{row.matched}</td>}
+                {historical && <td>{row.benchmark}</td>}
+                <td className="mono tnum">{row.modelMae}</td>
+                <td className="mono tnum">{row.baselineMae}</td>
+                <td>{row.improvement}</td>
+                <td className="mono tnum">{row.interval50}</td>
+                <td className="mono tnum">{row.interval80}</td>
+                {historical && <td>{row.range}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className={styles.horizonList}>
+        {rows.map((row) => (
+          <details key={row.key}>
+            <summary>
+              <strong>{row.horizon}{historical && ` · ${row.cohort}`}</strong>
+              <span>Improvement {row.improvement}</span>
+              {historical && <span>ML range <b>{row.range}</b></span>}
+            </summary>
+            <dl>
+              <dt>{rowsLabel}</dt><dd>{row.observations}</dd>
+              {showMatched && <><dt>Matched rows</dt><dd>{row.matched}</dd></>}
+              {historical && <><dt>Benchmark</dt><dd>{row.benchmark}</dd></>}
+              <dt>Model MAE</dt><dd>{row.modelMae}</dd>
+              <dt>{baselineLabel}</dt><dd>{row.baselineMae}</dd>
+              <dt>50% interval</dt><dd>{row.interval50}</dd>
+              <dt>80% interval</dt><dd>{row.interval80}</dd>
+            </dl>
+          </details>
+        ))}
+      </div>
+    </>
+  );
+}
+
 export default function ValidationPage() {
   const historical =
     validation.validation_protocol.evaluation_scope ===
@@ -370,7 +455,6 @@ export default function ValidationPage() {
     (row) => row.metric_scope === 'selection_only',
   );
   const matchedRows = validation.summary.matched_baseline_row_observations;
-  const showMatched = validation.horizons.some((row) => row.n_matched_baseline != null);
   const largestError = Math.max(modelMae ?? 0, baselineMae ?? 0);
   const errorWidth = (error: number | null | undefined) =>
     largestError ? `${(100 * (error ?? 0)) / largestError}%` : '0%';
@@ -506,66 +590,7 @@ export default function ValidationPage() {
 
         <details className={styles.detailPanel}>
           <summary>Performance by horizon</summary>
-          <div className={styles.tableWrap}>
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    'Horizon',
-                    ...(historical ? ['Cohort'] : []),
-                    ...(showMatched ? ['Calibration rows', 'Matched rows'] : ['Rows']),
-                    ...(historical ? ['Benchmark'] : []),
-                    'Model MAE',
-                    historical ? 'Benchmark MAE' : 'Straddle MAE',
-                    'Improvement',
-                    '50% interval',
-                    '80% interval',
-                    ...(historical ? ['ML range'] : []),
-                  ].map((label) => (
-                    <th key={label}>{label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {validation.horizons.map((row) => (
-                  <tr key={`${row.horizon_days}:${row.cohort ?? 'legacy'}`}>
-                    <td>T-{row.horizon_days}</td>
-                    {historical ? (
-                      <td>
-                        {row.cohort === 'strict_options'
-                          ? 'Strict options'
-                          : 'Optionless'}
-                      </td>
-                    ) : null}
-                    <td className="mono tnum">{count(row.n_validation)}</td>
-                    {showMatched ? (
-                      <td className="mono tnum">{count(row.n_matched_baseline)}</td>
-                    ) : null}
-                    {historical ? <td>{row.baseline_label}</td> : null}
-                    <td className="mono tnum">{pct(row.model_mae, 2)}</td>
-                    <td className="mono tnum">
-                      {pct(
-                        historical
-                          ? row.baseline_mae
-                          : row.straddle_baseline_mae,
-                        2,
-                      )}
-                    </td>
-                    <td className="mono tnum" style={{ color: improvementColor(row.relative_mae_improvement) }}>
-                      {pct(row.relative_mae_improvement, 1)}
-                    </td>
-                    <td className="mono tnum">
-                      {pct(row.coverage.interval_50, 1)}
-                    </td>
-                    <td className="mono tnum">
-                      {pct(row.coverage.interval_80, 1)}
-                    </td>
-                    {historical ? <td>{row.interval_status === 'held' ? 'Withheld' : 'Available'}</td> : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <HorizonPerformance historical={historical} />
           <p className={styles.detailNote}>
             MAE is absolute stock-move error. This is predictive validation, not
             a trading-P&amp;L claim.

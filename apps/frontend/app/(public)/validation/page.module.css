@@ -243,12 +243,12 @@
   background: var(--bg);
 }
 
-.detailPanel > summary {
+.detailPanel summary {
   cursor: pointer;
   list-style: none;
 }
 
-.detailPanel > summary::-webkit-details-marker {
+.detailPanel summary::-webkit-details-marker {
   display: none;
 }
 
@@ -262,7 +262,7 @@
   font-weight: 600;
 }
 
-.detailPanel > summary::after {
+.detailPanel summary::after {
   content: '+';
   color: var(--ink-3);
   font-family: var(--font-jetbrains-mono), monospace;
@@ -270,8 +270,72 @@
   font-weight: 400;
 }
 
-.detailPanel[open] > summary::after {
+.detailPanel[open] > summary::after,
+.horizonList details[open] > summary::after {
   content: '−';
+}
+
+.horizonList {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .tableWrap {
+    display: none;
+  }
+
+  .horizonList {
+    display: block;
+    color: var(--ink-3);
+    font-size: 12px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .horizonList details {
+    border-top: 1px solid var(--line);
+  }
+
+  .horizonList summary {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 14px;
+    padding: 12px 14px;
+  }
+
+  .horizonList summary::after {
+    position: absolute;
+    top: 10px;
+    right: 17px;
+  }
+
+  .horizonList strong {
+    width: 100%;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .horizonList b {
+    color: var(--ink-2);
+    font-weight: 500;
+  }
+
+  .horizonList dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    padding: 0 14px 14px;
+  }
+
+  .horizonList dd {
+    margin: 0;
+    color: var(--ink-2);
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
 }
 
 .tableWrap {
