@@ -1,12 +1,13 @@
 name: Event forecast freeze
 
 on:
-  schedule:
-    # GitHub cron is UTC. Monday 21:30 ET is Tuesday UTC; the paired slots
-    # cover EDT/EST and the ET guard selects exactly one 21:00-22:00 run.
-    - cron: '30 1 * * 2-6'
-    - cron: '30 2 * * 2-6'
   workflow_dispatch:
+    inputs:
+      scheduled_session:
+        description: "Eastern session date supplied by the scheduler. Leave blank for a manual run."
+        type: string
+        required: false
+        default: ''
 
 concurrency:
   group: daily-data-refresh-execution
@@ -42,7 +43,11 @@ jobs:
         run: python scripts/check_event_freeze_window.py --phase schedule
 
       - name: Set up authenticated R2
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        id: freeze_setup
+        if: >-
+          inputs.scheduled_session == '' ||
+          (steps.freeze_window.outputs.run == 'true' &&
+           steps.freeze_window.outputs.session_date == inputs.scheduled_session)
         uses: ./.github/actions/setup-r2
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -50,14 +55,14 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
       - name: Materialize current production state
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.freeze_setup.outcome == 'success'
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           R2_REQUIRE_RUNTIME_STATE: '1'
         run: bash scripts/r2_pull.sh
 
       - name: Materialize the pinned frontend release from R2
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.freeze_setup.outcome == 'success'
         env:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
           RCLONE_BIN: rclone
@@ -65,7 +70,7 @@ jobs:
         run: bash scripts/materialize_frontend_release.sh
 
       - name: Refresh event-day market inputs
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.freeze_setup.outcome == 'success'
         run: |
           set -euo pipefail
           python scripts/sync_dolthub.py
@@ -74,7 +79,7 @@ jobs:
           python scripts/setup_duckdb_from_parquet.py
 
       - name: Require finalized current-session inputs
-        if: steps.freeze_window.outputs.run == 'true' || github.event_name == 'workflow_dispatch'
+        if: steps.freeze_setup.outcome == 'success'
         id: input_gate
         run: python scripts/check_event_freeze_window.py --phase data
 
@@ -145,8 +150,11 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
 
       - name: Explain fail-closed no-op
-        if: (steps.freeze_window.outputs.run != 'true' && github.event_name != 'workflow_dispatch') || steps.input_gate.outputs.ready == 'false'
+        if: steps.freeze_setup.outcome == 'skipped' || steps.input_gate.outputs.ready == 'false'
+        env:
+          SCHEDULED_SESSION: ${{ inputs.scheduled_session }}
         run: |
           echo "Event freeze intentionally made no publication."
+          echo "scheduled_session=$SCHEDULED_SESSION session_date=${{ steps.freeze_window.outputs.session_date }}"
           echo "schedule_gate=${{ steps.freeze_window.outputs.reason }}"
           echo "input_gate=${{ steps.input_gate.outputs.reason }}"

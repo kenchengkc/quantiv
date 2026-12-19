@@ -441,6 +441,14 @@ export default function ValidationPage() {
                 Replay the October 2026 benchmark
               </a>
             </p>
+            <p>
+              <a
+                className={styles.replay}
+                href="https://github.com/kenchengkc/quantiv/blob/main/docs/research/optionless-t1/results.md"
+              >
+                Prospective study of one-day forecasts without usable options
+              </a>
+            </p>
             <div className={styles.rangeLine}>
               {historical ? 'Admitted cohorts' : 'Forecast horizons'}{' '}
               · {pct(validation.summary.min_relative_mae_improvement)} to{' '}

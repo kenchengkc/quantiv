@@ -7,6 +7,25 @@ import check_event_freeze_window as gate
 
 
 @pytest.mark.parametrize(
+    ("now", "run", "session"),
+    [
+        ("2027-03-13T02:30:00Z", "true", "2027-03-12"),
+        ("2027-03-16T01:30:00Z", "true", "2027-03-15"),
+        ("2027-03-16T06:30:00Z", "false", "2027-03-16"),  # queued past midnight ET
+        ("2027-01-19T02:30:00Z", "false", None),  # market holiday
+    ],
+)
+def test_evening_dispatch_checks_runner_time_in_new_york(tmp_path, monkeypatch, now, run, session):
+    output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr("sys.argv", ["freeze", "--phase", "schedule", "--now", now])
+    assert gate.main() == 0
+    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert values["run"] == run
+    assert values.get("session_date") == session
+
+
+@pytest.mark.parametrize(
     ("ohlcv_date", "options_date", "ready", "reason"),
     [
         (date(2026, 10, 2), date(2026, 10, 2), "true", "current_session_inputs"),

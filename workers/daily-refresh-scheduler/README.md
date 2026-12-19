@@ -11,6 +11,14 @@ UTC and admits only the trigger that maps to 02:00 Eastern. The same pattern is
 used for the 02:10 watchdog. The spring-forward Sunday substitutes 03:00 local
 because 02:00 does not exist on that date.
 
+The same Worker starts the weekday earnings forecast freeze at **21:30 Eastern**.
+The 01:30 and 02:30 UTC invocations fall on the next UTC date. The Worker
+sends the Eastern date to `event-forecast-freeze.yml` only at the matching hour.
+The workflow checks that it is still the requested market session and within
+the 21:00–22:00 window before loading data. This replaces the delayed native
+freeze schedule. A manual run leaves `scheduled_session` blank. Both paths
+require finalized prices and options for the session before scoring.
+
 ## GitHub token
 
 Create a fine-grained token scoped only to `kenchengkc/quantiv` with:

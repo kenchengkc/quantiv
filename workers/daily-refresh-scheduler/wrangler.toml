@@ -9,14 +9,14 @@ GITHUB_WORKFLOW = "data-refresh.yml"
 GITHUB_REF = "main"
 
 [triggers]
-# Cloudflare cron is UTC. Both UTC hours are registered and the Worker admits
-# only the invocation that maps to 02:00/02:10 America/New_York. This preserves
-# the local schedule across DST without editing cron twice a year.
+# The Worker selects the Eastern dispatch hour across DST. The weekday
+# evening freeze runs on the following UTC date.
 crons = [
   "0 6 * * *",
   "0 7 * * *",
   "10 6 * * *",
-  "10 7 * * *"
+  "10 7 * * *",
+  "30 1,2 * * *"
 ]
 
 [observability]

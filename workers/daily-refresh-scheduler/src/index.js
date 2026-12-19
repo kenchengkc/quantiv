@@ -7,6 +7,7 @@ function partsFor(date) {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+    weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -39,6 +40,9 @@ function springForwardSubstitute(date, minute) {
 
 export function scheduledMode(date) {
   const parts = partsFor(date);
+  if (parts.hour === "21" && parts.minute === "30") {
+    return ["Sat", "Sun"].includes(parts.weekday) ? "noop" : "freeze";
+  }
   if (parts.hour === "02" && parts.minute === "00") return "dispatch";
   if (parts.hour === "02" && parts.minute === "10") return "watchdog";
   // 02:xx does not exist on the spring-forward Sunday. The 03:xx invocation
@@ -58,9 +62,8 @@ function githubHeaders(token) {
   };
 }
 
-function workflowUrl(env, suffix = "") {
-  const workflow = encodeURIComponent(env.GITHUB_WORKFLOW || "data-refresh.yml");
-  return `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${workflow}${suffix}`;
+function workflowUrl(env, suffix, workflow = env.GITHUB_WORKFLOW || "data-refresh.yml") {
+  return `https://api.github.com/repos/${env.GITHUB_OWNER}/${env.GITHUB_REPO}/actions/workflows/${encodeURIComponent(workflow)}${suffix}`;
 }
 
 async function githubRequest(env, url, init = {}) {
@@ -99,16 +102,15 @@ async function normalRunsForDate(env, localDate) {
   );
 }
 
-async function dispatchRefresh(env, reason) {
-  await githubRequest(env, workflowUrl(env, "/dispatches"), {
+async function dispatchWorkflow(env, inputs, workflow) {
+  await githubRequest(env, workflowUrl(env, "/dispatches", workflow), {
     method: "POST",
-    body: JSON.stringify({
-      ref: env.GITHUB_REF || "main",
-      inputs: {
-        refresh_mode: "normal",
-      },
-    }),
+    body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs }),
   });
+}
+
+async function dispatchRefresh(env, reason) {
+  await dispatchWorkflow(env, { refresh_mode: "normal" });
   console.log(`Dispatched Quantiv daily refresh: ${reason}`);
 }
 
@@ -169,6 +171,11 @@ export default {
     const localDate = easternDate(scheduledAt);
     const mode = scheduledMode(scheduledAt);
 
+    if (mode === "freeze") {
+      await dispatchWorkflow(env, { scheduled_session: localDate }, "event-forecast-freeze.yml");
+      console.log(`Dispatched event forecast freeze for ${localDate}`);
+      return;
+    }
     if (mode === "dispatch") {
       await dispatchAtTwo(env, localDate);
       return;

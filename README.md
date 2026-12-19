@@ -14,6 +14,8 @@ python3 -m research.earnings_benchmark
 
 This exploratory analysis reuses the October 2026 test period. The command recomputes scores and uncertainty from aggregate errors. [Read the study, inspect the exclusions and verify the original archive](docs/PAIRED_BENCHMARKS.md).
 
+**Prospective test.** Can the same model beat the calibrated historical median one day before earnings when usable options are absent? We registered a single comparison for January–June 2027 and will publish the result even if the model loses or the sample is too small. [Study design](docs/research/optionless-t1/README.md) · [Results](docs/research/optionless-t1/results.md)
+
 ## What does a 5% forecast mean?
 
 For a stock trading at $100, a 5% forecast means a move of about $5, up or down. To see how past forecasts held up, visit the [validation page](https://usequantiv.com/validation).

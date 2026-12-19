@@ -1,0 +1,94 @@
+name: Prospective one-day earnings study
+
+on:
+  schedule:
+    # The checkpoint falls on Thursday. Keep retrying if verified inputs are late.
+    - cron: '23 16 * * 4'
+  workflow_dispatch:
+
+concurrency:
+  group: optionless-t1-study
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      report: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.11'
+      - name: Check the registration and publication window
+        id: window
+        run: |
+          state=$(python -m research.optionless_study --status)
+          echo "Study state is $state" >> "$GITHUB_STEP_SUMMARY"
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+          if [[ "$state" == due || ("$state" == waiting && "$GITHUB_EVENT_NAME" == workflow_dispatch) ]]; then
+            echo "verify=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up authenticated R2
+        if: steps.window.outputs.verify == 'true'
+        uses: ./.github/actions/setup-r2
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      - name: Verify sources and run only the registered analysis
+        if: steps.window.outputs.verify == 'true'
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET || 'quantiv-data' }}
+          R2_PULL_EARNINGS: '1'
+          R2_HISTORICAL_TRAINING: '1'
+          PYTHONPATH: apps/ml:scripts
+        run: |
+          set -euo pipefail
+          python -m pip install --require-hashes -r requirements.txt
+          bash scripts/r2_pull.sh
+          python -m research.optionless_study | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain the aggregate report regardless of verdict
+        id: report
+        if: steps.window.outputs.state == 'due'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: optionless-t1-${{ github.run_attempt }}
+          path: data/validation/optionless-t1.md
+          if-no-files-found: error
+
+  publish:
+    needs: evaluate
+    if: needs.evaluate.outputs.report != ''
+    permissions:
+      actions: write
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Stage only the final study report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.evaluate.outputs.report }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/report.zip"
+          unzip -p "$RUNNER_TEMP/report.zip" optionless-t1.md > docs/research/optionless-t1/results.md
+          test -s docs/research/optionless-t1/results.md
+          git add -- docs/research/optionless-t1/results.md
+          git diff --cached --check
+      - name: Publish the checked result once
+        uses: ./.github/actions/push-checked-main
+        with:
+          guard-path: docs/research/optionless-t1
+          message: "Publish the registered one-day optionless study result"

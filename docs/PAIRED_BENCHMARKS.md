@@ -41,7 +41,7 @@ The replay subtracts model error from calibrated error. Positive values favor th
 | No usable options | +0.309 | +0.190 to +0.405 |
 | Combined | +0.245 | +0.144 to +0.339 |
 
-The options interval includes zero. The result without usable quotes warrants a forward test. Comparing the two groups cannot isolate the value of options features because the underlying events differ. That question requires retraining with and without those features on identical events.
+The options interval includes zero. The result without usable quotes motivated a [preregistered forward test](research/optionless-t1/README.md). Comparing the two groups cannot isolate the value of options features because the underlying events differ. That question requires retraining with and without those features on identical events.
 
 This is **exploratory**. We chose calibration after seeing the original historical results. The intervals condition on the fitted forecasts, use only 26 weeks and do not account for repeated issuers across weeks or multiple comparisons. The archive does not establish complete historical calendar revisions or provider arrival times.
 

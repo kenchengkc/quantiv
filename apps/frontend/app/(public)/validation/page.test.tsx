@@ -246,6 +246,16 @@ it('labels model selection, counts matched forecasts and handles a worse model',
   const table = screen.getByRole('table', { hidden: true });
   expect(within(table).getByText('Matched rows')).toBeTruthy();
   expect(within(table).getAllByText('100')).toHaveLength(6);
+});
+
+it('links the historical replay and the prospective study separately', async () => {
+  await renderPage();
   expect(screen.getByRole('link', { name: /October 2026 benchmark/ }).getAttribute('href'))
     .toContain('/docs/PAIRED_BENCHMARKS.md');
+  const study = screen.getByRole('link', {
+    name: 'Prospective study of one-day forecasts without usable options',
+  });
+  expect(study.getAttribute('href')).toBe(
+    'https://github.com/kenchengkc/quantiv/blob/main/docs/research/optionless-t1/results.md',
+  );
 });
