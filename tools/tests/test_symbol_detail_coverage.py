@@ -3,7 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
-from frontend_data.payloads import build_symbol_detail, build_week_events
+from frontend_data.payloads import build_screener_payload, build_symbol_detail, build_week_events
 from frontend_data.realized_moves import enrich_realized_moves_from_ohlcv, reaction_label_lookup
 
 
@@ -52,6 +52,34 @@ def test_valid_event_forecast_survives_missing_current_options():
     assert detail['expected_move']['em_ml_pct'] == .07
     assert detail['expected_move'].get('atm_iv') is None
     assert detail['straddle_features'] == []
+
+
+@pytest.mark.parametrize("calendar_only", [False, True])
+def test_screener_keeps_the_last_known_close_without_options(calendar_only):
+    monday = date(2026, 10, 26)
+    day = date(2026, 10, 28)
+    cutoff = date(2026, 9, 22)
+    key = ("HUBG", day.isoformat())
+    with sparse_symbol_connection() as conn:
+        if calendar_only:
+            conn.execute("DELETE FROM earnings_events WHERE earnings_dt = ?", [day])
+        conn.execute("INSERT INTO v_ohlcv VALUES ('HUBG', '2026-09-22', 0), ('HUBG', '2026-09-23', 99)")
+        events = build_week_events(conn, cutoff, monday, day, {key: {"timing": "bmo", "em_ml_pct": .07}},
+                                   published={key: "bmo"}, options_available=False)
+        row, = build_screener_payload(cutoff, monday, {monday: {"events": events}})["events"]
+        assert row["spot_price"] == 31.68
+        assert row["em_ml_pct"] == .07
+        assert row["em_straddle_pct"] is None
+        assert "atm_strike" not in row
+
+
+def test_screener_never_fills_a_reported_event_with_a_post_report_price():
+    day = date(2026, 2, 5)
+    with sparse_symbol_connection() as conn:
+        conn.execute("INSERT INTO v_ohlcv VALUES ('HUBG', '2026-02-04', 32)")
+        event, = build_week_events(conn, date(2026, 2, 11), day, day, {},
+                                   published={("HUBG", day.isoformat()): "amc"})
+        assert event["spot_price"] == 32
 
 
 @pytest.mark.parametrize("forecast_timing", ["bmo", "amc"])

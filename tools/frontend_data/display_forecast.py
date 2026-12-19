@@ -150,13 +150,13 @@ def _raw_options_source(conn: duckdb.DuckDBPyConnection) -> str | None:
     return None
 
 
-def _eod_spot(
+def eod_spot(
     conn: duckdb.DuckDBPyConnection,
     *,
     ticker: str,
     as_of_date: date,
 ) -> float | None:
-    """Return the latest point-in-time EOD close available at the option cutoff."""
+    """Return the latest point-in-time EOD close available at the snapshot cutoff."""
 
     if not _relation_exists(conn, "v_ohlcv"):
         return None
@@ -338,7 +338,7 @@ def _select_indicative_pair(
     if not pairs:
         return None, failure_reason
 
-    actual_spot = _eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
+    actual_spot = eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
     expiries = sorted({row["expiry_date"] for row in pairs})
     for expiry in expiries:
         expiry_pairs = [row for row in pairs if row["expiry_date"] == expiry]
@@ -477,7 +477,7 @@ def _select_indicative_iv(
     if not rows:
         return None, pair_failure_reason
 
-    actual_spot = _eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
+    actual_spot = eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
     expiries = sorted({row[0] for row in rows if row[0] is not None})
     for expiry in expiries:
         expiry_rows = [row for row in rows if row[0] == expiry]

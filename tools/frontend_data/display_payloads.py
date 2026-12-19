@@ -20,6 +20,7 @@ from fiscal_calendar import (
 
 from .display_forecast import (
     DisplayForecastError,
+    eod_spot,
     resolve_upcoming_display_forecast,
 )
 from .realized_moves import reaction_label_lookup
@@ -565,19 +566,7 @@ def ensure_symbol_display_detail(
     if earnings_date is None or not fields:
         return detail
 
-    spot = None
-    try:
-        row = conn.execute(
-            """
-            SELECT close FROM v_ohlcv
-            WHERE act_symbol = ? AND date <= ? AND close > 0
-            ORDER BY date DESC LIMIT 1
-            """,
-            [ticker, as_of_date],
-        ).fetchone()
-        spot = jsonable(row[0]) if row else None
-    except duckdb.Error:
-        pass
+    spot = eod_spot(conn, ticker=ticker, as_of_date=as_of_date)
 
     expected_move = {
         "earnings_date": earnings_date.isoformat(),
@@ -603,7 +592,7 @@ def ensure_symbol_display_detail(
     return {
         "symbol": ticker,
         "as_of_date": as_of_date.isoformat(),
-        "spot_price": spot,
+        "spot_price": jsonable(spot),
         "expected_move": expected_move,
         "straddle_features": [],
         "earnings_history": _symbol_history(conn, ticker, as_of_date=as_of_date),

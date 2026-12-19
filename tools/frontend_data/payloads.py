@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 
-import duckdb
 from datetime import date, datetime, timedelta
 from statistics import median
 from pathlib import Path
@@ -18,6 +17,7 @@ from fiscal_calendar import (
 )
 from math_baseline import compute_em_math
 
+from .display_forecast import eod_spot
 from .forecast_artifacts import has_reported_actuals, ml_fields, provider_event_fields
 from .shared import WEEK_OFFSETS, jsonable
 from .realized_moves import reaction_label_lookup, resolve_event_timing, timing_bucket
@@ -640,17 +640,8 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
 
     # Missing current options must not erase independently available history,
     # fundamentals, or an eligible event forecast.
-    spot = float(eligible_pairs[0][2]) if eligible_pairs else None
-    if spot is None:
-        try:
-            row = conn.execute(
-                "SELECT close FROM v_ohlcv WHERE act_symbol = ? AND date <= ? "
-                "AND close > 0 ORDER BY date DESC LIMIT 1",
-                [ticker, as_of_date],
-            ).fetchone()
-            spot = row[0] if row else None
-        except duckdb.Error:
-            pass
+    spot = (float(eligible_pairs[0][2]) if eligible_pairs else
+            eod_spot(conn, ticker=ticker, as_of_date=as_of_date))
 
     straddles = []
     for (
@@ -1126,15 +1117,22 @@ def ml_gate_drops_event(
     return (ticker, earnings_iso) not in (published or set())
 
 
-def _weekly_option_fields(em: dict | None, *, has_ml: bool) -> dict:
+def _weekly_pricing_fields(conn, ticker: str, as_of_date: date, earnings_dt: date,
+                           em: dict | None, *, has_ml: bool) -> dict:
+    spot = em.get("estimated_spot") if em else None
+    if spot is None:
+        # A date-only close on the report date cannot prove it preceded the announcement.
+        cutoff = min(as_of_date, earnings_dt - timedelta(days=1))
+        spot = eod_spot(conn, ticker=ticker, as_of_date=cutoff)
     if not em:
         return {
+            "spot_price": jsonable(spot),
             "em_method": "ml_lightgbm" if has_ml else None,
             "em_straddle_pct": None,
             "em_iv_pct": None,
         }
     return {
-        "spot_price": jsonable(em["estimated_spot"]),
+        "spot_price": jsonable(spot),
         "atm_strike": jsonable(em["atm_strike"]),
         "atm_iv": jsonable(em["avg_iv"]),
         "em_straddle_pct": jsonable(em["em_baseline_straddle"]),
@@ -1243,7 +1241,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             "realized_target_protocol": label.target_protocol if label else None,
             "realized_label_source": label.label_source if label else None,
             "as_of_date": as_of_date.isoformat(),
-            **_weekly_option_fields(em, has_ml=bool(ml)),
+            **_weekly_pricing_fields(conn, ticker, as_of_date, earnings_dt, em, has_ml=bool(ml)),
             **extras,
             **provider_fields,
             **ml,
@@ -1301,7 +1299,7 @@ def build_week_events(conn, as_of_date: date, week_start: date, week_end: date,
             "revenue_estimate": jsonable(revenue_estimate),
             "realized_move_pct": None,
             "as_of_date": as_of_date.isoformat(),
-            **_weekly_option_fields(em, has_ml=bool(ml)),
+            **_weekly_pricing_fields(conn, ticker, as_of_date, earn_dt, em, has_ml=bool(ml)),
             **extras,
             **provider_fields,
             **ml,

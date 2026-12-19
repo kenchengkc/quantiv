@@ -13,6 +13,9 @@ class _Rows:
     def __init__(self, rows):
         self._rows = rows
 
+    def fetchone(self):
+        return None
+
     def fetchall(self):
         return self._rows
 
@@ -203,6 +206,6 @@ def test_weekly_option_fields(monkeypatch, calendar_only, priced, with_ml):
         "expiry_date": day.isoformat(), "days_to_expiry": 14, "lead_time_days": 13,
         "skew_atm": None, "term_slope": None, "confidence": "high",
     }
-    assert {k: event[k] for k in quote_fields if k in event} == (quote_fields if priced else {})
+    assert {k: event[k] for k in quote_fields if k in event} == (quote_fields if priced else {"spot_price": None})
     assert ("realized_target_protocol" in event) == (not calendar_only)
     assert ("realized_label_source" in event) == (not calendar_only)
