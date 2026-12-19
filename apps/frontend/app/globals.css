@@ -987,6 +987,7 @@
   min-height: clamp(640px, 72vh, 900px);
 }
 
+.qv-screen-filters:not([hidden]) { display: contents; }
 .qv-screener-table-shell {
   min-height: 960px;
 }
@@ -1081,6 +1082,80 @@ tr:hover .qv-m-sticky-cell {
   .qv-screener-table-shell {
     min-height: 920px;
   }
+
+  .qv-screen-exports { margin-bottom: 0 !important; }
+  .qv-screen-filters:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+    align-items: center;
+    padding-top: 6px;
+  }
+  .qv-screen-controls > select {
+    flex: 1;
+    min-width: 0;
+    padding: 0 4px;
+    height: 38px;
+    color: var(--ink-2);
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .qv-screen-controls > .chip { height: 38px; }
+  .qv-screen-loading { padding: 24px 0; color: var(--ink-3); }
+  .qv-screen-labels, .qv-screen-row {
+    display: grid;
+    grid-template-columns: 23% 18% 28% 23% 8%;
+    align-items: center;
+    text-align: right;
+    border-bottom: 1px solid var(--line);
+  }
+  .qv-screen-labels {
+    padding: 12px 0;
+    color: var(--ink-3);
+    font-size: 11px;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+  .qv-screen-labels > :first-child, .qv-screen-row > a { text-align: left; }
+  .qv-screen-row > a {
+    font-weight: 700;
+    font-size: 15px;
+    padding: 18px 0;
+    overflow-wrap: anywhere;
+  }
+  .qv-screen-row > button {
+    grid-column: 2 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    justify-items: end;
+    padding: 12px 0;
+    font-size: 13px;
+    text-align: right;
+    color: var(--ink-2);
+  }
+  .qv-screen-row strong { color: var(--ink); }
+  .qv-screen-row small { display: block; color: var(--ink-3); }
+  .qv-screen-row [aria-expanded="true"] svg { transform: rotate(180deg); }
+  .qv-screen-details {
+    grid-column: 1 / -1;
+    text-align: left;
+    font-size: 13px;
+    color: var(--ink-3);
+    padding-bottom: 16px;
+    overflow-wrap: anywhere;
+  }
+  .qv-screen-details a { color: var(--ink); font-weight: 600; }
+  .qv-screen-details dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .qv-screen-details dd { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
 
   .qv-symbol-page-shell {
     min-height: 1500px;

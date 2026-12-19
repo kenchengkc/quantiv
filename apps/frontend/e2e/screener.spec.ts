@@ -35,6 +35,31 @@ async function gotoScreener(page: Page) {
   throw lastError;
 }
 
+test('mobile rows show the comparison and expand without horizontal scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.route('**/screener.json', route => route.fulfill({ json: { events: [{
+    ticker: 'AMD', earnings_date: '2099-01-08', timing: 'bmo', spot_price: 120,
+    em_ml_pct: 0.08, ml_publication_status: 'eligible', hist_move_avg_4q: 0.06,
+  }] } }));
+  await page.route('**/api/stocks/batch-price?*', route => route.fulfill({ json: { data: [] } }));
+  await gotoScreener(page);
+  const row = page.locator('.qv-screen-row');
+  await expect(row.getByRole('link', { name: 'AMD' })).toHaveAttribute('href', '/AMD');
+  await expect(row.getByText('±8.0%')).toBeInViewport();
+  await expect(row.getByText('6.0%')).toBeInViewport();
+  await row.getByRole('button').click();
+  await expect(row.getByText('Option DTE')).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'BMO', exact: true })).toBeVisible();
+  await page.getByLabel('Sort by').selectOption('date');
+  await expect(page).toHaveURL(/sort=date/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(page.locator('table tbody a[href="/AMD"]')).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
 test.describe('screener · virtualization', () => {
   test.describe.configure({ timeout: 60_000 });
 

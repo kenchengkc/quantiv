@@ -1,10 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Info } from 'lucide-react';
-import { TableVirtuoso, type TableComponents } from 'react-virtuoso';
+import { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { ArrowDown, ArrowUp, ChevronDown, Info } from 'lucide-react';
+import { TableVirtuoso, Virtuoso, type TableComponents } from 'react-virtuoso';
 import { companyName } from '@/lib/companyNames';
 import {
   displayForecastLabel,
@@ -742,6 +742,62 @@ function dedupeEvents(rows: ScreenerEvent[]): ScreenerEvent[] {
   return out;
 }
 
+const mobileSortLabels: Record<SortKey, string> = {
+  name: 'Ticker', date: 'Date', dte: 'DTE', realized: 'Actual',
+  straddle: 'Expected', hist_avg: '4Q avg', hist_edge: 'Hist edge',
+  ml: 'ML', edge: 'ML edge', band: '80% band', iv: 'ATM IV',
+  iv_rank: 'IV rank', iv_crush: 'IV crush', skew: 'Skew', spot: 'Spot',
+  short: 'Short DTC', flow: 'P/C flow',
+};
+
+type ScreenerRow = ScreenerEvent & { days_to_earnings: number | null };
+
+function MobileScreenerRow({ ev, tick, past }: { ev: ScreenerRow; tick?: LiveTick; past: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const spot = tick?.price ?? ev.spot_price;
+  return (
+    <div className="qv-screen-row">
+      <Link href={`/${ev.ticker}`} title={companyName(ev.ticker)}>{ev.ticker}</Link>
+      <button
+        type="button"
+        title={`${ev.ticker} details`}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+        className="mono tnum"
+      >
+        <span>{shortDate(ev.earnings_date)}<small>{timingShort(ev.timing)}</small></span>
+        <strong>{ev.display_forecast_pct != null ? '±' + pct1(ev.display_forecast_pct) : '—'}</strong>
+        <span>{past ? signedMove(ev.realized_move_pct) : pct1(ev.hist_move_avg_4q)}</span>
+        <ChevronDown size={16} aria-hidden />
+      </button>
+      {expanded && (
+        <div className="qv-screen-details">
+          <Link href={`/${ev.ticker}`}>{companyName(ev.ticker)} ↗</Link>
+          <div>{ev.earnings_date} · {displayForecastLabel(ev.display_forecast_method)}</div>
+          <dl>
+            {past ? <><dt>4Q average</dt><dd>{pct1(ev.hist_move_avg_4q)}</dd></> :
+              <><dt>Days to earnings</dt><dd>{ev.days_to_earnings ?? '—'}</dd></>}
+            <dt>Spot</dt><dd>{spot == null ? '—' : '$' + num(spot)}</dd>
+            <dt>1D change</dt><dd>{signedMove(tick?.changePct)}</dd>
+            <dt>History edge</dt><dd>{signedMove(histEdge(ev))}</dd>
+            <dt>ML forecast</dt><dd>{pct1(ev.em_ml_pct)}</dd>
+            <dt>Model edge</dt><dd>{signedMove(edgePct(ev))}</dd>
+            <dt>80% band</dt><dd>{pct1(band80(ev))}</dd>
+            <dt>ATM IV</dt><dd>{pct1(ev.atm_iv)}</dd>
+            <dt>IV rank</dt><dd>{pct1(ev.iv_rank)}</dd>
+            <dt>IV crush</dt><dd>{pct1(ev.iv_crush_pct)}</dd>
+            <dt>Skew</dt><dd>{num(ev.skew_atm, 3)}</dd>
+            <dt>Short DTC</dt><dd>{num(shortDays(ev))}</dd>
+            <dt>P/C flow</dt><dd>{ratioText(putCallVolumeRatio(ev))}</dd>
+            <dt>Straddle</dt><dd>{ev.em_straddle_abs == null ? '—' : '$' + num(ev.em_straddle_abs)}</dd>
+            <dt>Option DTE</dt><dd>{ev.days_to_expiry ?? '—'}</dd>
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function EarningsScreener() {
   // Triggers the one-time EDGAR ticker-names fetch and re-renders this
   // component when the data lands, so non-S&P-500 tickers (SOFI, RIOT,
@@ -749,8 +805,18 @@ export default function EarningsScreener() {
   // the ticker symbol.
   useEnsureCompanyNames();
 
-  const router = useRouter();
   const searchParams = useSearchParams();
+
+  const [mobile, setMobile] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 640px)');
+    const sync = () => setMobile(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
 
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [events, setEvents] = useState<ScreenerEvent[]>([]);
@@ -771,19 +837,16 @@ export default function EarningsScreener() {
   const minSpotRaw = searchParams.get('minSpot');
   const past = query.view === 'past';
   const today = etDateIso();
+  const hasFilters = sp500Only || mlOnly || minSpotRaw != null || timing !== 'all' || preset != null;
 
-  const setParam = useCallback(
-    (updates: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams.toString());
-      for (const [k, v] of Object.entries(updates)) {
-        if (v === null || v === '') next.delete(k);
-        else next.set(k, v);
-      }
-      const qs = next.toString();
-      router.replace(qs ? `/screener?${qs}` : '/screener', { scroll: false });
-    },
-    [router, searchParams],
-  );
+  function setParam(updates: Record<string, string | null>) {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(updates)) {
+      if (!value) url.searchParams.delete(key);
+      else url.searchParams.set(key, value);
+    }
+    window.history.replaceState(null, '', url);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -1022,13 +1085,13 @@ export default function EarningsScreener() {
           mono callout on the right. The old 15px description paragraph
           was dropped — the column headers + insight cards convey the
           same info without competing with the headline. */}
-      <div style={{ padding: '24px 0 8px' }}>
+      <div style={{ padding: mobile ? '10px 0 4px' : '24px 0 8px' }}>
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'flex-end',
-            gap: 16,
+            gap: mobile ? 6 : 16,
             flexWrap: 'wrap',
           }}
         >
@@ -1038,7 +1101,7 @@ export default function EarningsScreener() {
                 this, "SCREENER" sits ~10px higher in the band than the
                 date headline on the calendar — the kickers look the
                 same but stack with different heights. */}
-            <div
+            <div className="qv-m-hide"
               style={{
                 fontSize: 10,
                 letterSpacing: '0.18em',
@@ -1083,7 +1146,7 @@ export default function EarningsScreener() {
             >
               Screener
             </h1>
-            <div
+            <div className="qv-m-hide"
               style={{
                 // Mirrors the kicker's 21px gap so the title has equal
                 // breathing room above and below.
@@ -1109,7 +1172,7 @@ export default function EarningsScreener() {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'flex-end',
-              gap: 4,
+              gap: mobile ? 0 : 4,
               whiteSpace: 'nowrap',
             }}
           >
@@ -1117,7 +1180,7 @@ export default function EarningsScreener() {
               data-testid="screener-filtered-count"
               className="serif tnum"
               style={{
-                fontSize: 32,
+                fontSize: mobile ? 15 : 32,
                 fontWeight: 700,
                 letterSpacing: '-0.02em',
                 color: 'var(--ink)',
@@ -1126,9 +1189,9 @@ export default function EarningsScreener() {
                 textAlign: 'right',
               }}
             >
-              {sorted.length}
+              {sorted.length}{mobile && (sorted.length === 1 ? ' result' : ' results')}
             </div>
-            <div
+            <div className="qv-m-hide"
               style={{
                 fontSize: 10,
                 letterSpacing: '0.18em',
@@ -1148,7 +1211,7 @@ export default function EarningsScreener() {
               style={{
                 fontSize: 11,
                 color: 'var(--ink-4)',
-                marginTop: 6,
+                marginTop: mobile ? 3 : 6,
                 visibility: manifest?.as_of_date ? 'visible' : 'hidden',
               }}
             >
@@ -1158,13 +1221,28 @@ export default function EarningsScreener() {
         </div>
       </div>
 
+      <div role="group" aria-label="Earnings dates" style={{ display: 'flex', gap: 8, paddingTop: 14 }}>
+        <button type="button" className="chip" aria-pressed={!past} onClick={() => setParam({ view: null })}>
+          Upcoming
+        </button>
+        <button type="button" className="chip" aria-pressed={past} onClick={() => setParam({ view: 'past' })}>
+          Past earnings
+        </button>
+        {mobile && (
+          <button type="button" className="chip" style={{ marginLeft: 'auto' }}
+            aria-expanded={summaryOpen} onClick={() => setSummaryOpen(!summaryOpen)}>
+            Summary
+          </button>
+        )}
+      </div>
+
       {/* Insight cards — four cards summarizing the visible universe.
           Each shows the count of names meeting a criterion, the ratio
           of the universe, and a one-line definition. Renders skeleton
           placeholders during loading so the info line below doesn't
           jump up under the header subtext, then shift down when the
           real cards mount. */}
-      {!(contentReady && summary) ? (
+      {(!mobile || summaryOpen) && (!(contentReady && summary) ? (
         <div
           className="qv-m-2col"
           aria-hidden
@@ -1365,221 +1443,226 @@ export default function EarningsScreener() {
             </div>
           ))}
         </div>
-      )}
+      ))}
 
-      <div role="group" aria-label="Earnings dates" style={{ display: 'flex', gap: 8, paddingTop: 14 }}>
-        <button type="button" className="chip" aria-pressed={!past} onClick={() => setParam({ view: null })}>
-          Upcoming
-        </button>
-        <button type="button" className="chip" aria-pressed={past} onClick={() => setParam({ view: 'past' })}>
-          Past earnings
-        </button>
-      </div>
-
-      <div
+      <div className="qv-screen-controls"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 12,
+          gap: mobile ? 6 : 12,
           alignItems: 'center',
           padding: '14px 0 16px',
           borderBottom: '1px solid var(--line)',
         }}
       >
         <input
+          aria-label="Filter by ticker"
           value={searchParams.get('q') ?? ''}
           onChange={(e) => setParam({ q: e.target.value.toUpperCase() || null })}
           placeholder="Ticker"
           className="mono"
           style={{
-            width: 100,
-            padding: '8px 10px',
+            width: mobile ? 76 : 100,
+            padding: mobile ? '8px 6px' : '8px 10px',
             borderRadius: 8,
             border: '1px solid var(--line)',
             background: 'var(--bg-2)',
             color: 'var(--ink-2)',
             caretColor: 'var(--ink)',
-            fontSize: 12,
+            fontSize: mobile ? 16 : 12,
           }}
         />
-        <button
-          type="button"
-          className="chip"
-          aria-pressed={sp500Only}
-          onClick={() => setParam({ sp500: sp500Only ? null : '1' })}
-        >
-          S&amp;P 500
-        </button>
-        <button
-          type="button"
-          className="chip"
-          aria-pressed={mlOnly}
-          onClick={() => setParam({ ml: mlOnly ? null : '1' })}
-        >
-          ML rows only
-        </button>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink-2)' }}>
-          <FilterHint
-            label="Min spot ($)"
-            hint="Hide tickers trading below this share price. Filters out low-priced names where options data is thinner and quotes can be noisy."
-          />
-          <input
-            type="number"
-            min={1}
-            step={5}
-            value={minSpotRaw ?? '15'}
-            onChange={(e) => {
-              const v = e.target.value;
-              setParam({ minSpot: v === '' || v === '15' ? null : v });
-            }}
-            className="mono tnum"
+        {mobile && (
+          <>
+            <select aria-label="Sort by" value={sortKey}
+              onChange={e => toggleSort(e.target.value as SortKey)}>
+              {Object.entries(mobileSortLabels).map(([key, label]) =>
+                key === (past ? 'dte' : 'realized') ? null : <option key={key} value={key}>{label}</option>
+              )}
+            </select>
+            <button type="button" className="chip" aria-label={sortDir === 'asc' ? 'Sort descending' : 'Sort ascending'}
+              onClick={() => toggleSort(sortKey)}>
+              {sortDir === 'asc' ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+            </button>
+            <button type="button" className="chip" aria-expanded={filtersOpen} aria-pressed={hasFilters}
+              onClick={() => setFiltersOpen(!filtersOpen)}>Filters</button>
+          </>
+        )}
+        <div className="qv-screen-filters" hidden={mobile && !filtersOpen}>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={sp500Only}
+            onClick={() => setParam({ sp500: sp500Only ? null : '1' })}
+          >
+            S&amp;P 500
+          </button>
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={mlOnly}
+            onClick={() => setParam({ ml: mlOnly ? null : '1' })}
+          >
+            ML rows only
+          </button>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--ink-2)' }}>
+            <FilterHint
+              label="Min spot ($)"
+              hint="Hide tickers trading below this share price. Filters out low-priced names where options data is thinner and quotes can be noisy."
+            />
+            <input
+              type="number"
+              min={1}
+              step={5}
+              value={minSpotRaw ?? '15'}
+              onChange={(e) => {
+                const v = e.target.value;
+                setParam({ minSpot: v === '' || v === '15' ? null : v });
+              }}
+              className="mono tnum"
+              style={{
+                width: 64,
+                padding: '6px 8px',
+                borderRadius: 8,
+                border: '1px solid var(--line)',
+                background: 'var(--bg-2)',
+                color: 'var(--ink-2)',
+                caretColor: 'var(--ink)',
+                fontSize: 12,
+              }}
+            />
+          </label>
+          <div
+            role="group"
+            aria-label="Earnings session"
             style={{
-              width: 64,
-              padding: '6px 8px',
-              borderRadius: 8,
+              display: 'inline-flex',
               border: '1px solid var(--line)',
-              background: 'var(--bg-2)',
-              color: 'var(--ink-2)',
-              caretColor: 'var(--ink)',
-              fontSize: 12,
+              borderRadius: 8,
+              overflow: 'hidden',
             }}
-          />
-        </label>
-        <div
-          role="group"
-          aria-label="Earnings session"
-          style={{
-            display: 'inline-flex',
-            border: '1px solid var(--line)',
-            borderRadius: 8,
-            overflow: 'hidden',
-          }}
-        >
-          {(
-            [
-              ['all', 'All'],
-              ['bmo', 'BMO'],
-              ['amc', 'AMC'],
-            ] as const
-          ).map(([key, label], i) => {
-            const active = timing === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setParam({ timing: key === 'all' ? null : key })}
-                aria-pressed={active}
-                // fontWeight stays constant across active/inactive so the
-                // segment widths don't reflow when the user taps a label.
-                style={{
-                  padding: '6px 14px',
-                  fontSize: 11.5,
-                  letterSpacing: '0.04em',
-                  fontWeight: 600,
-                  background: active ? 'var(--ink)' : 'transparent',
-                  color: active ? 'var(--bg)' : 'var(--ink-2)',
-                  borderRight: i < 2 ? '1px solid var(--line)' : 'none',
-                  cursor: 'pointer',
-                  transition: 'background 140ms ease, color 140ms ease',
-                }}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+          >
+            {(
+              [
+                ['all', 'All'],
+                ['bmo', 'BMO'],
+                ['amc', 'AMC'],
+              ] as const
+            ).map(([key, label], i) => {
+              const active = timing === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setParam({ timing: key === 'all' ? null : key })}
+                  aria-pressed={active}
+                  // fontWeight stays constant across active/inactive so the
+                  // segment widths don't reflow when the user taps a label.
+                  style={{
+                    padding: '6px 14px',
+                    fontSize: 11.5,
+                    letterSpacing: '0.04em',
+                    fontWeight: 600,
+                    background: active ? 'var(--ink)' : 'transparent',
+                    color: active ? 'var(--bg)' : 'var(--ink-2)',
+                    borderRight: i < 2 ? '1px solid var(--line)' : 'none',
+                    cursor: 'pointer',
+                    transition: 'background 140ms ease, color 140ms ease',
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Preset chips — common options-trader intents one click away */}
-        <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          {([
-            ['rich_vol',   'Rich vs hist',   'Implied move ≥ 20% above last-4Q realized average'],
-            ['cheap_vol',  'Cheap IV',       'IV Rank ≤ 30%; options trading near 52-week lows'],
-            ['big_movers', 'Big movers',     'Expected move ≥ 10%'],
-            ['confident',  'Tight bands',    'P90−P10 ≤ 8%; model is highly confident'],
-            ['crowded',    'Crowded flow',   'Short interest ≥ 3 days to cover or options put/call flow is materially imbalanced'],
-          ] as [string, string, string][]).map(([key, label, tip]) => {
-            const active = preset === key;
-            return (
+          {/* Preset chips — common options-trader intents one click away */}
+          <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
+            {([
+              ['rich_vol',   'Rich vs hist',   'Implied move ≥ 20% above last-4Q realized average'],
+              ['cheap_vol',  'Cheap IV',       'IV Rank ≤ 30%; options trading near 52-week lows'],
+              ['big_movers', 'Big movers',     'Expected move ≥ 10%'],
+              ['confident',  'Tight bands',    'P90−P10 ≤ 8%; model is highly confident'],
+              ['crowded',    'Crowded flow',   'Short interest ≥ 3 days to cover or options put/call flow is materially imbalanced'],
+            ] as [string, string, string][]).map(([key, label, tip]) => {
+              const active = preset === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  title={tip}
+                  onClick={() => setParam({ preset: active ? null : key })}
+                  // Holding fontWeight constant at 600 across active + inactive
+                  // states so toggling a chip doesn't reflow its neighbors:
+                  // bolder text is wider, which used to shove the chips to
+                  // the left of the one you tapped sideways by a few pixels.
+                  // The active state is now communicated entirely through
+                  // border, background, and color.
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: 999,
+                    border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
+                    background: active
+                      ? 'color-mix(in srgb, var(--accent) 18%, transparent)'
+                      : 'transparent',
+                    color: active ? 'var(--accent)' : 'var(--ink-2)',
+                    fontSize: 11.5,
+                    letterSpacing: '0.04em',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    transition: 'border-color 140ms ease, background 140ms ease, color 140ms ease',
+                    whiteSpace: 'nowrap',
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!active) e.currentTarget.style.borderColor = 'var(--line-2)';
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!active) e.currentTarget.style.borderColor = 'var(--line)';
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            {(q !== '' || hasFilters ||
+              sortKey !== 'hist_edge' ||
+              sortDir !== 'desc') && (
               <button
-                key={key}
                 type="button"
-                title={tip}
-                onClick={() => setParam({ preset: active ? null : key })}
-                // Holding fontWeight constant at 600 across active + inactive
-                // states so toggling a chip doesn't reflow its neighbors:
-                // bolder text is wider, which used to shove the chips to
-                // the left of the one you tapped sideways by a few pixels.
-                // The active state is now communicated entirely through
-                // border, background, and color.
+                title="Clear ticker search, filters, presets, and sort"
+                onClick={() =>
+                  window.history.replaceState(null, '', past ? '/screener?view=past' : '/screener')
+                }
                 style={{
                   padding: '7px 12px',
                   borderRadius: 999,
-                  border: `1px solid ${active ? 'var(--accent)' : 'var(--line)'}`,
-                  background: active
-                    ? 'color-mix(in srgb, var(--accent) 18%, transparent)'
-                    : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--ink-2)',
+                  border: '1px solid var(--line)',
+                  background: 'transparent',
+                  color: 'var(--ink-3)',
                   fontSize: 11.5,
                   letterSpacing: '0.04em',
                   fontWeight: 600,
                   cursor: 'pointer',
-                  transition: 'border-color 140ms ease, background 140ms ease, color 140ms ease',
+                  transition:
+                    'border-color 140ms ease, background 140ms ease, color 140ms ease',
                   whiteSpace: 'nowrap',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
                 }}
                 onMouseEnter={(e) => {
-                  if (!active) e.currentTarget.style.borderColor = 'var(--line-2)';
+                  e.currentTarget.style.borderColor = 'var(--line-2)';
+                  e.currentTarget.style.color = 'var(--ink)';
                 }}
                 onMouseLeave={(e) => {
-                  if (!active) e.currentTarget.style.borderColor = 'var(--line)';
+                  e.currentTarget.style.borderColor = 'var(--line)';
+                  e.currentTarget.style.color = 'var(--ink-3)';
                 }}
               >
-                {label}
+                Reset
               </button>
-            );
-          })}
-          {(q !== '' ||
-            sp500Only ||
-            mlOnly ||
-            minSpotRaw != null ||
-            timing !== 'all' ||
-            preset != null ||
-            sortKey !== 'hist_edge' ||
-            sortDir !== 'desc') && (
-            <button
-              type="button"
-              title="Clear ticker search, filters, presets, and sort"
-              onClick={() =>
-                router.replace(past ? '/screener?view=past' : '/screener', { scroll: false })
-              }
-              style={{
-                padding: '7px 12px',
-                borderRadius: 999,
-                border: '1px solid var(--line)',
-                background: 'transparent',
-                color: 'var(--ink-3)',
-                fontSize: 11.5,
-                letterSpacing: '0.04em',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition:
-                  'border-color 140ms ease, background 140ms ease, color 140ms ease',
-                whiteSpace: 'nowrap',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = 'var(--line-2)';
-                e.currentTarget.style.color = 'var(--ink)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--line)';
-                e.currentTarget.style.color = 'var(--ink-3)';
-              }}
-            >
-              Reset
-            </button>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -1763,7 +1846,7 @@ export default function EarningsScreener() {
 
         // Body cells for a single visible row. Returned as a fragment so
         // virtuoso can drop it inside its own auto-generated <tr>.
-        const renderRowCells = (ev: typeof sorted[number], rowIndex: number) => {
+        const renderRowCells = (ev: ScreenerRow, rowIndex: number) => {
           const e = edgePct(ev);
           const bw = band80(ev);
           const tick = live[ev.ticker];
@@ -1978,6 +2061,26 @@ export default function EarningsScreener() {
 
         if (error) return null;
 
+        if (mobile && showSkeleton) {
+          return <div role="status" aria-label="Loading screener" className="qv-screen-loading">Loading earnings…</div>;
+        }
+        if (mobile && sorted.length > 0) {
+          return (
+            <>
+              <div className="qv-screen-labels">
+                <span>Ticker</span><span>Date</span>
+                <span>{past ? 'Forecast' : 'Expected'}</span><span>{past ? 'Actual' : '4Q avg'}</span>
+              </div>
+              <Virtuoso
+                useWindowScroll
+                data={sorted}
+                computeItemKey={(_, ev) => `${ev.ticker}-${ev.earnings_date}`}
+                itemContent={(_, ev) => <MobileScreenerRow ev={ev} tick={live[ev.ticker]} past={past} />}
+              />
+            </>
+          );
+        }
+
         // STATE 1 · Loading skeleton. Plain (non-virtualized) table so
         // the cascading row animations land in the correct DOM order.
         if (showSkeleton) {
@@ -2072,7 +2175,7 @@ export default function EarningsScreener() {
               {children}
             </tr>
           ),
-        } as unknown as TableComponents<typeof sorted[number]>;
+        } as unknown as TableComponents<ScreenerRow>;
 
         return (
           <div

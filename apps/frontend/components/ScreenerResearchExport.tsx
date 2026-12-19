@@ -61,6 +61,7 @@ export default function ScreenerResearchExport() {
 
   return (
     <div
+      className="qv-screen-exports"
       aria-label="Research snapshot exports"
       style={{
         display: 'flex',
