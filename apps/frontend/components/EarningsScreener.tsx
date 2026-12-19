@@ -638,6 +638,7 @@ function ScreenerSkeletonRow({ delayMs }: { delayMs: number }) {
           <span style={{ display: 'inline-block', ...bar(35, 56, 6, 3) }} />
         </span>
       </td>
+      {cell(38, 48, 10)}
       {cell(40, 40, 10)}
       {cell(45, 32, 10)}
       {cell(48, 30, 10)}
@@ -665,7 +666,6 @@ function ScreenerSkeletonRow({ delayMs }: { delayMs: number }) {
       {cell(80, 30, 10)}
       {cell(85, 54, 10)}
       {cell(90, 58, 10)}
-      {cell(95, 48, 10)}
       {cell(100, 24, 10)}
     </tr>
   );
@@ -761,13 +761,14 @@ function MobileScreenerRow({ ev, tick, past }: { ev: ScreenerRow; tick?: LiveTic
           <Link href={`/${ev.ticker}`}>{companyName(ev.ticker)} ↗</Link>
           <div>{ev.earnings_date} · {displayForecastLabel(ev.display_forecast_method)}</div>
           <dl>
-            {past ? <><dt>4Q average</dt><dd>{pct1(ev.hist_move_avg_4q)}</dd></> :
-              <><dt>Days to earnings</dt><dd>{ev.days_to_earnings ?? '—'}</dd></>}
-            <dt>Spot</dt><dd><SpotPrice tick={tick} snapshot={ev.spot_price} /></dd>
-            <dt>1D change</dt><dd>{signedMove(tick?.changePct)}</dd>
+            <dt>Straddle implied</dt><dd>{pct1(ev.em_straddle_pct)}</dd>
+            {past && <><dt>4Q average</dt><dd>{pct1(ev.hist_move_avg_4q)}</dd></>}
             <dt>History edge</dt><dd>{signedMove(histEdge(ev))}</dd>
             <dt>ML forecast</dt><dd>{pct1(ev.em_ml_pct)}</dd>
             <dt>Model edge</dt><dd>{signedMove(edgePct(ev))}</dd>
+            {!past && <><dt>Days to earnings</dt><dd>{ev.days_to_earnings ?? '—'}</dd></>}
+            <dt>Spot</dt><dd><SpotPrice tick={tick} snapshot={ev.spot_price} /></dd>
+            <dt>1D change</dt><dd>{signedMove(tick?.changePct)}</dd>
             <dt>80% band</dt><dd>{pct1(band80(ev))}</dd>
             <dt>ATM IV</dt><dd>{pct1(ev.atm_iv)}</dd>
             <dt>IV rank</dt><dd>{pct1(ev.iv_rank)}</dd>
@@ -775,7 +776,7 @@ function MobileScreenerRow({ ev, tick, past }: { ev: ScreenerRow; tick?: LiveTic
             <dt>Skew</dt><dd>{num(ev.skew_atm, 3)}</dd>
             <dt>Short DTC</dt><dd>{num(shortDays(ev))}</dd>
             <dt>P/C flow</dt><dd>{ratioText(putCallVolumeRatio(ev))}</dd>
-            <dt>Straddle</dt><dd>{ev.em_straddle_abs == null ? '—' : '$' + num(ev.em_straddle_abs)}</dd>
+            <dt>Straddle premium</dt><dd>{ev.em_straddle_abs == null ? '—' : '$' + num(ev.em_straddle_abs)}</dd>
             <dt>Option DTE</dt><dd>{ev.days_to_expiry ?? '—'}</dd>
           </dl>
         </div>
@@ -1610,7 +1611,8 @@ export default function EarningsScreener() {
           date: 72,
           dte: past ? 96 : 64,
           session: 84,
-          straddle: 150,
+          forecast: 150,
+          straddle: 108,
           histAvg: 116,
           histEdge: 110,
           short: 92,
@@ -1624,7 +1626,6 @@ export default function EarningsScreener() {
           skew: 76,
           dayChange: 92,
           spot: 104,
-          straddleAbs: 112,
           optDte: 82,
         } as const;
         const tableWidth = Object.values(col).reduce((sum, width) => sum + width, 0);
@@ -1634,6 +1635,7 @@ export default function EarningsScreener() {
             <col style={{ width: col.date }} />
             <col style={{ width: col.dte }} />
             <col style={{ width: col.session }} />
+            <col style={{ width: col.forecast }} />
             <col style={{ width: col.straddle }} />
             <col style={{ width: col.histAvg }} />
             <col style={{ width: col.histEdge }} />
@@ -1648,7 +1650,6 @@ export default function EarningsScreener() {
             <col style={{ width: col.skew }} />
             <col style={{ width: col.dayChange }} />
             <col style={{ width: col.spot }} />
-            <col style={{ width: col.straddleAbs }} />
             <col style={{ width: col.optDte }} />
           </colgroup>
         );
@@ -1734,8 +1735,11 @@ export default function EarningsScreener() {
               Session
             </th>
             {th('straddle', past ? 'Forecast' : 'Expected move', 'Expected magnitude of the move at the forecast date.')}
+            <th title="Move implied by the ATM straddle, with its premium below." className="mono" style={{ textAlign: 'right', padding: '14px 12px', fontSize: 10.5, color: 'var(--ink-3)', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600 }}>
+              Implied
+            </th>
             {th('hist_avg', 'Hist 4Q avg', 'Mean absolute close-to-close move over the last 4 prints.')}
-            {th('hist_edge', 'Hist edge', '(Straddle EM − hist 4Q avg) / hist 4Q avg. Positive = richer.')}
+            {th('hist_edge', 'Hist edge', '(Implied move − 4Q average) / 4Q average. Positive means options price a larger move.')}
             {th('short', 'Short DTC', 'Short-interest days to cover from provider enrichment. Higher = more crowded borrow/short positioning.')}
             {th('flow', 'P/C flow', 'Current options put/call volume ratio from provider enrichment. Sort uses absolute imbalance from 1.0.')}
             {th('ml', 'ML EM', 'LightGBM median expected absolute one-day move on print.')}
@@ -1762,9 +1766,6 @@ export default function EarningsScreener() {
               1d %
             </th>
             {th('spot', 'Spot', 'Latest available quote, or the saved snapshot price when a quote is unavailable.', col.spot)}
-            <th className="mono" style={{ textAlign: 'right', padding: '14px 12px', fontSize: 10.5, color: 'var(--ink-3)', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600 }}>
-              $ Straddle
-            </th>
             <th className="mono" style={{ textAlign: 'right', padding: '14px 12px', fontSize: 10.5, color: 'var(--ink-3)', letterSpacing: '0.18em', textTransform: 'uppercase', fontWeight: 600 }}>
               Opt DTE
             </th>
@@ -1835,6 +1836,12 @@ export default function EarningsScreener() {
                 {ev.display_forecast_method === 'ml_unavailable'
                   ? <span style={{ fontSize: 11, color: 'var(--ink-4)' }}>—</span>
                   : <MoveBar value={ev.display_forecast_pct} max={maxDisplayForecast} />}
+              </td>
+              <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-2)' }}>
+                {pct1(ev.em_straddle_pct)}
+                {ev.em_straddle_abs != null && (
+                  <small style={{ display: 'block', color: 'var(--ink-3)' }}>${num(ev.em_straddle_abs)}</small>
+                )}
               </td>
               <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-2)' }}>
                 {pct1(ev.hist_move_avg_4q)}
@@ -1956,9 +1963,6 @@ export default function EarningsScreener() {
                 }}
               >
                 <SpotPrice tick={tick} snapshot={ev.spot_price} />
-              </td>
-              <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-2)' }}>
-                {ev.em_straddle_abs != null ? `$${num(ev.em_straddle_abs, 2)}` : '—'}
               </td>
               <td className="mono tnum" style={{ textAlign: 'right', padding: '16px 14px', color: 'var(--ink-3)' }}>
                 {ev.days_to_expiry ?? '—'}

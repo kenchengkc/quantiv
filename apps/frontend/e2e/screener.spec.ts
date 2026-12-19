@@ -35,6 +35,30 @@ async function gotoScreener(page: Page) {
   throw lastError;
 }
 
+test('Rich vs hist shows the straddle used for the edge separately from the model', async ({ page }) => {
+  await page.route('**/screener.json', route => route.fulfill({ json: { events: [{
+    ticker: 'NKE', earnings_date: '2025-12-17', timing: 'amc', spot_price: 34,
+    em_ml_pct: 0.056984, ml_publication_status: 'eligible', hist_move_avg_4q: 0.065608,
+    em_straddle_pct: 0.096176, em_straddle_abs: 3.27,
+  }] } }));
+  await page.route('**/api/stocks/batch-price?*', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/screener?view=past&preset=rich_vol');
+  const cells = page.locator('tbody tr').first().getByRole('cell');
+  await expect(cells.nth(4)).toContainText('5.7%');
+  await expect(cells.nth(5)).toContainText('9.6%');
+  await expect(cells.nth(5)).toContainText('$3.27');
+  await expect(cells.nth(6)).toHaveText('6.6%');
+  await expect(cells.nth(7)).toHaveText('+47%');
+
+  await page.setViewportSize({ width: 320, height: 820 });
+  const row = page.locator('.qv-screen-row');
+  await row.getByRole('button').click();
+  await expect(row.locator('dd').nth(0)).toHaveText('9.6%');
+  await expect(row.locator('dd').nth(1)).toHaveText('6.6%');
+  await expect(row.locator('dd').nth(2)).toHaveText('+46.6%');
+  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
 test('mobile rows show the comparison and expand without horizontal scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.route('**/screener.json', route => route.fulfill({ json: { events: [{
