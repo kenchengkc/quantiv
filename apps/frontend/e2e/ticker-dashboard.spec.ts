@@ -181,6 +181,34 @@ test("ticker dashboard presents one market-model-history view before detail", as
   await expect(page.getByText("Decision evidence")).toHaveCount(0);
 });
 
+test.describe("Event study selection", () => {
+  test.use({ hasTouch: true });
+
+  test("tap and keyboard focus reveal the selected report below the plot", async ({ page }) => {
+    const symbol = forecastFixtureSymbol();
+    test.skip(!symbol, "Needs an event study fixture");
+    await page.setViewportSize({ width: 320, height: 820 });
+    await page.goto(`/${symbol}`, { waitUntil: "domcontentloaded" });
+    const plot = page.getByRole("group", { name: "Earnings reports" });
+    const reports = plot.getByRole("button");
+    const detail = page.getByRole("status", { name: "Selected report" });
+    await expect(plot).toBeVisible();
+    await reports.first().tap();
+    const date = await reports.first().getAttribute("aria-label");
+    await expect(detail).toContainText(date!.slice(-10));
+    await expect(reports.first()).toHaveAttribute("aria-pressed", "true");
+    expect(await detail.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    expect((await detail.boundingBox())!.y).toBeGreaterThanOrEqual(
+      await plot.evaluate((el) => el.getBoundingClientRect().bottom),
+    );
+    await reports.first().focus();
+    await page.keyboard.press("Tab");
+    await expect(reports.nth(1)).toBeFocused();
+    await expect(reports.nth(1)).toHaveAttribute("aria-pressed", "true");
+    await expect(detail).not.toContainText(date!.slice(-10));
+  });
+});
+
 test("About documents the platform-wide publication controls", async ({
   page,
 }) => {

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import styles from './EventStudy.module.css';
 import { Download } from 'lucide-react';
 import { MetricHelp } from '@/components/MetricExplainer';
 import type { SymbolDetail } from './symbolPageTypes';
@@ -291,26 +292,44 @@ function EventStudyMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-// EPS surprise strip — one bar per quarter, sharing column positions with
-// HistoryChart so beats / misses line up vertically with their realized
-// dots. Bars are green for beat, red for miss, hollow gray for missing.
-// Renders nothing when the entire series lacks EPS data, so older AAPL
-// payloads (pre-Finnhub overlay) degrade gracefully.
-// Compact fundamentals strip showing EPS + revenue surprise as
-// colored chips per quarter. Aligned with HistoryChart's columns so
-// hover state highlights the same quarter across both. Rendered
-// BELOW the realized-move chart (the chart is the hero — surprise
-// is supporting context). Hidden entirely when the series has no
-// fundamentals data.
+function ReportDetails({ point }: { point: HistoryPoint }) {
+  return (
+    <div className={styles.details} role="status" aria-label="Selected report">
+      <div>
+        <strong>{point.q} · {point.date}</strong>
+        <span style={{ color: point.actual >= 0 ? 'var(--up)' : 'var(--down)' }}>
+          {point.actual >= 0 ? '+' : ''}{percent(point.actual)} realized
+        </span>
+      </div>
+      {point.implied != null && (
+        <div>
+          <strong>Options implied ±{percent(point.implied)}</strong>
+          <span>Observed {point.impliedAsOf ?? 'pre-event close'}</span>
+          {point.impliedExpiration && (
+            <span>Expires {point.impliedExpiration} · {point.impliedDte ?? '–'} DTE</span>
+          )}
+        </div>
+      )}
+      {point.model != null && (
+        <div>
+          <strong>ML forecast ±{percent(point.model)}</strong>
+          <span>Frozen {point.modelAsOf ?? 'pre-event snapshot'}
+            {point.modelHorizon != null && ` · T-${point.modelHorizon}`}
+          </span>
+        </div>
+      )}
+      {point.epsSurprise != null && (
+        <div>
+          <strong>EPS {point.epsActual?.toFixed(2) ?? '–'} vs {point.epsEstimate?.toFixed(2) ?? '–'}</strong>
+          <span style={{ color: point.epsSurprise >= 0 ? 'var(--up)' : 'var(--down)' }}>
+            {point.epsSurprise >= 0 ? '+' : ''}{percent(point.epsSurprise)} surprise
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
-
-// Owns the shared hoveredIndex so HistoryChart + SurpriseStrip light up
-// the same quarter together — hovering a column in either highlights
-// the matching column in the other. Header summarizes implied-beat and
-// EPS-beat rates so the eye can scan the headline before reading the
-// chart. Layout: chart (hero, the realized moves are the primary
-// signal) → SurpriseStrip (secondary, fundamentals context).
-// ---------- History block (chart + EPS strip combined) ----------
 type DirectionCohort = 'all' | 'up' | 'down';
 
 export function HistoryBlock({
@@ -322,9 +341,18 @@ export function HistoryBlock({
   symbol: string;
   relatedResearch?: ReactNode;
 }) {
-  const [hovered, setHovered] = useState<number | null>(null);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
   const [windowSize, setWindowSize] = useState<8 | 'all'>(8);
   const [direction, setDirection] = useState<DirectionCohort>('all');
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   if (completeHistory.length === 0) return null;
 
   const windowedHistory =
@@ -346,10 +374,15 @@ export function HistoryBlock({
   const hasModel = history.some((h) => h.model != null);
   const hasEps = history.some((h) => h.epsSurprise != null);
 
-  const W = 700;
-  const H = 240;
-  const P = 48;
-  const colW = (W - P * 2) / history.length;
+  const selected = history.find((point) => point.date === selectedDate) ?? history[history.length - 1];
+  const P = 36;
+  const right = 4;
+  const W = Math.max(width ?? 700, P + right + 25 * history.length);
+  const H = Math.round(Math.min(340, Math.max(206, W * 0.34)));
+  const colW = (W - P - right) / history.length;
+  const halfBand = Math.min(18, colW * 0.29);
+  const halfModel = Math.min(25, colW * 0.41);
+  const splitLabels = colW < 47;
   const max =
     Math.max(
       ...history.map((h) =>
@@ -360,14 +393,13 @@ export function HistoryBlock({
         ),
       ),
     ) * 1.18 || 0.05;
-  const y = (v: number) => H / 2 - (v / max) * (H / 2 - 26);
+  const mid = (H - (splitLabels ? 34 : 22)) / 2;
+  const y = (v: number) => mid - (v / max) * (mid - 12);
 
-  const epsH = 72;
+  const epsH = 60;
   const epsCap = 0.20;
   const epsY = (v: number) =>
     epsH / 2 - (Math.max(-epsCap, Math.min(epsCap, v)) / epsCap) * (epsH / 2 - 10);
-
-  const hovered_ = hovered != null ? history[hovered] : null;
 
   const {
     impliedObservations,
@@ -489,7 +521,7 @@ export function HistoryBlock({
                     type="button"
                     aria-pressed={active}
                     onClick={() => {
-                      setHovered(null);
+                      setSelectedDate(null);
                       setWindowSize(item);
                     }}
                     style={{
@@ -519,7 +551,7 @@ export function HistoryBlock({
                 aria-pressed={active}
                 disabled={disabled}
                 onClick={() => {
-                  setHovered(null);
+                  setSelectedDate(null);
                   setDirection(item);
                 }}
                 style={{
@@ -585,398 +617,282 @@ export function HistoryBlock({
         <EventStudyMetric label="Largest |move|" value={percent(largestMove)} />
       </div>
 
-      {/* Wrap the chart in a relative container so the hover tooltip can
-          anchor to the chart itself, regardless of whether the EPS strip
-          below renders. (Earlier, the tooltip lived inside the EPS strip
-          and was double-gated on EPS data, so for most tickers hover did
-          nothing.) */}
-      <div style={{ position: 'relative', marginTop: 10 }}>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        style={{ width: '100%', height: 'auto' }}
-      >
-        {/* Alternating column bands give the chart visual rhythm,
-            especially important when the implied bands are missing and
-            the only marks are realized dots floating on the zero line. */}
-        {history.map((_, i) =>
-          i % 2 === 1 ? (
-            <rect
-              key={`band-${i}`}
-              x={P + colW * i}
-              y={0}
-              width={colW}
-              height={H - 22}
-              fill="var(--ink)"
-              opacity={0.018}
-            />
-          ) : null,
-        )}
-
-        <line x1={P} x2={W - P} y1={H / 2} y2={H / 2} stroke="var(--line)" />
-        <line
-          x1={P}
-          x2={W - P}
-          y1={y(max)}
-          y2={y(max)}
-          stroke="var(--line)"
-          strokeDasharray="2 4"
-          opacity={0.5}
-        />
-        <line
-          x1={P}
-          x2={W - P}
-          y1={y(-max)}
-          y2={y(-max)}
-          stroke="var(--line)"
-          strokeDasharray="2 4"
-          opacity={0.5}
-        />
-
-        {/* Faint trajectory line connecting realized dots — only when
-            implied bands are absent, so the chart still feels composed
-            in the no-options-history case. */}
-        {!hasImplied && !hasModel && history.length > 1 && (
-          <path
-            d={history
-              .map((h, i) => {
-                const cx = P + colW * i + colW / 2;
-                const cy = y(h.actual);
-                return `${i === 0 ? 'M' : 'L'} ${cx} ${cy}`;
-              })
-              .join(' ')}
-            stroke="var(--ink-4)"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-            fill="none"
-            opacity={0.6}
-          />
-        )}
-        <text
-          x={P - 8}
-          y={y(max) + 3}
-          textAnchor="end"
-          fill="var(--ink-3)"
-          fontSize="9"
-          style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
-        >
-          +{(max * 100).toFixed(0)}%
-        </text>
-        <text
-          x={P - 8}
-          y={y(-max) + 3}
-          textAnchor="end"
-          fill="var(--ink-3)"
-          fontSize="9"
-          style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
-        >
-          −{(max * 100).toFixed(0)}%
-        </text>
-        <text
-          x={P - 8}
-          y={H / 2 + 3}
-          textAnchor="end"
-          fill="var(--ink-3)"
-          fontSize="9"
-          style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
-        >
-          0%
-        </text>
-
-        {history.map((h, i) => {
-          const cx = P + colW * i + colW / 2;
-          const impliedDecimal = h.implied ?? 0;
-          const actualDecimal = h.actual;
-          const up = actualDecimal >= 0;
-          const moveColor = up ? 'var(--up)' : 'var(--down)';
-          const beat = h.implied != null && Math.abs(actualDecimal) > impliedDecimal;
-          const active = hovered === i;
-          return (
-            <g
-              key={`${h.q}-${h.date}`}
-              onMouseEnter={() => setHovered(i)}
-              onMouseLeave={() => setHovered(null)}
-              style={{ cursor: 'default' }}
-            >
-              <rect x={cx - colW / 2} y={0} width={colW} height={H} fill="transparent" />
-              {h.implied != null && (
-                <>
-                  <rect
-                    x={cx - 13}
-                    y={y(impliedDecimal)}
-                    width="26"
-                    height={Math.max(1, y(-impliedDecimal) - y(impliedDecimal))}
-                    fill={
-                      active
-                        ? 'color-mix(in oklab, var(--brand-blue-1) 32%, transparent)'
-                        : 'color-mix(in oklab, var(--brand-blue-1) 18%, transparent)'
-                    }
-                    rx="2"
-                  />
-                  <line
-                    x1={cx - 13}
-                    x2={cx + 13}
-                    y1={y(impliedDecimal)}
-                    y2={y(impliedDecimal)}
-                    stroke="var(--brand-blue-1)"
-                    strokeWidth="1.2"
-                  />
-                  <line
-                    x1={cx - 13}
-                    x2={cx + 13}
-                    y1={y(-impliedDecimal)}
-                    y2={y(-impliedDecimal)}
-                    stroke="var(--brand-blue-1)"
-                    strokeWidth="1.2"
-                  />
-                </>
-              )}
-              {h.model != null && (
-                <>
-                  <line
-                    x1={cx - 18}
-                    x2={cx + 18}
-                    y1={y(h.model)}
-                    y2={y(h.model)}
-                    stroke="var(--accent-hi)"
-                    strokeWidth="1.4"
-                    strokeDasharray="3 2"
-                  />
-                  <line
-                    x1={cx - 18}
-                    x2={cx + 18}
-                    y1={y(-h.model)}
-                    y2={y(-h.model)}
-                    stroke="var(--accent-hi)"
-                    strokeWidth="1.4"
-                    strokeDasharray="3 2"
-                  />
-                </>
-              )}
-              {beat && (
-                <circle
-                  cx={cx}
-                  cy={y(actualDecimal)}
-                  r="7"
-                  fill="none"
-                  stroke={moveColor}
-                  strokeWidth="1.2"
-                  opacity="0.5"
-                />
-              )}
-              <circle
-                cx={cx}
-                cy={y(actualDecimal)}
-                // Larger dots when no implied bands so the realized
-                // marker reads as the chart's primary signal.
-                r={active ? (hasImplied ? 4.6 : 5.4) : hasImplied ? 3.8 : 4.6}
-                fill={moveColor}
-                style={{ transition: 'r 160ms ease' }}
-              />
-              <text
-                x={cx}
-                y={H - 8}
-                textAnchor="middle"
-                fill={active ? 'var(--ink)' : 'var(--ink-2)'}
-                fontSize="9.5"
-                style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
-                fontWeight={active ? 700 : 500}
-              >
-                {h.q}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-
-      {hovered_ && hovered != null && (() => {
-        const cx = P + colW * hovered + colW / 2;
-        const cy = y(hovered_.actual);
-        const placeRight = cx < W * 0.64;
-        return (
-          <div
-            style={{
-              position: 'absolute',
-              left: `${(cx / W) * 100}%`,
-              top: `${Math.max(16, Math.min(82, (cy / H) * 100))}%`,
-              transform: placeRight
-                ? 'translate(12px, -50%)'
-                : 'translate(calc(-100% - 12px), -50%)',
-              width: 196,
-              background: 'var(--bg-3)',
-              border: '1px solid var(--line-2)',
-              padding: '7px 9px',
-              borderRadius: 8,
-              fontSize: 9.5,
-              lineHeight: 1.35,
-              color: 'var(--ink-2)',
-              pointerEvents: 'none',
-              boxShadow: '0 12px 36px rgba(0,0,0,.5)',
-            }}
-          >
-            <div
-              style={{
-                fontSize: 8.5,
-                letterSpacing: '0.12em',
-                textTransform: 'uppercase',
-                color: 'var(--ink-4)',
-              }}
-            >
-              {hovered_.q}
-            </div>
-            <div
-              className="serif tnum"
-              style={{
-                fontSize: 13,
-                color: hovered_.actual >= 0 ? 'var(--up)' : 'var(--down)',
-                marginTop: 2,
-              }}
-            >
-              {hovered_.actual >= 0 ? '+' : ''}
-              {(hovered_.actual * 100).toFixed(1)}%
-            </div>
-            <div
-              className="mono tnum"
-              style={{ fontSize: 8.5, color: 'var(--ink-4)', marginTop: 1 }}
-            >
-              realized
-            </div>
-            {hovered_.implied != null && (
-              <div
-                className="mono tnum"
-                style={{
-                  borderTop: '1px solid var(--line)',
-                  marginTop: 6,
-                  paddingTop: 5,
-                  fontSize: 9,
-                  color: 'var(--brand-blue-1)',
-                }}
-              >
-                <div>Options implied ±{(hovered_.implied * 100).toFixed(1)}%</div>
-                <div style={{ color: 'var(--ink-4)', marginTop: 2 }}>
-                  Observed {hovered_.impliedAsOf ?? 'pre-event close'}
-                </div>
-                {hovered_.impliedExpiration && (
-                  <div style={{ color: 'var(--ink-4)', marginTop: 1 }}>
-                    Expires {hovered_.impliedExpiration} · {hovered_.impliedDte ?? '–'} DTE
-                  </div>
-                )}
-              </div>
-            )}
-            {hovered_.model != null && (
-              <div
-                className="mono tnum"
-                style={{
-                  borderTop: '1px solid var(--line)',
-                  marginTop: 6,
-                  paddingTop: 5,
-                  fontSize: 9,
-                  color: 'var(--accent-hi)',
-                }}
-              >
-                <div>ML forecast ±{(hovered_.model * 100).toFixed(1)}%</div>
-                <div style={{ color: 'var(--ink-4)', marginTop: 2 }}>
-                  Frozen {hovered_.modelAsOf ?? 'pre-event snapshot'}
-                  {hovered_.modelHorizon != null ? ` · T-${hovered_.modelHorizon}` : ''}
-                </div>
-              </div>
-            )}
-            {hovered_.epsSurprise != null && (
-              <div
-                className="mono tnum"
-                style={{
-                  borderTop: '1px solid var(--line)',
-                  marginTop: 6,
-                  paddingTop: 5,
-                  fontSize: 9,
-                }}
-              >
-                <div style={{ color: 'var(--ink-3)' }}>
-                  EPS {hovered_.epsActual?.toFixed(2) ?? '–'} vs{' '}
-                  {hovered_.epsEstimate?.toFixed(2) ?? '–'}
-                </div>
-                <div
-                  style={{
-                    color: hovered_.epsSurprise >= 0 ? 'var(--up)' : 'var(--down)',
-                    marginTop: 2,
-                  }}
-                >
-                  {hovered_.epsSurprise >= 0 ? '+' : ''}
-                  {(hovered_.epsSurprise * 100).toFixed(1)}% surprise
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })()}
-      </div>
-
-      {/* EPS surprise strip (hidden when no fundamentals data) */}
-      {hasEps && (
-        <div style={{ marginTop: 14, position: 'relative' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: 12,
-              color: 'var(--ink-3)',
-              letterSpacing: '0.14em',
-              textTransform: 'uppercase',
-              marginBottom: 6,
-            }}
-          >
-            <span>EPS surprise</span>
-            <span style={{ color: 'var(--ink-4)', letterSpacing: '0.06em', textTransform: 'none' }}>
-              vs sell-side consensus
-            </span>
-          </div>
-          <svg
-            viewBox={`0 0 ${W} ${epsH}`}
+      <div ref={viewport} className={styles.viewport}>
+        <div className={styles.plot} style={{ width: W }} role="group" aria-label="Earnings reports">
+          <svg aria-hidden="true"
+            viewBox={`0 0 ${W} ${H}`}
             style={{ width: '100%', height: 'auto' }}
           >
-            <line x1={P} x2={W - P} y1={epsH / 2} y2={epsH / 2} stroke="var(--line)" />
+            {/* Alternating column bands give the chart visual rhythm,
+                especially important when the implied bands are missing and
+                the only marks are realized dots floating on the zero line. */}
+            {history.map((_, i) =>
+              i % 2 === 1 ? (
+                <rect
+                  key={`band-${i}`}
+                  x={P + colW * i}
+                  y={0}
+                  width={colW}
+                  height={mid * 2}
+                  fill="var(--ink)"
+                  opacity={0.018}
+                />
+              ) : null,
+            )}
+
+            <line x1={P} x2={W - right} y1={mid} y2={mid} stroke="var(--line)" />
+            <line
+              x1={P}
+              x2={W - right}
+              y1={y(max)}
+              y2={y(max)}
+              stroke="var(--line)"
+              strokeDasharray="2 4"
+              opacity={0.5}
+            />
+            <line
+              x1={P}
+              x2={W - right}
+              y1={y(-max)}
+              y2={y(-max)}
+              stroke="var(--line)"
+              strokeDasharray="2 4"
+              opacity={0.5}
+            />
+
+            {/* Faint trajectory line connecting realized dots — only when
+                implied bands are absent, so the chart still feels composed
+                in the no-options-history case. */}
+            {!hasImplied && !hasModel && history.length > 1 && (
+              <path
+                d={history
+                  .map((h, i) => {
+                    const cx = P + colW * i + colW / 2;
+                    const cy = y(h.actual);
+                    return `${i === 0 ? 'M' : 'L'} ${cx} ${cy}`;
+                  })
+                  .join(' ')}
+                stroke="var(--ink-4)"
+                strokeWidth="1"
+                strokeDasharray="3 4"
+                fill="none"
+                opacity={0.6}
+              />
+            )}
+            <text
+              x={P - 4}
+              y={y(max) + 3}
+              textAnchor="end"
+              fill="var(--ink-3)"
+              fontSize="10.5"
+              style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
+            >
+              +{(max * 100).toFixed(0)}%
+            </text>
+            <text
+              x={P - 4}
+              y={y(-max) + 3}
+              textAnchor="end"
+              fill="var(--ink-3)"
+              fontSize="10.5"
+              style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
+            >
+              −{(max * 100).toFixed(0)}%
+            </text>
+            <text
+              x={P - 4}
+              y={mid + 3}
+              textAnchor="end"
+              fill="var(--ink-3)"
+              fontSize="10.5"
+              style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
+            >
+              0%
+            </text>
+
             {history.map((h, i) => {
               const cx = P + colW * i + colW / 2;
-              const s = h.epsSurprise;
-              if (s == null) {
-                return (
-                  <line
-                    key={`eps-${h.q}-${h.date}`}
-                    x1={cx - 8}
-                    x2={cx + 8}
-                    y1={epsH / 2}
-                    y2={epsH / 2}
-                    stroke="var(--ink-4)"
-                    strokeWidth="1"
-                    opacity="0.45"
-                  />
-                );
-              }
-              const beat = s >= 0;
-              const top = beat ? epsY(s) : epsH / 2;
-              const bot = beat ? epsH / 2 : epsY(s);
-              const height = Math.max(2, bot - top);
-              const active = hovered === i;
+              const impliedDecimal = h.implied ?? 0;
+              const actualDecimal = h.actual;
+              const up = actualDecimal >= 0;
+              const moveColor = up ? 'var(--up)' : 'var(--down)';
+              const beat = h.implied != null && Math.abs(actualDecimal) > impliedDecimal;
+              const active = selected === h;
               return (
-                <g
-                  key={`eps-${h.q}-${h.date}`}
-                  onMouseEnter={() => setHovered(i)}
-                  onMouseLeave={() => setHovered(null)}
-                >
-                  <rect
-                    x={cx - 12}
-                    y={top}
-                    width="24"
-                    height={height}
-                    fill={beat ? 'var(--up)' : 'var(--down)'}
-                    opacity={hovered == null || active ? 0.85 : 0.4}
-                    rx="2"
+                <g key={h.date}>
+                  {h.implied != null && (
+                    <>
+                      <rect
+                        x={cx - halfBand}
+                        y={y(impliedDecimal)}
+                        width={halfBand * 2}
+                        height={Math.max(1, y(-impliedDecimal) - y(impliedDecimal))}
+                        fill={
+                          active
+                            ? 'color-mix(in oklab, var(--brand-blue-1) 32%, transparent)'
+                            : 'color-mix(in oklab, var(--brand-blue-1) 18%, transparent)'
+                        }
+                        rx="2"
+                      />
+                      <line
+                        x1={cx - halfBand}
+                        x2={cx + halfBand}
+                        y1={y(impliedDecimal)}
+                        y2={y(impliedDecimal)}
+                        stroke="var(--brand-blue-1)"
+                        strokeWidth="1.2"
+                      />
+                      <line
+                        x1={cx - halfBand}
+                        x2={cx + halfBand}
+                        y1={y(-impliedDecimal)}
+                        y2={y(-impliedDecimal)}
+                        stroke="var(--brand-blue-1)"
+                        strokeWidth="1.2"
+                      />
+                    </>
+                  )}
+                  {h.model != null && (
+                    <>
+                      <line
+                        x1={cx - halfModel}
+                        x2={cx + halfModel}
+                        y1={y(h.model)}
+                        y2={y(h.model)}
+                        stroke="var(--accent-hi)"
+                        strokeWidth="1.4"
+                        strokeDasharray="3 2"
+                      />
+                      <line
+                        x1={cx - halfModel}
+                        x2={cx + halfModel}
+                        y1={y(-h.model)}
+                        y2={y(-h.model)}
+                        stroke="var(--accent-hi)"
+                        strokeWidth="1.4"
+                        strokeDasharray="3 2"
+                      />
+                    </>
+                  )}
+                  {beat && (
+                    <circle
+                      cx={cx}
+                      cy={y(actualDecimal)}
+                      r="7"
+                      fill="none"
+                      stroke={moveColor}
+                      strokeWidth="1.2"
+                      opacity="0.5"
+                    />
+                  )}
+                  <circle
+                    cx={cx}
+                    cy={y(actualDecimal)}
+                    // Larger dots when no implied bands so the realized
+                    // marker reads as the chart's primary signal.
+                    r={active ? (hasImplied ? 4.6 : 5.4) : hasImplied ? 3.8 : 4.6}
+                    fill={moveColor}
+                    style={{ transition: 'r 160ms ease' }}
                   />
+                  <text
+                    x={cx}
+                    y={mid * 2 + 13}
+                    textAnchor="middle"
+                    fill={active ? 'var(--ink)' : 'var(--ink-2)'}
+                    fontSize="12"
+                    style={{ fontFamily: 'var(--font-jetbrains-mono), ui-monospace, monospace' }}
+                    fontWeight={active ? 700 : 500}
+                  >
+                    {splitLabels ? h.q.split(' ').map((part, index) => (
+                      <tspan key={index} x={cx} dy={index ? 14 : 0}>{part}</tspan>
+                    )) : h.q}
+                  </text>
                 </g>
               );
             })}
           </svg>
+
+          {hasEps && (
+            <div style={{ marginTop: 14, position: 'relative' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  fontSize: 11,
+                  color: 'var(--ink-3)',
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  marginBottom: 6,
+                }}
+              >
+                <span>EPS surprise</span>
+                <span style={{ color: 'var(--ink-4)', letterSpacing: '0.06em', textTransform: 'none' }}>
+                  vs sell-side consensus
+                </span>
+              </div>
+              <svg aria-hidden="true"
+                viewBox={`0 0 ${W} ${epsH}`}
+                style={{ width: '100%', height: 'auto' }}
+              >
+                <line x1={P} x2={W - right} y1={epsH / 2} y2={epsH / 2} stroke="var(--line)" />
+                {history.map((h, i) => {
+                  const cx = P + colW * i + colW / 2;
+                  const s = h.epsSurprise;
+                  if (s == null) {
+                    return (
+                      <line
+                        key={`eps-${h.q}-${h.date}`}
+                        x1={cx - 8}
+                        x2={cx + 8}
+                        y1={epsH / 2}
+                        y2={epsH / 2}
+                        stroke="var(--ink-4)"
+                        strokeWidth="1"
+                        opacity="0.45"
+                      />
+                    );
+                  }
+                  const beat = s >= 0;
+                  const top = beat ? epsY(s) : epsH / 2;
+                  const bot = beat ? epsH / 2 : epsY(s);
+                  const height = Math.max(2, bot - top);
+                  const active = selected === h;
+                  return (
+                    <rect
+                      key={h.date}
+                      x={cx - halfBand}
+                      y={top}
+                      width={halfBand * 2}
+                      height={height}
+                      fill={beat ? 'var(--up)' : 'var(--down)'}
+                      opacity={active ? 1 : 0.65}
+                      rx="2"
+                    />
+                  );
+                })}
+              </svg>
+            </div>
+          )}
+
+          <div className={styles.controls} style={{ left: P, right }}>
+            {history.map((point) => (
+              <button
+                key={point.date}
+                type="button"
+                aria-label={`${point.q} · ${point.date}`}
+                aria-pressed={point === selected}
+                disabled={width === null}
+                onPointerMove={(event) => {
+                  if (event.pointerType === 'mouse') setSelectedDate(point.date);
+                }}
+                onFocus={() => setSelectedDate(point.date)}
+                onClick={() => setSelectedDate(point.date)}
+              />
+            ))}
+          </div>
         </div>
-      )}
+      </div>
+      <ReportDetails point={selected} />
 
       <div
         style={{
