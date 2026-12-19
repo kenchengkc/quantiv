@@ -146,6 +146,40 @@ test('research lab renders historical calibration and event evidence', async ({ 
   await expect(page.getByRole('button', { name: /copy cohort id/i })).toBeVisible();
 });
 
+test('typing retains the full filter and failed queries hide earlier evidence and exports', async ({ page }) => {
+  await page.route((url) => url.pathname === '/research' && url.searchParams.has('_rsc'), async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    await route.continue();
+  });
+  await page.goto('/research?sort=ratio');
+  const ticker = page.getByPlaceholder('AAPL');
+  const csv = page.getByRole('link', { name: 'CSV', exact: true });
+  const copy = page.getByRole('button', { name: /copy cohort id/i });
+  await expect(csv).toBeVisible();
+  await ticker.pressSequentially('AMD', { delay: 60 });
+  await expect(ticker).toHaveValue('AMD');
+  await expect(csv).toHaveAttribute('href', '/api/research/cohort?sort=ratio&q=AMD&format=csv');
+
+  const minimum = page.getByPlaceholder('4', { exact: true });
+  await minimum.pressSequentially('12.5', { delay: 60 });
+  await expect(minimum).toHaveValue('12.5');
+  await expect(csv).toHaveAttribute('href', /minImplied=0.125&format=csv/);
+  await minimum.clear();
+  await expect(copy).toBeVisible();
+
+  await page.route('**/api/research/cohort?sort=ratio&q=AAPL', (route) => route.fulfill({ status: 503 }));
+  await ticker.fill('AAPL');
+  await expect(csv).toBeHidden();
+  await expect(page.getByText(/cohort unavailable \(503\)/)).toBeVisible();
+  await expect(page.getByText('Event evidence')).toBeHidden();
+  await expect(page.getByText('Median implied')).toBeHidden();
+  await expect(copy).toBeHidden();
+  await expect(csv).toBeHidden();
+  await page.getByRole('button', { name: 'Reset' }).click();
+  await expect(ticker).toHaveValue('');
+  await expect(csv).toHaveAttribute('href', '/api/research/cohort?format=csv');
+});
+
 test('mobile evidence keeps the report and both moves together', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/research?limit=1');

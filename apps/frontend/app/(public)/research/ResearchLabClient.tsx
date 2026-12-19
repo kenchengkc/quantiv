@@ -1,8 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import { ChevronDown, Copy, Download, RotateCcw } from 'lucide-react';
 import type { CohortEvent, CohortSummary } from '@/lib/researchCohort';
 import { useMobileViewport } from '@/lib/useMobileViewport';
@@ -273,60 +273,24 @@ function CalibrationScatter({
   );
 }
 
+function setParam(updates: Record<string, string | null>) {
+  const url = new URL(window.location.href);
+  for (const [key, value] of Object.entries(updates)) {
+    if (!value) url.searchParams.delete(key);
+    else url.searchParams.set(key, value);
+  }
+  window.history.replaceState(null, '', url);
+}
+
+function percentValue(raw: string | null) {
+  return raw ? Number((Number(raw) * 100).toPrecision(12)) : '';
+}
+
 export default function ResearchLabClient() {
-  const mobile = useMobileViewport();
-  const router = useRouter();
   const searchParams = useSearchParams();
-  const [data, setData] = useState<CohortResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const queryString = searchParams.toString();
-  const setParam = useCallback(
-    (updates: Record<string, string | null>) => {
-      const next = new URLSearchParams(searchParams.toString());
-      for (const [key, value] of Object.entries(updates)) {
-        if (!value) next.delete(key);
-        else next.set(key, value);
-      }
-      const qs = next.toString();
-      router.replace(qs ? `/research?${qs}` : '/research', { scroll: false });
-    },
-    [router, searchParams],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    fetch(`/api/research/cohort${queryString ? `?${queryString}` : ''}`, {
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Research cohort unavailable (${response.status})`);
-        return (await response.json()) as CohortResponse;
-      })
-      .then((payload) => setData(payload))
-      .catch((reason: unknown) => {
-        if ((reason as Error)?.name !== 'AbortError') setError((reason as Error).message);
-      })
-      .finally(() => setLoading(false));
-    return () => controller.abort();
-  }, [queryString]);
-
-  const csvHref = useMemo(() => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set('format', 'csv');
-    return `/api/research/cohort?${params.toString()}`;
-  }, [searchParams]);
-
-  const minImpliedPct = searchParams.get('minImplied')
-    ? String(Number(searchParams.get('minImplied')) * 100)
-    : '';
-  const maxImpliedPct = searchParams.get('maxImplied')
-    ? String(Number(searchParams.get('maxImplied')) * 100)
-    : '';
+  const query = searchParams.toString();
+  const minImpliedPct = percentValue(searchParams.get('minImplied'));
+  const maxImpliedPct = percentValue(searchParams.get('maxImplied'));
 
   const updatePct = (key: 'minImplied' | 'maxImplied', raw: string) => {
     if (!raw.trim()) return setParam({ [key]: null });
@@ -428,76 +392,110 @@ export default function ResearchLabClient() {
         </Field>
         <button
           type="button"
-          onClick={() => router.replace('/research')}
+          onClick={() => window.history.replaceState(null, '', '/research')}
           style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
         >
           <RotateCcw size={13} /> Reset
         </button>
       </section>
 
-      {loading && <div style={{ padding: '42px 0', color: 'var(--ink-3)', fontSize: 13 }}>Building historical cohort…</div>}
-      {error && <div style={{ padding: '42px 0', color: 'var(--down)', fontSize: 13 }}>{error}</div>}
-
-      {data && !loading && (
-        <>
-          <section style={{ padding: '18px 0 8px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-            <div style={{ color: 'var(--ink-3)', fontSize: 12 }}>
-              <span className="tnum" style={{ color: 'var(--ink)', fontWeight: 700 }}>{data.matching_count}</span> matching events · {data.summary.symbols} symbols
-            </div>
-            <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)' }}>
-              Source EOD {data.source.source_as_of_max ?? 'unknown'} · {data.source.eligible_event_universe} eligible historical events
-            </div>
-            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(data.snapshot_id);
-                  setCopied(true);
-                  window.setTimeout(() => setCopied(false), 1200);
-                }}
-                style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
-              >
-                <Copy size={13} /> {copied ? 'Copied' : 'Copy cohort ID'}
-              </button>
-              <a href={csvHref} style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
-                <Download size={13} /> CSV
-              </a>
-            </div>
-          </section>
-
-          <section className="qv-m-2col" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, marginTop: 8 }}>
-            <Metric label="Median implied" value={pct(data.summary.medianImplied)} detail="Median decision-eligible pre-event straddle move" />
-            <Metric label="Median realized" value={pct(data.summary.medianRealized)} detail="Median absolute close-to-close earnings reaction" />
-            <Metric label="Outside implied" value={pct(data.summary.outsideRate)} detail="Share of realized moves larger than the priced move" />
-            <Metric label="Median ratio" value={ratio(data.summary.medianRatio)} detail={`IQR ${ratio(data.summary.ratioP25)} – ${ratio(data.summary.ratioP75)}`} />
-          </section>
-
-          <section style={{ marginTop: 14 }}>
-            <CalibrationScatter
-              events={data.chart.events}
-              populationCount={data.chart.population_count}
-              sampleCount={data.chart.sample_count}
-              sampling={data.chart.sampling}
-            />
-          </section>
-
-          <section style={{ marginTop: 18, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
-            <div style={{ padding: '14px 16px', background: 'var(--bg-2)', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline' }}>
-              <div>
-                <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.15em', textTransform: 'uppercase', color: 'var(--brand-blue-1)', fontWeight: 700 }}>Event evidence</div>
-                <div style={{ marginTop: 4, fontSize: 12, color: 'var(--ink-3)' }}>Only rows with point-in-time eligible option evidence are included.</div>
-              </div>
-              <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)', whiteSpace: 'nowrap' }}>{data.returned_count} shown</div>
-            </div>
-            <EventEvidence events={data.events} mobile={mobile} />
-          </section>
-
-          <section style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', fontSize: 11, color: 'var(--ink-4)', lineHeight: 1.5 }}>
-            <span>Snapshot <span className="mono">{data.snapshot_id.slice(0, 24)}…</span></span>
-            <span>Decision scope: {data.decision_scope} · live trading eligible: {String(data.live_trading_eligible)}</span>
-          </section>
-        </>
-      )}
+      <CohortResults key={query} query={query} />
     </div>
+  );
+}
+
+function CohortResults({ query }: { query: string }) {
+  const mobile = useMobileViewport();
+  const [data, setData] = useState<CohortResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`/api/research/cohort${query ? `?${query}` : ''}`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error(`Research cohort unavailable (${response.status})`);
+        setData(await response.json());
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : 'Research cohort unavailable');
+        }
+      }
+    }, 200);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query]);
+
+  if (error) return <div role="alert" style={{ padding: '42px 0', color: 'var(--down)', fontSize: 13 }}>{error}</div>;
+  if (!data) return <div role="status" style={{ padding: '42px 0', color: 'var(--ink-3)', fontSize: 13 }}>Building historical cohort…</div>;
+
+  const params = new URLSearchParams(query);
+  params.set('format', 'csv');
+  const csvHref = `/api/research/cohort?${params}`;
+
+  return (
+    <>
+      <section style={{ padding: '18px 0 8px', display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ color: 'var(--ink-3)', fontSize: 12 }}>
+          <span className="tnum" style={{ color: 'var(--ink)', fontWeight: 700 }}>{data.matching_count}</span> matching events · {data.summary.symbols} symbols
+        </div>
+        <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)' }}>
+          Source EOD {data.source.source_as_of_max ?? 'unknown'} · {data.source.eligible_event_universe} eligible historical events
+        </div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={async () => {
+              await navigator.clipboard.writeText(data.snapshot_id);
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1200);
+            }}
+            style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+          >
+            <Copy size={13} /> {copied ? 'Copied' : 'Copy cohort ID'}
+          </button>
+          <a href={csvHref} style={{ ...controlStyle(), display: 'inline-flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}>
+            <Download size={13} /> CSV
+          </a>
+        </div>
+      </section>
+
+      <section className="qv-m-2col" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 12, marginTop: 8 }}>
+        <Metric label="Median implied" value={pct(data.summary.medianImplied)} detail="Median decision-eligible pre-event straddle move" />
+        <Metric label="Median realized" value={pct(data.summary.medianRealized)} detail="Median absolute close-to-close earnings reaction" />
+        <Metric label="Outside implied" value={pct(data.summary.outsideRate)} detail="Share of realized moves larger than the priced move" />
+        <Metric label="Median ratio" value={ratio(data.summary.medianRatio)} detail={`IQR ${ratio(data.summary.ratioP25)} – ${ratio(data.summary.ratioP75)}`} />
+      </section>
+
+      <section style={{ marginTop: 14 }}>
+        <CalibrationScatter
+          events={data.chart.events}
+          populationCount={data.chart.population_count}
+          sampleCount={data.chart.sample_count}
+          sampling={data.chart.sampling}
+        />
+      </section>
+
+      <section style={{ marginTop: 18, border: '1px solid var(--line)', borderRadius: 14, overflow: 'hidden' }}>
+        <div style={{ padding: '14px 16px', background: 'var(--bg-2)', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline' }}>
+          <div>
+            <div className="mono" style={{ fontSize: 9.5, letterSpacing: '0.15em', textTransform: 'uppercase', color: 'var(--brand-blue-1)', fontWeight: 700 }}>Event evidence</div>
+            <div style={{ marginTop: 4, fontSize: 12, color: 'var(--ink-3)' }}>Only rows with point-in-time eligible option evidence are included.</div>
+          </div>
+          <div className="mono" style={{ fontSize: 10, color: 'var(--ink-4)', whiteSpace: 'nowrap' }}>{data.returned_count} shown</div>
+        </div>
+        <EventEvidence events={data.events} mobile={mobile} />
+      </section>
+
+      <section style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', fontSize: 11, color: 'var(--ink-4)', lineHeight: 1.5 }}>
+        <span>Snapshot <span className="mono">{data.snapshot_id.slice(0, 24)}…</span></span>
+        <span>Decision scope: {data.decision_scope} · live trading eligible: {String(data.live_trading_eligible)}</span>
+      </section>
+    </>
   );
 }
