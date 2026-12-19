@@ -1,6 +1,21 @@
 'use client';
 
 import { AlertTriangle } from 'lucide-react';
+import { finiteDisplayForecast } from '@/lib/displayForecast';
+import type { ExpectedMove } from './symbolPageTypes';
+
+export function scenarioInputs(em: ExpectedMove, currentSpot: number) {
+  if (!em.expiration || (em.earnings_date && em.expiration < em.earnings_date)) return null;
+  if (em.forecast_frozen && (!em.earnings_date || !em.as_of_date || em.as_of_date >= em.earnings_date)) {
+    return null;
+  }
+  const spot = finiteDisplayForecast(em.forecast_frozen ? em.spot_price : currentSpot);
+  const strike = finiteDisplayForecast(em.atm_strike);
+  const premium = finiteDisplayForecast(em.straddle_abs);
+  const expectedMovePct = finiteDisplayForecast(em.straddle_pct);
+  if (!spot || !strike || !premium || !expectedMovePct) return null;
+  return { spot, strike, premium, expectedMovePct };
+}
 
 export type ScenarioRow = {
   multiplier: number;
@@ -44,11 +59,6 @@ export function buildScenarioRows(
       pnlPerContract: pnlPerShare * 100,
     };
   });
-}
-
-function money(value: number): string {
-  const sign = value < 0 ? '-' : '';
-  return `${sign}$${Math.abs(value).toFixed(0)}`;
 }
 
 export default function ScenarioRiskPanel({
@@ -132,7 +142,9 @@ export default function ScenarioRiskPanel({
 
       <div style={{ display: 'grid', gap: 7 }}>
         {rows.map((row) => {
-          const width = Math.max(
+          const dollars = Math.abs(row.pnlPerContract).toFixed(0);
+          const flat = dollars === '0';
+          const width = flat ? 0 : Math.max(
             3,
             (Math.abs(row.pnlPerContract) / maxAbsPnl) * 50,
           );
@@ -194,13 +206,13 @@ export default function ScenarioRiskPanel({
               <span
                 className="mono tnum"
                 style={{
-                  color: positive ? 'var(--up)' : 'var(--down)',
+                  color: flat ? 'var(--ink-3)' : positive ? 'var(--up)' : 'var(--down)',
                   fontSize: 12,
                   textAlign: 'right',
                   fontWeight: 600,
                 }}
               >
-                {money(row.pnlPerContract)}
+                {!flat && !positive ? '-' : ''}${dollars}
               </span>
             </div>
           );

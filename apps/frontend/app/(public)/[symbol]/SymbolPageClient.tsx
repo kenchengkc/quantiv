@@ -34,7 +34,7 @@ import {
 } from './SymbolPageHeader';
 import { buildTermRows, TermFan } from './ForecastPanels';
 import { buildHistorySeries, GreeksPanel, HistoryBlock, medianAbsoluteHistoryMove, priorHistoricalForecastWindow } from './HistoryRiskPanels';
-import ScenarioRiskPanel from './ScenarioRiskPanel';
+import ScenarioRiskPanel, { scenarioInputs } from './ScenarioRiskPanel';
 import ResearchSnapshotRibbon from './ResearchSnapshotRibbon';
 import ResearchAvailability from './ResearchAvailability';
 import RESEARCH_NOTES from '../../../../../config/symbol_research_notes.json';
@@ -672,7 +672,7 @@ export default function SymbolPage({
         ? (liveForSymbol?.changePct ?? 0)
         : 0;
 
-  const straddlePct = finiteDisplayForecast(em?.straddle_pct) ?? 0;
+  const scenario = em ? scenarioInputs(em, spot) : null;
   const earningsTiming = timingText(
     publishedEvent ? (researchTiming ?? publishedEvent.timing) : em?.timing ?? data.next_earnings_timing,
   );
@@ -931,16 +931,10 @@ export default function SymbolPage({
         </Reveal>
       )}
 
-      {em && termRows.length > 0 && spot > 0 && straddlePct > 0 && (
+      {scenario && (
         <Reveal delay={195}>
           <div style={{ marginTop: 18 }}>
-            <ScenarioRiskPanel
-              spot={spot}
-              strike={(termRows.find((row) => row.isEarnings) ?? termRows[0]).strike}
-              premium={(termRows.find((row) => row.isEarnings) ?? termRows[0]).straddle}
-              expectedMovePct={straddlePct}
-              modelMovePct={activePredictionPct}
-            />
+            <ScenarioRiskPanel {...scenario} modelMovePct={activePredictionPct} />
           </div>
         </Reveal>
       )}

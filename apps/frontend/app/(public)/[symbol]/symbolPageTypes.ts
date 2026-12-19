@@ -20,6 +20,8 @@ export interface Straddle {
 
 export interface ExpectedMove extends DisplayForecastFields {
   earnings_date?: string;
+  as_of_date?: string | null;
+  spot_price?: number | null;
   expiration?: string | null;
   dte?: number | null;
   lead_time_days?: number | null;
