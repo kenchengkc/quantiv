@@ -86,40 +86,19 @@ def test_score_week_events_prioritizes_today_and_tomorrow():
 
 
 def test_cached_previous_close_only_uses_recent_rest_quotes():
-    now_ms = 1_800_000
-    assert (
-        cached_previous_close(
-            '{"at": 1200000, "transport": "rest", "tick": {"previousClose": 295.19}}',
-            now_ms=now_ms,
-            session_date="2026-05-26",
-        )
-        == 295.19
-    )
-    assert (
-        cached_previous_close(
-            '{"at": 1200000, "transport": "rest", "sessionDate": "2026-05-22", "tick": {"previousClose": 252.8}}',
-            now_ms=now_ms,
-            session_date="2026-05-26",
-        )
-        is None
-    )
-    assert (
-        cached_previous_close(
-            '{"at": 1200000, "transport": "websocket", "tick": {"previousClose": 252.8}}',
-            now_ms=now_ms,
-            session_date="2026-05-26",
-        )
-        is None
-    )
-    stale_ms = now_ms - (PREVIOUS_CLOSE_CACHE_MAX_AGE_S + 1) * 1000
-    assert (
-        cached_previous_close(
-            f'{{"at": {stale_ms}, "transport": "rest", "tick": {{"previousClose": 295.19}}}}',
-            now_ms=now_ms,
-            session_date="2026-05-26",
-        )
-        is None
-    )
+    now_ms = int(datetime.fromisoformat("2026-05-26T10:00:00-04:00").timestamp() * 1000)
+    tick = {"previousClose": 295.19, "quoteUpdatedAt": now_ms - 60_000}
+    entry = {"at": now_ms, "sessionDate": "2026-05-26", "transport": "rest", "tick": tick}
+
+    def read(**updates):
+        return cached_previous_close(json.dumps(entry | updates), now_ms=now_ms, session_date="2026-05-26")
+
+    assert read() == 295.19
+    assert read(sessionDate="2026-05-22") is None
+    assert read(transport="websocket") is None
+    assert read(at=now_ms - (PREVIOUS_CLOSE_CACHE_MAX_AGE_S + 1) * 1000) is None
+    assert read(tick={"previousClose": 295.19}) is None
+    assert read(tick=tick | {"quoteUpdatedAt": now_ms - 86_400_000}) is None
 
 
 def test_previous_close_session_reset_clears_stale_values():
@@ -221,7 +200,7 @@ async def test_missing_previous_closes_retry_without_starving_rest_rotation(monk
         symbol = params["symbol"]
         requests.append(symbol)
         pc = 108 if len(requests) > 6 else {"ZERO": 0, "MISSING": None}.get(symbol, 108)
-        return httpx.Response(200, json={"c": 110, "pc": pc})
+        return httpx.Response(200, json={"c": 110, "pc": pc, "t": int(datetime.now().timestamp())})
 
     async def pace(seconds):
         nonlocal now
@@ -313,9 +292,34 @@ async def test_cursor_checkpoint_requires_lease_and_is_owner_guarded():
 
 
 @pytest.mark.asyncio
+async def test_prior_session_quote_cannot_seed_a_fresh_trade(monkeypatch):
+    worker = _worker(batch_writes=True)
+    worker.lease_event.set()
+    monkeypatch.setattr("workers.quote_worker.et_parts", lambda: (0, "2026-12-21", 571))
+    friday = int(datetime.fromisoformat("2026-12-18T16:00:00-05:00").timestamp())
+    monday = int(datetime.fromisoformat("2026-12-21T09:31:00-05:00").timestamp())
+    monkeypatch.setattr(worker.http, "get", AsyncMock(side_effect=[
+        httpx.Response(200, json={"c": 110, "pc": 100, "d": 10, "dp": 10, "t": friday}),
+        httpx.Response(200, json={"c": 108, "pc": 110, "t": monday}),
+    ]))
+    trade = json.dumps({"type": "trade", "data": [{"s": "TEST", "p": 108, "t": monday * 1000}]})
+    try:
+        assert await worker.fetch_quote("TEST") is None
+        assert "TEST" not in worker.state.previous_close
+        await worker.handle_ws_message(trade)
+        assert json.loads(worker.pending_quotes["quote:TEST"])["tick"]["changePct"] is None
+        await worker.fetch_quote("TEST")
+        await worker.handle_ws_message(trade)
+        assert json.loads(worker.pending_quotes["quote:TEST"])["tick"]["changePct"] == pytest.approx(-2 / 110)
+    finally:
+        await _close_test_worker(worker)
+
+
+@pytest.mark.asyncio
 async def test_provider_time_stays_with_the_price_across_cache_writes(monkeypatch):
     worker = _worker(batch_writes=True)
     worker.lease_event.set()
+    monkeypatch.setattr("workers.quote_worker.et_parts", lambda: (3, "2026-05-28", 540))
     try:
         response = httpx.Response(200, json={"c": 100, "pc": 99, "t": 1779973200})
         monkeypatch.setattr(worker.http, "get", AsyncMock(return_value=response))

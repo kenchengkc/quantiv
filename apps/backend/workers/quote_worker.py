@@ -376,11 +376,20 @@ def score_week_events(
         scores[symbol] = scores.get(symbol, 0.0) + weight + bonus
 
 
+def quote_in_session(timestamp_ms: object, session_date: str) -> bool:
+    if not isinstance(timestamp_ms, int) or timestamp_ms <= 0:
+        return False
+    try:
+        return datetime.fromtimestamp(timestamp_ms / 1000, ET).date().isoformat() == session_date
+    except (OverflowError, OSError, ValueError):
+        return False
+
+
 def cached_previous_close(
     raw: str | bytes | None,
     *,
     now_ms: int,
-    session_date: str | None = None,
+    session_date: str,
 ) -> float | None:
     if not raw:
         return None
@@ -403,7 +412,7 @@ def cached_previous_close(
     if now_ms - int(at_ms) > PREVIOUS_CLOSE_CACHE_MAX_AGE_S * 1000:
         return None
     tick = entry.get("tick")
-    if not isinstance(tick, dict):
+    if not isinstance(tick, dict) or not quote_in_session(tick.get("quoteUpdatedAt"), session_date):
         return None
     pc = tick.get("previousClose")
     return float(pc) if isinstance(pc, (int, float)) and pc > 0 else None
@@ -798,25 +807,26 @@ class QuoteWorker:
         price = body.get("c")
         if not isinstance(price, (int, float)) or price <= 0:
             return None
+        # During warm-up a provider can still return the last session's quote.
+        timestamp = body.get("t")
+        updated_at = timestamp * 1000 if isinstance(timestamp, int) and timestamp > 0 else None
+        if not quote_in_session(updated_at, et_parts()[1]):
+            return None
         previous_close = body.get("pc")
         if isinstance(previous_close, (int, float)) and previous_close > 0:
             self.state.previous_close[symbol] = float(previous_close)
         else:
             previous_close = None
-        change = body.get("d") if isinstance(body.get("d"), (int, float)) else None
-        change_pct_raw = (
-            body.get("dp") if isinstance(body.get("dp"), (int, float)) else None
-        )
-        # REST reports seconds. WebSocket trades already use milliseconds.
-        timestamp = body.get("t")
+        change = body.get("d")
+        change_pct_raw = body.get("dp")
         return {
             "symbol": symbol,
             "price": float(price),
-            "quoteUpdatedAt": timestamp * 1000 if isinstance(timestamp, int) and timestamp > 0 else None,
+            "quoteUpdatedAt": updated_at,
             "previousClose": float(previous_close) if previous_close else None,
-            "change": float(change) if change is not None else None,
+            "change": float(change) if isinstance(change, (int, float)) else None,
             "changePct": float(change_pct_raw) / 100
-            if change_pct_raw is not None
+            if isinstance(change_pct_raw, (int, float))
             else None,
         }
 
