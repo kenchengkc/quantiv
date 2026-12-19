@@ -42,6 +42,21 @@ def test_missing_options_does_not_erase_independent_history_and_fundamentals():
     assert past['implied'] is None
 
 
+def test_snapshot_day_history_pairs_the_realized_move_with_pre_report_options():
+    day = date(2026, 2, 5)
+    with sparse_symbol_connection() as conn:
+        conn.execute("UPDATE earnings_events SET timing='bmo' WHERE earnings_dt = ?", [day])
+        conn.execute("INSERT INTO v_ohlcv VALUES ('HUBG', '2026-02-04', 32)")
+        conn.execute("""INSERT INTO v_eligible_straddles
+            (ticker, as_of_date, expiry_date, dte, atm_strike, straddle_mid, straddle_pct)
+            VALUES ('HUBG', '2026-02-04', '2026-02-05', 1, 32, 2.56, .08)""")
+        detail = build_symbol_detail(conn, "HUBG", day, None)
+    row = next(row for row in detail["earnings_history"] if row["date"] == day.isoformat())
+    assert row["actual"] == pytest.approx(.25)
+    assert row["implied"] == pytest.approx(.08)
+    assert row["implied_as_of"] == "2026-02-04"
+
+
 def test_valid_event_forecast_survives_missing_current_options():
     with sparse_symbol_connection() as conn:
         detail = build_symbol_detail(conn, 'HUBG', date(2026, 9, 21), date(2026, 10, 28), {

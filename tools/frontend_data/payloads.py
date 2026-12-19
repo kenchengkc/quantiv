@@ -87,13 +87,13 @@ _FYE_MONTHS = load_fiscal_year_ends()
 
 
 def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, dict]:
-    """Select the latest eligible pre-event ATM straddle for recent earnings."""
+    """Select pre-event ATM straddles for reports through the cutoff date."""
     rows = conn.execute(
         """
         WITH recent_events AS (
             SELECT ticker, earnings_dt, timing
             FROM earnings_events
-            WHERE ticker = ? AND earnings_dt < ?
+            WHERE ticker = ? AND earnings_dt <= ?
             ORDER BY earnings_dt DESC
             LIMIT 12
         )
@@ -339,9 +339,7 @@ def enrich_reported_event_forecasts(
             continue
 
         if ticker not in evidence_cache:
-            evidence_cache[ticker] = _historical_option_evidence(
-                conn, ticker, today + timedelta(days=1)
-            )
+            evidence_cache[ticker] = _historical_option_evidence(conn, ticker, today)
         fields = _reported_forecast_fields(
             ticker,
             earnings_date,

@@ -69,7 +69,7 @@ def test_historical_evidence_respects_bmo_and_amc_observation_cutoffs() -> None:
             """
         )
 
-        evidence = _historical_option_evidence(conn, "ACME", date(2026, 6, 1))
+        evidence = _historical_option_evidence(conn, "ACME", date(2026, 5, 10))
     finally:
         conn.close()
 
