@@ -2,6 +2,7 @@ import type { CohortSummary } from './researchCohort';
 
 export type ComparablePayload = {
   expected_move?: {
+    earnings_date?: string | null;
     straddle_pct?: number | null;
     timing?: string | null;
   } | null;
@@ -11,6 +12,7 @@ export type ComparablePayload = {
 export type ComparableTiming = 'all' | 'bmo' | 'amc';
 
 export type ComparableResearchDefinition = {
+  earningsDate: string;
   href: string;
   queryString: string;
   currentImplied: number;
@@ -48,6 +50,11 @@ export function buildComparableResearchDefinition(
 ): ComparableResearchDefinition | null {
   if (!payload || typeof payload !== 'object') return null;
   const research = payload as ComparablePayload;
+  const earningsDate = research.expected_move?.earnings_date;
+  // Generic options expiries can have a straddle price without a report.
+  if (typeof earningsDate !== 'string' || new Date(earningsDate).toJSON()?.slice(0, 10) !== earningsDate) {
+    return null;
+  }
   const implied = research.expected_move?.straddle_pct;
   if (typeof implied !== 'number' || !Number.isFinite(implied) || implied <= 0) {
     return null;
@@ -69,6 +76,7 @@ export function buildComparableResearchDefinition(
   const queryString = params.toString();
 
   return {
+    earningsDate,
     href: `/research?${queryString}`,
     queryString,
     currentImplied: implied,

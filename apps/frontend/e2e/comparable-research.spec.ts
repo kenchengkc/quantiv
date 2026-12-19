@@ -8,11 +8,12 @@ function currentComparableEvent() {
     if (!filename.endsWith('.json')) continue;
     const payload = JSON.parse(readFileSync(join(directory, filename), 'utf8'));
     const implied = payload.expected_move?.straddle_pct;
+    const date = payload.expected_move?.earnings_date;
     const timing = payload.expected_move?.timing ?? payload.next_earnings_timing;
     const session = ['after_market_close', 'amc'].includes(timing) ? 'amc'
       : ['before_market_open', 'bmo'].includes(timing) ? 'bmo' : null;
-    if (typeof implied === 'number' && Number.isFinite(implied) && implied > 0 && session) {
-      return { symbol: filename.slice(0, -5), implied, session };
+    if (date && typeof implied === 'number' && Number.isFinite(implied) && implied > 0 && session) {
+      return { symbol: filename.slice(0, -5), date, implied, session };
     }
   }
   throw new Error('Published symbol corpus has no positive implied move with a known session');
@@ -38,6 +39,14 @@ test('ticker research links into a comparable historical cohort', async ({ page 
   expect(query.get('maxImplied')).toBe(String(Number((event.implied * 1.25).toFixed(6))));
   expect(query.get('sort')).toBe('ratio');
 
+  const basis = page.getByLabel('Comparison criteria');
+  await expect(basis).toBeVisible();
+  await expect(basis.locator('time')).toHaveAttribute('datetime', event.date);
+  await expect(basis).toContainText(`${(event.implied * 100).toFixed(1)}% implied`);
+  for (const key of ['minImplied', 'maxImplied']) {
+    await expect(basis).toContainText(`${Number((Number(query.get(key)) * 100).toFixed(4))}%`);
+  }
+
   const calibration = page.getByLabel('Comparable historical calibration summary');
   await expect(calibration).toBeVisible();
   await expect(calibration).toContainText('events across');
@@ -50,4 +59,16 @@ test('ticker research links into a comparable historical cohort', async ({ page 
   await expect(page.getByLabel('Session')).toHaveValue(event.session);
   await expect(page.getByLabel('Sort')).toHaveValue('ratio');
   await expect(page.getByText('Calibration map')).toBeVisible();
+});
+
+test('a corrected report session invalidates the comparable cohort', async ({ page }) => {
+  const event = currentComparableEvent();
+  const timing = event.session === 'bmo' ? 'after_market_close' : 'before_market_open';
+  await page.route('**/calendar-reference.json', (route) => route.fulfill({ json: {
+    events: [{ ticker: event.symbol, earnings_date: event.date, timing }],
+  } }));
+  await page.goto(`/${event.symbol}`);
+  await expect(page.getByText(event.session === 'bmo' ? /· After close$/ : /· Before open$/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /comparable history/i })).toHaveCount(0);
+  await expect(page.getByLabel('Comparable historical calibration summary')).toHaveCount(0);
 });

@@ -633,6 +633,9 @@ export default function SymbolPage({
   }
 
   const em = researchTiming !== null ? data.expected_move : undefined;
+  const comparableHistory = calendarReady && em && comparableContext?.earningsDate === earningsDate
+    ? <ComparableHistoryLink context={comparableContext} />
+    : null;
   const historySeries = buildHistorySeries(data.earnings_history);
   const comparisonHistory = priorHistoricalForecastWindow(historySeries, earningsDate);
   const historicalMedianMovePct =
@@ -835,14 +838,12 @@ export default function SymbolPage({
               key={symbol}
               history={historySeries}
               symbol={symbol}
-              relatedResearch={comparableContext ? <ComparableHistoryLink context={comparableContext} /> : null}
+              relatedResearch={comparableHistory}
             />
           </div>
         </Reveal>
-      ) : comparableContext ? (
-        <Reveal style={{ marginTop: 18 }}>
-          <ComparableHistoryLink context={comparableContext} />
-        </Reveal>
+      ) : comparableHistory ? (
+        <Reveal style={{ marginTop: 18 }}>{comparableHistory}</Reveal>
       ) : null}
 
       {data.provider_enrichment && (

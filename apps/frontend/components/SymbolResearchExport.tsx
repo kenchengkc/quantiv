@@ -36,23 +36,37 @@ const actionStyle = {
   whiteSpace: 'nowrap' as const,
 };
 
+const reportDate = new Intl.DateTimeFormat('en-US', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+
+function filterPct(value: number) {
+  return `${Number((value * 100).toFixed(4))}%`;
+}
+
 export function ComparableHistoryLink({ context }: { context: ComparableResearchContext }) {
-  const summary = context.summary;
-  const contextTitle = summary
-    ? `${summary.events} eligible historical events across ${summary.symbols} symbols. Median realized move ${pct(summary.medianRealized, 1)}; median realized/implied ${ratio(summary.medianRatio)}; ${pct(summary.outsideRate)} exceeded the priced move. Same report session when known and a ±25% band around the current ${pct(context.currentImplied, 1)} straddle-implied move.`
-    : 'Open historical events with a similar pre-earnings implied-move regime and report session';
+  const { earningsDate, currentImplied, minImplied, maxImplied, timing, summary } = context;
+  const session = { amc: 'After close', bmo: 'Before open', all: 'All sessions' }[timing];
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px' }}>
-      <Link href={context.href} style={actionStyle} title={contextTitle}>
+    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px', fontSize: 12, lineHeight: 1.6 }}>
+      <Link href={context.href} style={actionStyle}>
         <History size={11} aria-hidden />
         Comparable history
       </Link>
+      <div
+        role="group"
+        aria-label="Comparison criteria"
+        style={{ display: 'flex', flexWrap: 'wrap', columnGap: 14, color: 'var(--ink-2)' }}
+      >
+        <span><time dateTime={earningsDate}>{reportDate.format(new Date(earningsDate))}</time> report · {pct(currentImplied, 1)} implied</span>
+        <span>{session} · <span style={{ whiteSpace: 'nowrap' }}>{filterPct(minImplied)}–{filterPct(maxImplied)} range</span></span>
+      </div>
       {summary && summary.events > 0 && (
         <span
-          title={contextTitle}
           aria-label="Comparable historical calibration summary"
-          style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.6 }}
+          title={`Median realized move ${pct(summary.medianRealized, 1)}`}
+          style={{ color: 'var(--ink-3)' }}
         >
           {summary.events} events across {summary.symbols} symbols · {ratio(summary.medianRatio)} median realized/implied ·{' '}
           {pct(summary.outsideRate)} outside implied
