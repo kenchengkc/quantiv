@@ -3,6 +3,7 @@ from datetime import date
 import duckdb
 import pytest
 
+from frontend_data.display_payloads import _symbol_history
 from frontend_data.payloads import build_screener_payload, build_symbol_detail, build_week_events
 from frontend_data.realized_moves import enrich_realized_moves_from_ohlcv, reaction_label_lookup
 
@@ -26,6 +27,42 @@ def sparse_symbol_connection():
         ('HUBG', '2026-02-05', 40), ('HUBG', '2026-02-06', 36),
         ('HUBG', '2026-09-21', 31.68)''')
     return conn
+
+
+@pytest.mark.parametrize(("ticker", "reports", "expected"), [
+    ("NKE", [("2026-10-01", 2027, "Q1", .7), ("2026-12-17", 2027, "Q2", .5)],
+     [("2026-12-17", "Q2 27"), ("2026-10-01", "Q1 27")]),
+    ("CALM", [("2026-07-22", 2026, "Q4", .7), ("2026-09-30", 2027, "Q1", None)],
+     [("2026-09-30", "Q1 27"), ("2026-07-22", "Q4 26")]),
+    ("AAPL", [("2026-04-30", 2026, "Q2", .7), ("2026-07-30", 2026, "Q2", .5)],
+     [("2026-07-30", "Q3 26"), ("2026-04-30", "Q2 26")]),
+    ("NKE", [("2026-10-01", 2027, "Q1", .7), ("2026-10-07", 2027, "Q1", None)],
+     [("2026-10-01", "Q1 27")]),
+    ("MSFT", [("2026-10-27", None, None, None), ("2026-10-28", None, None, None)],
+     [("2026-10-28", "Q1 27")]),
+    ("MSFT", [("2026-01-28", 2026, "Q1", .7), ("2026-04-29", 2026, "Q2", .5)],
+     [("2026-04-29", "Q3 26"), ("2026-01-28", "Q2 26")]),
+])
+def test_history_preserves_distinct_reports_and_collapses_revisions(ticker, reports, expected):
+    cutoff = date(2026, 12, 18)
+    with sparse_symbol_connection() as conn:
+        conn.executemany("""INSERT INTO earnings_events
+            (ticker, earnings_dt, fiscal_year, fiscal_q, eps_actual, timing, source)
+            VALUES (?, ?, ?, ?, ?, 'amc', 'finnhub')""", [(ticker, *row) for row in reports])
+        detail = build_symbol_detail(conn, ticker, cutoff, None)
+        fallback = _symbol_history(conn, ticker, as_of_date=cutoff)
+    for history in (detail["earnings_history"], fallback):
+        assert [(row["date"], row["q"]) for row in history] == expected
+        for row in history:
+            assert row["q"] == f'{row["fiscal_q"]} {row["fiscal_year"] % 100:02d}'
+
+
+def test_latest_revision_wins_over_an_older_vendor_estimate():
+    with sparse_symbol_connection() as conn:
+        conn.execute("""INSERT INTO earnings_events (ticker, earnings_dt, source) VALUES
+            ('ULTA', '2026-11-19', 'finnhub_calendar'), ('ULTA', '2026-12-03', 'reconciled')""")
+        history = _symbol_history(conn, "ULTA", as_of_date=date(2026, 12, 18))
+    assert [row["date"] for row in history] == ["2026-12-03"]
 
 
 def test_missing_options_does_not_erase_independent_history_and_fundamentals():

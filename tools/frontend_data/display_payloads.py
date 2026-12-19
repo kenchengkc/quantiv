@@ -11,18 +11,12 @@ from typing import Any
 
 import duckdb
 
-from fiscal_calendar import (
-    load_fiscal_year_ends,
-    load_fiscal_year_naming,
-    reporting_fiscal_period,
-    reporting_quarter_label,
-)
-
 from .display_forecast import (
     DisplayForecastError,
     eod_spot,
     resolve_upcoming_display_forecast,
 )
+from .history import history_reports
 from .realized_moves import reaction_label_lookup
 from .shared import jsonable
 
@@ -56,10 +50,6 @@ FALLBACK_REASONS = {
     "insufficient_ticker_history",
     "options_held",
 }
-
-_FY_NAMING = load_fiscal_year_naming()
-_FYE_MONTHS = load_fiscal_year_ends()
-
 
 def _finite_positive(value: Any) -> float | None:
     if isinstance(value, bool):
@@ -457,76 +447,29 @@ def _symbol_history(
     as_of_date: date,
 ) -> list[dict[str, Any]]:
     try:
-        rows = conn.execute(
-            """
-            SELECT earnings_dt, timing, fiscal_year, fiscal_q,
-                   eps_actual, eps_estimate, revenue_actual, revenue_estimate, source
-            FROM earnings_events
-            WHERE ticker = ?
-            ORDER BY earnings_dt DESC
-            LIMIT 20
-            """,
-            [ticker],
-        ).fetchall()
+        rows = history_reports(conn, ticker)
     except duckdb.Error:
         return []
 
     labels = reaction_label_lookup(
         conn,
-        [(ticker, row[0], row[1]) for row in rows],
+        [(ticker, row.day, row.timing) for row in rows],
         as_of_date=as_of_date,
     )
-    best: dict[tuple[int, str], tuple[tuple[int, date], dict[str, Any]]] = {}
-    for (
-        earnings_dt,
-        timing,
-        _fiscal_year,
-        _fiscal_q,
-        eps_actual,
-        eps_estimate,
-        revenue_actual,
-        revenue_estimate,
-        source,
-    ) in rows:
-        label = labels.get((ticker, earnings_dt))
+    history = []
+    for report in rows:
+        label = labels.get((ticker, report.day))
         if label is not None and not math.isfinite(label.signed_realized_move_pct):
             label = None
-        fiscal_year, fiscal_q = reporting_fiscal_period(
-            ticker,
-            earnings_dt,
-            fiscal_year_ends=_FYE_MONTHS,
-            naming=_FY_NAMING,
-        )
-        item = {
-            "date": earnings_dt.isoformat(),
-            "timing": label.timing if label is not None else timing or "unknown",
-            "q": reporting_quarter_label(
-                ticker,
-                earnings_dt,
-                fiscal_year_ends=_FYE_MONTHS,
-                naming=_FY_NAMING,
-            ),
-            "fiscal_year": fiscal_year,
-            "fiscal_q": fiscal_q,
+        history.append({
+            **report.fields(),
+            "timing": label.timing if label is not None else report.timing or "unknown",
             "actual": jsonable(label.signed_realized_move_pct) if label is not None else None,
             "realized_target_protocol": label.target_protocol if label is not None else None,
             "realized_label_source": label.label_source if label is not None else None,
             "implied": None,
-            "eps_actual": jsonable(eps_actual),
-            "eps_estimate": jsonable(eps_estimate),
-            "revenue_actual": jsonable(revenue_actual),
-            "revenue_estimate": jsonable(revenue_estimate),
-        }
-        key = (fiscal_year, fiscal_q)
-        source_priority = 1 if source and "finnhub" in str(source).lower() else 0
-        score = (source_priority, earnings_dt)
-        current = best.get(key)
-        if current is None or score > current[0]:
-            best[key] = (score, item)
-
-    history = [item[1] for item in best.values()]
-    history.sort(key=lambda item: item["date"], reverse=True)
-    return history[:12]
+        })
+    return history
 
 
 def ensure_symbol_display_detail(

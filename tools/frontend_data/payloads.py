@@ -9,17 +9,12 @@ from datetime import date, datetime, timedelta
 from statistics import median
 from pathlib import Path
 
-from fiscal_calendar import (
-    load_fiscal_year_ends,
-    load_fiscal_year_naming,
-    reporting_fiscal_period,
-    reporting_quarter_label,
-)
 from math_baseline import compute_em_math
 
 from .display_forecast import eod_spot
 from .forecast_artifacts import has_reported_actuals, ml_fields, provider_event_fields
 from .shared import WEEK_OFFSETS, jsonable
+from .history import Report, history_reports
 from .realized_moves import reaction_label_lookup, resolve_event_timing, timing_bucket
 try:
     from calendar_reference import corrected_calendar_events, forecast_session_matches, normalize_timing
@@ -78,12 +73,6 @@ def _surprise_pct(actual, estimate):
     if math.isnan(a) or math.isnan(e) or e == 0:
         return None
     return (a - e) / abs(e)
-
-
-# Fiscal metadata is normalized from the issuer calendar rather than the report
-# date's calendar quarter. Unknown tickers default to a December fiscal year.
-_FY_NAMING = load_fiscal_year_naming()
-_FYE_MONTHS = load_fiscal_year_ends()
 
 
 def _historical_option_evidence(conn, ticker: str, cutoff: date) -> dict[date, dict]:
@@ -357,32 +346,16 @@ def enrich_reported_event_forecasts(
     return changed
 
 
-def _history_row(d, timing, fiscal_year, fiscal_q, eps_actual, eps_estimate,
-                 rev_actual, rev_estimate, actual_move, symbol=None, source=None,
-                 option_evidence=None):
+def _history_row(report: Report, timing, actual_move, option_evidence):
     """Shape one realized earnings event with point-in-time options evidence."""
-    fy, fq = reporting_fiscal_period(
-        symbol,
-        d,
-        fiscal_year_ends=_FYE_MONTHS,
-        naming=_FY_NAMING,
-    )
     evidence = option_evidence or {}
     if not forecast_session_matches(evidence.get("timing"), timing):
         evidence = {}
     elif evidence and normalize_timing(timing) == "unknown":
         timing = normalize_timing(evidence.get("timing"))
     return {
-        "date": d.isoformat(),
+        **report.fields(),
         "timing": timing,
-        "q": reporting_quarter_label(
-            symbol,
-            d,
-            fiscal_year_ends=_FYE_MONTHS,
-            naming=_FY_NAMING,
-        ),
-        "fiscal_year": fy,
-        "fiscal_q": fq,
         # Signed close-to-close realized move (e.g. +0.034 = +3.4%).
         # NULL when OHLCV doesn't bracket the event.
         "actual": jsonable(actual_move),
@@ -395,43 +368,9 @@ def _history_row(d, timing, fiscal_year, fiscal_q, eps_actual, eps_estimate,
         "implied_straddle_abs": evidence.get("implied_straddle_abs"),
         "implied_atm_iv": evidence.get("implied_atm_iv"),
         "implied_quality_status": evidence.get("implied_quality_status"),
-        "eps_actual": jsonable(eps_actual),
-        "eps_estimate": jsonable(eps_estimate),
-        "eps_surprise_pct": jsonable(_surprise_pct(eps_actual, eps_estimate)),
-        "revenue_actual": jsonable(rev_actual),
-        "revenue_estimate": jsonable(rev_estimate),
-        "rev_surprise_pct": jsonable(_surprise_pct(rev_actual, rev_estimate)),
+        "eps_surprise_pct": jsonable(_surprise_pct(report.eps_actual, report.eps_estimate)),
+        "rev_surprise_pct": jsonable(_surprise_pct(report.revenue_actual, report.revenue_estimate)),
     }
-
-
-def _history_rows(history, ticker: str, historical_options: dict[date, dict]) -> list[dict]:
-    """Normalize fiscal periods and collapse duplicate source dates per quarter."""
-    best: dict[tuple[int, str], tuple[tuple[int, date], dict]] = {}
-    for d, t, fy, fq, epa, epe, rva, rve, actual, source in history:
-        row = _history_row(
-            d,
-            t,
-            fy,
-            fq,
-            epa,
-            epe,
-            rva,
-            rve,
-            actual,
-            symbol=ticker,
-            source=source,
-            option_evidence=historical_options.get(d),
-        )
-        key = (row["fiscal_year"], row["fiscal_q"])
-        source_priority = 1 if source and "finnhub" in str(source).lower() else 0
-        score = (source_priority, d)
-        current = best.get(key)
-        if current is None or score > current[0]:
-            best[key] = (score, row)
-
-    rows = [item[1] for item in best.values()]
-    rows.sort(key=lambda row: row["date"], reverse=True)
-    return rows[:12]
 
 
 def preserve_reported_ml_holds(
@@ -681,27 +620,25 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
         })
 
     # Preserve fundamentals even when an exact mature reaction cannot be verified.
-    history_rows = conn.execute(
-        """
-        SELECT earnings_dt, timing, fiscal_year, fiscal_q,
-               eps_actual, eps_estimate, revenue_actual, revenue_estimate, source
-        FROM earnings_events WHERE ticker = ?
-        ORDER BY earnings_dt DESC LIMIT 20
-        """, [ticker],
-    ).fetchall()
+    history_rows = history_reports(conn, ticker)
     reaction_labels = reaction_label_lookup(
-        conn, [(ticker, row[0], row[1]) for row in history_rows], as_of_date=as_of_date,
+        conn, [(ticker, row.day, row.timing) for row in history_rows], as_of_date=as_of_date,
         published={(ticker, earnings_dt.isoformat()): published_timing} if earnings_dt and published_timing else None,
     )
-    history = []
-    for day, timing, fy, fq, epa, epe, rva, rve, event_source in history_rows:
+    historical_options = _historical_option_evidence(conn, ticker, as_of_date)
+    earnings_history = []
+    for report in history_rows:
+        day, timing = report.day, report.timing
         label = reaction_labels.get((ticker, day))
         if day == earnings_dt and published_timing:
             timing = resolve_event_timing(timing, published_timing)
-        history.append((day, label.timing if label else timing, fy, fq, epa, epe, rva, rve,
-                        label.signed_realized_move_pct if label else None, event_source))
-
-    historical_options = _historical_option_evidence(conn, ticker, as_of_date)
+        row = _history_row(
+            report, label.timing if label else timing,
+            label.signed_realized_move_pct if label else None, historical_options.get(day),
+        )
+        row["realized_target_protocol"] = label.target_protocol if label else None
+        row["realized_label_source"] = label.label_source if label else None
+        earnings_history.append(row)
 
     # Use the closest post-earnings expiry as the headline expected move
     em = None
@@ -799,11 +736,6 @@ def build_symbol_detail(conn, ticker: str, as_of_date: date, earnings_dt: date |
         # v_volhist may not exist if volatility_history parquet hasn't been synced yet
         pass
 
-    earnings_history = _history_rows(history, ticker, historical_options)
-    for row in earnings_history:
-        label = reaction_labels.get((ticker, date.fromisoformat(row["date"])))
-        row["realized_target_protocol"] = label.target_protocol if label else None
-        row["realized_label_source"] = label.label_source if label else None
     provider_fields = provider_event_fields((provider_lookup or {}).get(ticker))
     return {
         "symbol": ticker,
