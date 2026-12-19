@@ -6,6 +6,7 @@ import { buildComparableResearchContext } from '@/lib/comparableResearch.server'
 import { companyName, stripLegalSuffix } from '@/lib/companyNames';
 import type { CalendarReference } from '@/lib/calendarReference';
 import { readPublicJson } from '@/lib/researchSnapshot.server';
+import { readSymbolResearch } from '@/lib/legacyFiscalPeriod.server';
 import SymbolPageClient from './SymbolPageClient';
 
 type SymbolPageProps = {
@@ -29,16 +30,6 @@ function symbolPayloadPath(symbol: string): string | null {
     join(process.cwd(), 'public', 'symbols', `${symbol}.json`),
   ];
   return candidates.find((path) => existsSync(path)) ?? null;
-}
-
-function readSymbolPayload(symbol: string): unknown | null {
-  const path = symbolPayloadPath(symbol);
-  if (!path) return null;
-  try {
-    return JSON.parse(readFileSync(path, 'utf8')) as unknown;
-  } catch {
-    return null;
-  }
 }
 
 function readForecastEvidence(): unknown | null {
@@ -108,7 +99,7 @@ export default async function SymbolPage({ params }: SymbolPageProps) {
   const { symbol: rawSymbol } = await params;
   const symbol = normalizeSymbol(rawSymbol);
   if (!isKnownSymbol(symbol)) notFound();
-  const initialData = readSymbolPayload(symbol);
+  const initialData = readSymbolResearch(symbol);
   const comparableContext = buildComparableResearchContext(initialData);
   const calendar = readPublicJson<CalendarReference>('calendar-reference.json');
 

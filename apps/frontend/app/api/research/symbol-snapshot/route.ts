@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { readSymbolResearch } from '@/lib/legacyFiscalPeriod.server';
 import {
   csvCell,
   downloadHeaders,
@@ -9,11 +10,6 @@ import {
 export const runtime = 'nodejs';
 
 const SYMBOL_RE = /^[A-Z][A-Z0-9.-]{0,9}$/;
-
-type SymbolDetail = Record<string, unknown> & {
-  symbol: string;
-  as_of_date?: string | null;
-};
 
 type ForecastEvidence = {
   receipt_id?: string;
@@ -30,7 +26,7 @@ type ControlPlane = {
 
 function symbolCsv(
   id: string,
-  detail: SymbolDetail,
+  detail: Record<string, unknown>,
 ): string {
   const preferred = [
     'symbol',
@@ -60,7 +56,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Invalid symbol.' }, { status: 400 });
   }
 
-  const detail = readPublicJson<SymbolDetail>('symbols', `${symbol}.json`);
+  const detail = readSymbolResearch(symbol);
   if (!detail || detail.symbol?.toUpperCase() !== symbol) {
     return NextResponse.json(
       { error: `No validated research snapshot is available for ${symbol}.` },

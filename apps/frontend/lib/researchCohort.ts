@@ -8,6 +8,7 @@ export interface CohortEvent {
   ticker: string;
   date: string;
   timing: string;
+  fiscal_year?: number | null;
   fiscal_q: string | null;
   actual: number;
   realized_abs: number;

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { legacyFiscalPeriod } from '@/lib/legacyFiscalPeriod.server';
 import {
   applyCohortQuery,
   canonicalCohortQuery,
@@ -32,6 +33,7 @@ type HistoricalUniverse = {
     completeness?: 'source_level' | 'display_limited';
     as_of_date?: string | null;
     source_revision?: string | null;
+    transformation_version?: string;
     symbol_payloads?: number;
     as_of_min?: string | null;
     as_of_max?: string | null;
@@ -170,7 +172,10 @@ export async function GET(request: Request) {
     );
   }
 
-  const allMatching = applyCohortQuery(universeEvents, {
+  const reports = isSourceLevel && universe.source?.transformation_version === 'source-level-v1'
+    ? universeEvents.map((event) => ({ ...event, ...legacyFiscalPeriod(event) }))
+    : universeEvents;
+  const allMatching = applyCohortQuery(reports, {
     ...query,
     limit: Math.max(1, universeEvents.length),
   });

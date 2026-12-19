@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import duckdb
 import pytest
 
+from frontend_data.history import history_reports
 from frontend_data.research_history import build_historical_event_universe
 
 
@@ -108,6 +109,23 @@ def _event(
         post_date = event_date if timing == "before_market_open" else event_date + timedelta(days=1)
     conn.execute("INSERT INTO v_ohlcv VALUES (?, ?, ?)", [pre_date, ticker, pre_price])
     conn.execute("INSERT INTO v_ohlcv VALUES (?, ?, ?)", [post_date, ticker, post_price])
+
+
+@pytest.mark.parametrize(("ticker", "day", "year", "quarter", "expected"), [
+    ("AAPL", date(2026, 4, 30), 2026, "Q2", (2026, "Q2")),
+    ("AAPL", date(2026, 7, 30), 2026, "Q2", (2026, "Q3")),
+    ("MSFT", date(2026, 10, 28), None, None, (2027, "Q1")),
+    ("TEST", date(2026, 1, 15), 2026, "Q1", (2025, "Q4")),
+    ("TEST", date(2026, 1, 15), 2026, " q3 ", (2026, "Q3")),
+])
+def test_research_and_ticker_use_the_same_period(ticker, day, year, quarter, expected):
+    with duckdb.connect() as conn:
+        _tables(conn)
+        _event(conn, ticker, day)
+        conn.execute("UPDATE earnings_events SET fiscal_year = ?, fiscal_q = ?", [year, quarter])
+        report, = history_reports(conn, ticker)
+        event, = build_historical_event_universe(conn, date(2026, 12, 1))["events"]
+        assert (event["fiscal_year"], event["fiscal_q"]) == (report.year, report.quarter) == expected
 
 
 def test_source_universe_keeps_thirteenth_event_independent_of_ticker_display_limit() -> None:

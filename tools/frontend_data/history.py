@@ -15,6 +15,23 @@ _FY_NAMING = load_fiscal_year_naming()
 _FYE_MONTHS = load_fiscal_year_ends()
 
 
+def _source_period(day: date, year: int | None, quarter: str | None) -> tuple[int, str] | None:
+    quarter = (quarter or "").strip().upper()
+    if not year or quarter not in {"Q1", "Q2", "Q3", "Q4"}:
+        return None
+    # Several feeds fill missing fiscal fields with the announcement quarter.
+    if (year, quarter) == (day.year, f"Q{(day.month - 1) // 3 + 1}"):
+        return None
+    return year, quarter
+
+
+def historical_period(ticker: str, day: date, year: int | None, quarter: str | None) -> tuple[int, str]:
+    supplied = _source_period(day, year, quarter)
+    if supplied and ticker not in _FYE_MONTHS:
+        return supplied
+    return reporting_fiscal_period(ticker, day, _FYE_MONTHS, _FY_NAMING)
+
+
 class Report(NamedTuple):
     day: date
     timing: str | None
@@ -40,12 +57,7 @@ class Report(NamedTuple):
 
     @property
     def source_period(self):
-        if not self.year or self.quarter not in {"Q1", "Q2", "Q3", "Q4"}:
-            return None
-        # Several feeds fill missing fiscal fields with the announcement quarter.
-        if (self.year, self.quarter) == (self.day.year, f"Q{(self.day.month - 1) // 3 + 1}"):
-            return None
-        return self.year, self.quarter
+        return _source_period(self.day, self.year, self.quarter)
 
     @property
     def priority(self):
@@ -56,7 +68,7 @@ class Report(NamedTuple):
 def history_reports(conn, ticker: str) -> list[Report]:
     rows = conn.execute(
         """
-        SELECT earnings_dt, timing, fiscal_year, upper(trim(fiscal_q)),
+        SELECT earnings_dt, timing, fiscal_year, fiscal_q,
                eps_actual, eps_estimate, revenue_actual, revenue_estimate, source
         FROM earnings_events WHERE ticker = ?
         ORDER BY earnings_dt DESC LIMIT 20
@@ -78,8 +90,6 @@ def history_reports(conn, ticker: str) -> list[Report]:
 
     history = []
     for report in reports[:12]:
-        if ticker in _FYE_MONTHS or not report.source_period:
-            year, quarter = reporting_fiscal_period(ticker, report.day, _FYE_MONTHS, _FY_NAMING)
-            report = report._replace(year=year, quarter=quarter)
-        history.append(report)
+        year, quarter = historical_period(ticker, report.day, report.year, report.quarter)
+        history.append(report._replace(year=year, quarter=quarter))
     return history

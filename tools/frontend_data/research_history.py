@@ -18,10 +18,11 @@ from typing import Any
 
 from ml.corporate_actions import adjusted_post_price_sql, ensure_corporate_action_views
 
+from .history import historical_period
 from .shared import jsonable
 
 SCHEMA = "quantiv.historical-event-universe.v1"
-TRANSFORMATION_VERSION = "source-level-v1"
+TRANSFORMATION_VERSION = "source-level-v2"
 EVIDENCE_RULE = (
     "decision_eligible_eod pre-event straddle paired with timing-aware, "
     "corporate-action-normalized realized close-to-close move"
@@ -342,6 +343,7 @@ def build_historical_event_universe(
             continue
 
         realized_abs = abs(actual)
+        year, quarter = historical_period(ticker, earnings_dt, fiscal_year, fiscal_q)
         event_id = _sha256(f"{ticker}|{earnings_dt.isoformat()}".encode())
         events.append(
             {
@@ -351,8 +353,8 @@ def build_historical_event_universe(
                 "timing": str(research_timing or "unknown"),
                 "canonical_timing": str(canonical_timing or "unknown"),
                 "timing_source": str(timing_source or "unknown"),
-                "fiscal_year": int(fiscal_year) if fiscal_year is not None else None,
-                "fiscal_q": str(fiscal_q).upper() if fiscal_q else None,
+                "fiscal_year": year,
+                "fiscal_q": quarter,
                 "actual": jsonable(actual),
                 "realized_abs": jsonable(realized_abs),
                 "implied": jsonable(implied_value),
