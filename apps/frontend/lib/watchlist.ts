@@ -49,6 +49,7 @@ async function putReorder(symbols: string[]): Promise<string[]> {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ symbols }),
   });
+  if (res.status === 409) return fetchWatchlist();
   if (!res.ok) throw new Error(`PUT /api/watchlist/reorder ${res.status}`);
   const json = (await res.json()) as Payload;
   return json.symbols ?? [];
