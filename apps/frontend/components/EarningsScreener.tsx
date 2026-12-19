@@ -28,6 +28,8 @@ import {
   type ScreenerSortDir as SortDir,
 } from '@/lib/screenerResearch';
 
+const MIN_SPOT = 1;
+
 /** One row from weeks/*.json — aligned with tools/build_frontend_data week events */
 export interface ProviderEnrichment {
   short_interest?: {
@@ -1442,8 +1444,8 @@ export default function EarningsScreener() {
             />
             <input
               type="number"
-              min={1}
-              step={5}
+              min={MIN_SPOT}
+              step={1}
               value={minSpotRaw ?? '15'}
               onChange={(e) => {
                 const v = e.target.value;
@@ -2021,8 +2023,23 @@ export default function EarningsScreener() {
           );
         }
 
-        // STATE 2 · Empty result. No virtuoso, just a single-line note.
+        // STATE 2 · Check whether the price floor alone hid the search results.
         if (sorted.length === 0) {
+          const below = q && query.minSpot > MIN_SPOT
+            ? applyScreenerResearchQuery(events, { ...query, minSpot: MIN_SPOT }, today)
+            : [];
+          if (below.length) {
+            const matches = below.length === 1 ? below[0].ticker : `${below.length} matches`;
+            return (
+              <div style={{ padding: '48px 0', color: 'var(--ink-2)', fontSize: 13 }}>
+                <p role="status">Lower the minimum price to ${MIN_SPOT}.</p>
+                <button type="button" className="chip" style={{ marginTop: 12, minHeight: 40 }}
+                  onClick={() => setParam({ minSpot: String(MIN_SPOT) })}>
+                  Show {matches} below ${query.minSpot}
+                </button>
+              </div>
+            );
+          }
           return (
             <div style={{ padding: '48px 0', color: 'var(--ink-3)', fontSize: 13 }}>
               <p role="status">No rows match these filters.</p>
@@ -2131,7 +2148,7 @@ export default function EarningsScreener() {
           }}
         >
           <span className="mono">
-            {sorted.length} rows · Updated hourly
+            {sorted.length} {sorted.length === 1 ? 'row' : 'rows'} · Updated hourly
           </span>
           <span style={{ letterSpacing: '0.06em' }}>Quantiv Screener</span>
         </div>

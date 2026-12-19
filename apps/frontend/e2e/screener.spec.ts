@@ -96,6 +96,29 @@ async function serveSnapshot(page: Page) {
   ] } }));
 }
 
+test('a hidden price minimum can be lowered without losing the searched ticker or filters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.route('**/screener.json', route => route.fulfill({ json: { events: [
+    { ticker: 'ACI', earnings_date: '2099-01-08', timing: 'bmo', spot_price: 11 },
+    { ticker: 'ACIC', earnings_date: '2099-01-08', timing: 'amc', spot_price: 8 },
+  ] } }));
+  await page.route('**/api/stocks/batch-price?*', route => route.fulfill({ json: { data: [] } }));
+  await page.goto('/screener?q=ACI&timing=bmo&sort=date&dir=asc');
+  const show = page.getByRole('button', { name: 'Show ACI below $15' });
+  await expect(show).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filters', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  await show.click();
+  await expect(page.getByRole('link', { name: 'ACI', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Filter by ticker')).toHaveValue('ACI');
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+    q: 'ACI', timing: 'bmo', sort: 'date', dir: 'asc', minSpot: '1',
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  await page.goto('/screener?q=ACI&ml=1');
+  await expect(page.getByText(/No rows match/)).toBeVisible();
+  await expect(show).toHaveCount(0);
+});
+
 test('direct links with empty results finish loading and let the user clear filters', async ({ page }) => {
   await serveSnapshot(page);
   let requests = 0;
