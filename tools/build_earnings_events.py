@@ -315,10 +315,16 @@ def create_duckdb_views(conn: duckdb.DuckDBPyConnection, data_dir: Path):
     repo_root = str(Path(__file__).resolve().parent.parent)
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
+    from scripts.market_sessions import generated_us_market_holidays
     from scripts.setup_duckdb_from_parquet import setup_corporate_action_views
     from scripts.ticker_lifecycle_sql import market_data_history_filter_sql, volatility_history_values_sql
 
     history_filter = market_data_history_filter_sql()
+    holidays = sorted(generated_us_market_holidays())
+    if not holidays:
+        raise RuntimeError("canonical market session contract contains no holidays")
+    closed = ", ".join(f"DATE '{day}'" for day in holidays)
+    session_filter = f"isodow(date::DATE) <= 5 AND date::DATE NOT IN ({closed})"
 
     print("🦆 Creating DuckDB views...")
     setup_corporate_action_views(conn, data_dir)
@@ -397,7 +403,7 @@ def create_duckdb_views(conn: duckdb.DuckDBPyConnection, data_dir: Path):
                 END::VARCHAR AS quote_timestamp_precision,
                 '{market_data_mode}'::VARCHAR AS market_data_mode
             FROM {parquet_scan}
-            WHERE {history_filter}
+            WHERE ({history_filter}) AND {session_filter}
         )
         SELECT *
         FROM normalized
@@ -450,7 +456,7 @@ def create_duckdb_views(conn: duckdb.DuckDBPyConnection, data_dir: Path):
                 CAST(close AS DOUBLE) AS close,
                 CAST(volume AS BIGINT) AS volume
             FROM read_parquet('{ohlcv_glob}')
-            WHERE {history_filter}
+            WHERE ({history_filter}) AND {session_filter}
         """)
         print("✅ Created v_ohlcv view")
     else:

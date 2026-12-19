@@ -18,6 +18,7 @@ from typing import Any, Callable
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from calendar_reference import corrected_calendar_events, forecast_session_matches  # noqa: E402
+from market_sessions import generated_us_market_holidays, is_us_market_session  # noqa: E402
 
 PUBLIC = REPO_ROOT / "apps" / "frontend" / "public"
 SCHEMAS = REPO_ROOT / "schemas"
@@ -758,6 +759,20 @@ def _validate_retired_membership(source: dict[str, Any]) -> None:
         raise ContractError("combined corporate-action counts cannot be smaller than retired source rows")
 
 
+def _retained_legacy_history(path: Path, source: dict[str, Any]) -> bool:
+    # Only the byte-identical retained release can use the reader's legacy filter.
+    if source.get("transformation_version") not in {"source-level-v1", "source-level-v2"}:
+        return False
+    manifest = PUBLIC / "frontend-release-manifest.json"
+    if path != PUBLIC / "research-history.json" or not manifest.is_file():
+        return False
+    pointer = _read(PUBLIC.parent / "frontend-release.json")
+    if hashlib.sha256(manifest.read_bytes()).hexdigest() != pointer["manifest"]["sha256"]:
+        return False
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    return any(row["path"] == path.name and row["sha256"] == digest for row in _read(manifest)["files"])
+
+
 def validate_research_history(path: Path | None = None) -> None:
     path = path if path is not None else PUBLIC / "research-history.json"
     payload = _object(_read(path), str(path))
@@ -813,6 +828,8 @@ def validate_research_history(path: Path | None = None) -> None:
 
     seen: set[tuple[str, str]] = set()
     source_as_of = _date(source.get("as_of_date"), "research-history.source.as_of_date")
+    holidays = generated_us_market_holidays()
+    retained = _retained_legacy_history(path, source)
     for index, raw in enumerate(events):
         event = _object(raw, f"research-history.events[{index}]")
         _required(
@@ -852,6 +869,8 @@ def validate_research_history(path: Path | None = None) -> None:
             raise ContractError("historical option evidence bypassed decision-eligible quality")
 
         implied_as_of = _date(event["implied_as_of"], f"research-history.events[{index}].implied_as_of")
+        if not retained and not is_us_market_session(implied_as_of, holidays=holidays):
+            raise ContractError(f"{ticker} option observation on {implied_as_of} is outside a trading session")
         expiry = _date(event["implied_expiration"], f"research-history.events[{index}].implied_expiration")
         bucket = _timing_bucket(str(event["timing"]))
         if bucket == "amc":

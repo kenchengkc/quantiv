@@ -56,9 +56,12 @@ function nowParts(d: Date = new Date()): NowParts {
 }
 
 export function isTradingDayET(now: Date): boolean {
-  const { weekday, isoDate } = nowParts(now);
-  if (weekday === 'Sat' || weekday === 'Sun') return false;
-  return !NYSE_HOLIDAYS.has(isoDate);
+  return isTradingDate(etDateIso(now));
+}
+
+export function isTradingDate(isoDate: string): boolean {
+  const weekday = new Date(isoDate + 'T00:00:00Z').getUTCDay();
+  return weekday >= 1 && weekday <= 5 && !NYSE_HOLIDAYS.has(isoDate);
 }
 
 function regularCloseMinute(isoDate: string): number {

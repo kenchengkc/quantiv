@@ -529,6 +529,15 @@ def test_source_level_research_history_accepts_sealed_fixture(
     contracts.validate_research_history()
 
 
+@pytest.mark.parametrize("closed", ["2026-07-03", "2026-07-25"])
+def test_research_rejects_options_observed_on_closed_days(tmp_path, monkeypatch, closed):
+    payload = _source_level_history()
+    payload["events"][0]["implied_as_of"] = closed
+    _write_research_history(tmp_path / "public", _seal_source_level_history(payload), monkeypatch)
+    with pytest.raises(contracts.ContractError, match="option observation.*session"):
+        contracts.validate_research_history()
+
+
 def test_source_level_research_history_checks_event_arithmetic(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

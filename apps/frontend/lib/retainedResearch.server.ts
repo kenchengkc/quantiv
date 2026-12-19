@@ -1,6 +1,7 @@
 import { fye_month } from '../../../config/fiscal_year_end.json';
 import { offsets } from '../../../config/fiscal_year_naming.json';
 import { snapshotSpot, type SnapshotPrice } from './snapshotSpot';
+import { isTradingDate } from './marketHours';
 import type { CohortEvent } from './researchCohort';
 import { readPublicJson } from './researchSnapshot.server';
 
@@ -38,7 +39,12 @@ type SymbolResearch = Record<string, unknown> & SnapshotPrice & {
     em_iv_pct?: number | null;
     em_iv?: number | null;
   }>;
-  earnings_history?: Array<{ date: string; implied?: number | null; implied_as_of?: string | null; implied_straddle_abs?: number | null }>;
+  earnings_history?: Array<Record<string, unknown> & {
+    date: string;
+    implied?: number | null;
+    implied_as_of?: string | null;
+    implied_straddle_abs?: number | null;
+  }>;
 };
 
 // The retained release contains raw stock closes only on reaction-window dates.
@@ -59,10 +65,13 @@ function impliedMove(premium: number | null | undefined, spot: number | undefine
 }
 
 export function researchReports(events: CohortEvent[], version?: string): CohortEvent[] {
-  if (version !== 'source-level-v1' && version !== 'source-level-v2') return events;
+  if (version !== 'source-level-v1' && version !== 'source-level-v2') {
+    return events.filter((event) => isTradingDate(event.implied_as_of));
+  }
   const closes = stockCloses(events);
   const reports: CohortEvent[] = [];
   for (const event of events) {
+    if (!isTradingDate(event.implied_as_of)) continue;
     const spot = closes.get(`${event.ticker}:${event.implied_as_of}`);
     const implied = impliedMove(event.implied_straddle_abs, spot);
     if (implied == null) continue;
@@ -120,7 +129,17 @@ export function readSymbolResearch(symbol: string): SymbolResearch | null {
       const q = `${period.fiscal_q} ${String(period.fiscal_year).slice(-2)}`;
       Object.assign(report, period, { q });
     }
-    if (legacy && report.implied_as_of && report.implied_straddle_abs) {
+    if (report.implied_as_of && !isTradingDate(report.implied_as_of)) {
+      for (const key of Object.keys(report)) {
+        if (key === 'implied' || key.startsWith('implied_')) report[key] = null;
+      }
+      report.options_status = 'unavailable';
+      if (['options_math', 'options_indicative', 'straddle_implied'].includes(String(report.display_forecast_method))) {
+        report.display_forecast_pct = null;
+        report.display_forecast_method = null;
+        report.display_forecast_as_of = null;
+      }
+    } else if (legacy && report.implied_as_of && report.implied_straddle_abs) {
       const close = history?.closes.get(`${symbol}:${report.implied_as_of}`);
       report.implied = impliedMove(report.implied_straddle_abs, close);
     }

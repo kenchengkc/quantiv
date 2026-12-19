@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import duckdb
 
-from .realized_moves import reaction_label_lookup
+from .realized_moves import MARKET_HOLIDAYS, reaction_label_lookup
 from .shared import DATA_DIR, jsonable
 
 try:
@@ -695,6 +695,7 @@ def resolve_display_forecast(
         "available" if ml_pct is not None else _missing_ml_status(ml_forecast)
     )
 
+    options_available = options_available and as_of_date.weekday() < 5 and as_of_date not in MARKET_HOLIDAYS
     if not options_available:
         strict_options = None
     strict_iv = _finite_positive((strict_options or {}).get("em_baseline_iv"))

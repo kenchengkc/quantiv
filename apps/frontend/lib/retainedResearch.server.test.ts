@@ -20,10 +20,36 @@ it('uses the observation-day close and updates every dependent statistic', () =>
   expect(aaon.implied).toBe(0.185714);
 });
 
+it.each(['2024-02-19', '2024-02-18'])('rejects closed dates even with a matching price on %s', (day) => {
+  const event = { ...aaon, implied_as_of: day, realized_window: { ...aaon.realized_window!, pre_date: day } };
+  expect(researchReports([event], 'source-level-v1')).toEqual([]);
+  expect(researchReports([event], 'source-level-v3')).toEqual([]);
+});
+
 it('never borrows a later closing price for an earlier option observation', () => {
   const earlier = { ...aaon, implied_as_of: '2026-11-06' };
   expect(researchReports([earlier], 'source-level-v2')).toEqual([]);
   expect(researchReports([earlier], 'source-level-v3')).toEqual([earlier]);
+});
+
+it('removes holiday option evidence together while preserving independent results', async () => {
+  vi.resetModules();
+  const row = {
+    date: '2024-02-20', actual: 0.032285, implied: 0.045882, implied_as_of: '2024-02-19',
+    implied_quality_status: 'decision_eligible_eod', implied_atm_iv: 0.292,
+    display_forecast_method: 'options_math', display_forecast_pct: 0.050691,
+  };
+  vi.doMock('./researchSnapshot.server', () => ({
+    readPublicJson: (name: string) => name === 'symbols'
+      ? { earnings_history: [row, { ...row, display_forecast_method: 'ml' }] }
+      : { source, events: [] },
+  }));
+  const { readSymbolResearch } = await import('./retainedResearch.server');
+  expect(readSymbolResearch('WMT')?.earnings_history).toMatchObject([
+    { actual: 0.032285, implied: null, implied_quality_status: null, implied_atm_iv: null, display_forecast_pct: null },
+    { display_forecast_method: 'ml', display_forecast_pct: 0.050691 },
+  ]);
+  vi.doUnmock('./researchSnapshot.server');
 });
 
 it('recovers a retained ticker price using the same-day raw close, even without history', async () => {

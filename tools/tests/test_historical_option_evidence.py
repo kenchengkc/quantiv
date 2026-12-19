@@ -222,6 +222,40 @@ def test_straddle_and_snapshots_use_the_close_on_their_own_dates(tmp_path: Path)
     assert missing["straddle_features"][0]["em_straddle"] == 13
 
 
+def test_holiday_chain_with_a_bogus_close_uses_the_prior_session(tmp_path: Path):
+    friday, holiday, report = date(2024, 2, 16), date(2024, 2, 19), date(2024, 2, 20)
+    options = tmp_path / "parquet/options_chain/year=2024/month=02/quotes.parquet"
+    prices = tmp_path / "parquet/ohlcv/year=2024/month=02/prices.parquet"
+    for path in (options, prices):
+        path.parent.mkdir(parents=True)
+    pd.DataFrame([
+        {**_option("WMT", side, bid=bid, ask=bid + .2, delta=delta,
+                   expiration=date(2024, 3, 1), quote_timestamp=None), "date": day}
+        for day, bid in [(friday, 2.0), (holiday, 3.0)]
+        for side, delta in [("Call", .5), ("Put", -.5)]
+    ]).to_parquet(options, index=False)
+    pd.DataFrame([
+        dict(act_symbol="WMT", date=day, open=100, high=110, low=99, close=close, volume=100)
+        for day, close in [(friday, 100), (holiday, 105), (report, 106)]
+    ]).to_parquet(prices, index=False)
+
+    with duckdb.connect() as conn:
+        create_duckdb_views(conn, tmp_path)
+        conn.execute("""CREATE TABLE earnings_events AS
+            SELECT 'WMT' ticker, DATE '2024-02-20' earnings_dt, 'before_market_open' timing,
+                   'reported' timing_source, 2024 fiscal_year, 'Q4' fiscal_q, .2 eps_actual,
+                   .3 eps_estimate, 100 revenue_actual, 99 revenue_estimate, 'test' AS source""")
+        dates = conn.execute("SELECT as_of_date FROM v_eligible_straddles").fetchall()
+        ticker = _historical_option_evidence(conn, "WMT", report)[report]
+        research, = build_historical_event_universe(conn, date(2024, 2, 21))["events"]
+
+    assert dates == [(friday,)]
+    for evidence in (ticker, research):
+        assert evidence["implied_as_of"] == friday.isoformat()
+        assert evidence["implied_lead_days"] == 4
+        assert evidence["implied"] == .042
+
+
 def test_historical_evidence_reuses_cached_pairs_and_filters_unrelated_symbols(
     tmp_path: Path,
 ) -> None:
