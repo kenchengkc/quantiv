@@ -96,6 +96,11 @@
       "delisted_on": "2026-12-01",
       "source": "https://infomemo.theocc.com/infomemos?number=60311"
     },
+    "IRDM": {
+      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
+      "delisted_on": "2026-12-20",
+      "source": "auto: scripts/detect_delistings.py"
+    },
     "ITGR": {
       "reason": "An affiliate of KKR funds acquired Integer Holdings for $127.00 per share in cash. NYSE suspended trading on November 17.",
       "delisted_on": "2026-11-17",

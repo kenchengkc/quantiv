@@ -6,7 +6,7 @@
 // ADRs (TSM, HDB) can't dominate via log(mcap), high-flow penny semis
 // (AXTI, CLS) can't ride a small-base log(dv) gain into the top.
 // Filtered to v_earnings tickers; top 200 mapped to weights 76..100.
-// Last generated: 2026-12-19; market-cap coverage: 400/400.
+// Last generated: 2026-12-20; market-cap coverage: 400/400.
 
 export const POPULAR_WEIGHT: Record<string, number> = {
   "AAPL": 100,
@@ -289,8 +289,8 @@ export const POPULAR_WEIGHT: Record<string, number> = {
   "D": 83,
   "MET": 83,
   "A": 83,
-  "ADSK": 83,
   "OKTA": 83,
+  "ADSK": 83,
   "RKT": 83,
   "WDAY": 83,
   "VALE": 83,
