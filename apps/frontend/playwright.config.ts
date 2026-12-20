@@ -59,7 +59,7 @@ export default defineConfig({
   // of `undefined` lets Playwright auto-scale to N workers and produced
   // 8/9 spec failures under parallel runs.
   workers: 1,
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['github'], ['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',

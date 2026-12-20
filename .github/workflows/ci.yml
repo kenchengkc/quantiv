@@ -75,14 +75,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: apps/frontend
 
-      - run: npm run test:e2e --workspace=apps/frontend
+      - name: Run browser tests
         env:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.E2E_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.E2E_CLERK_SECRET_KEY }}
-          # E2E_USER_* are the credentials the Playwright globalSetup uses
-          # to mint a Clerk session. Set only if you actually run the
-          # signed-in specs (watchlist) in CI; public specs work without.
           E2E_CLERK_USER_EMAIL: ${{ secrets.E2E_CLERK_USER_EMAIL }}
+        run: |
+          # Forks may lack secrets. Main must exercise both signed-in pages.
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            : "${E2E_CLERK_USER_EMAIL:?Set E2E_CLERK_USER_EMAIL to a Clerk development test user}"
+          fi
+          npm run test:e2e --workspace=apps/frontend
 
       # Run the FCP budget against a production build. The regular browser
       # suite deliberately uses next dev, whose compilation work is not a
