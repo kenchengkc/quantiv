@@ -27,6 +27,16 @@ const CLERK_PUBLISHABLE_KEY =
   '';
 const CLERK_SECRET =
   process.env.CLERK_SECRET_KEY ?? process.env.E2E_CLERK_SECRET_KEY ?? '';
+const testEmail = process.env.E2E_CLERK_USER_EMAIL;
+
+if (testEmail) {
+  if (!/^[^@\s]+\+clerk_test@[^@\s]+$/.test(testEmail)) {
+    throw new Error('Set E2E_CLERK_USER_EMAIL to a dedicated +clerk_test address.');
+  }
+  if (!CLERK_PUBLISHABLE_KEY.startsWith('pk_test_') || !CLERK_SECRET.startsWith('sk_test_')) {
+    throw new Error('Signed-in Playwright tests require Clerk development keys.');
+  }
+}
 
 process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = CLERK_PUBLISHABLE_KEY;
 process.env.CLERK_SECRET_KEY = CLERK_SECRET;
