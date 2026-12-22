@@ -1,12 +1,21 @@
 # Quantiv
 
-Quantiv is a live earnings calendar that predicts **how far a U.S. stock might move in either direction**. It records forecasts before announcements and tests whether a model can beat simple estimates from options prices or past earnings moves.
+Quantiv is an end-to-end machine learning system for forecasting **the size of U.S. stock moves around earnings**. It powers a live earnings calendar and evaluates new models alongside the deployed model as companies report.
 
-[Open the calendar](https://usequantiv.com) · [Explore the Research Lab](https://usequantiv.com/research) · [Replay the benchmark](#replay-the-benchmark) · [Engineering decisions](#engineering-decisions)
+[Live calendar](https://usequantiv.com) · [Research Lab](https://usequantiv.com/research) · [Replay the benchmark](#replay-the-benchmark) · [Engineering decisions](#engineering-decisions)
 
-## How much does the model add?
+## From market data to production
 
-In an exploratory historical comparison of **130,236 forecasts across 7,592 earnings events**, Quantiv’s LightGBM models reduced mean absolute error by **17.70%** against simple forecasts. After calibrating those forecasts, the advantage fell to **4.62%**. The model predictions and outcomes stayed fixed.
+1. **Build point-in-time features.** DuckDB reads prices, options quotes and earnings history from Parquet. If the latest close is missing, the [feature pipeline](apps/ml/ml/causal_features.py) can use the prior trading session and [adjust the forecast horizon](docs/ML_FORECAST_COVERAGE.md) to match.
+2. **Estimate the move and its uncertainty.** [LightGBM models](apps/ml/model_trainer.py) predict the move and five percentiles at **25 forecast horizons**, from one to 25 calendar days ahead. [Validation](https://usequantiv.com/validation) measures both forecast error and how often actual moves fall inside the predicted ranges.
+3. **Test a candidate on future reports.** Quantiv freezes one candidate while weekly retraining continues. Daily monitoring records each model’s first prediction. [Promotion checks](docs/INDEPENDENT_MODEL_EVALUATION.md#prospective-promotion-evidence) compare forecasts for the same events, horizons and input dates and exclude backfilled predictions.
+4. **Publish a verified release.** The [publisher](scripts/frontend_release.py#L343-L391) reads the uploaded files back from Cloudflare R2 and verifies their contents before updating the [release ID in Git](apps/frontend/frontend-release.json).
+
+The [prospective study](#the-prospective-test) runs independently of promotion. It tests a preregistered hypothesis and publishes the outcome even if the model loses.
+
+## Historical benchmark
+
+In an exploratory replay of **130,236 matched forecasts across 7,592 earnings events**, Quantiv reduced mean absolute error by **17.70% against the original, uncalibrated benchmarks**. After calibration, the reduction was 4.62% on the same forecasts.
 
 The historical benchmark used the combined price of a near-the-money call and put divided by their strike when options qualified. Otherwise it used the median absolute move over up to four prior reports. For each benchmark and lead time, we [fitted one multiplier](scripts/research/earnings_archive.py#L15-L26) using outcomes available before March 26, 2026.
 
@@ -22,7 +31,7 @@ Errors are in percentage points. A 5% forecast against a 6% move misses by one p
 | No usable quotes | 97,363 | 5.881 | 5.612 | 5.303 | +0.309 (+0.190 to +0.405) |
 | **Combined** | **130,236** | **6.146** | **5.303** | **5.058** | **+0.245 (+0.144 to +0.339)** |
 
-With usable quotes, the interval includes zero. Without them, the model saved **0.309 percentage points** on average. The two groups differ in which events they cover. Isolating the value of options features would require retraining with and without them on identical events.
+Without usable options quotes, Quantiv reduced mean absolute error by **5.51% relative to the calibrated historical median**. This result spans 97,363 forecasts across all 25 lead times and motivated the one-day study below. With usable quotes, the interval includes zero. The groups cover different events, so isolating the value of options features would require retraining with and without them on identical events.
 
 **Limits of the October 2026 evaluation**
 
@@ -60,14 +69,14 @@ In the [Labor Day test case](scripts/tests/test_event_forecast_ledger.py#L39-L46
 | Failure to guard against | Design decision | Inspect |
 | --- | --- | --- |
 | A late forecast appears timely | The ledger checks when the model ran as well as the date on its inputs. A morning prediction misses the deadline for a before-open report that day. | [Ledger](scripts/event_forecast_ledger.py) · [Deadline tests](scripts/tests/test_event_forecast_ledger.py#L58-L72) |
-| A retrained model gets credit for outcomes it already saw | Weekly evaluation compares the candidate with the deployed model on matching events, lead times and input dates after training and selection. Promotion has its own accuracy, calibration and data quality checks. The study cannot trigger it. | [Evaluation code](apps/ml/ml/prospective_admission.py) · [Promotion policy](docs/INDEPENDENT_MODEL_EVALUATION.md#prospective-promotion-evidence) |
-| A partial upload breaks the calendar | The publisher reads the archive and manifest back from Cloudflare R2 before changing the release ID in Git. A retry can reuse a verified upload. | [Publisher](scripts/frontend_release.py#L343-L391) · [Corruption and retry tests](scripts/tests/test_frontend_publication_transfer.py#L167-L201) |
+| A retrained model gets credit for outcomes it already saw | Each evaluation snapshot must come after the data used to train and select both models. The candidate stays under evaluation if too few matched events qualify. | [Evaluation code](apps/ml/ml/prospective_admission.py) · [Admission tests](apps/ml/tests/test_prospective_admission.py#L112-L139) |
+| An upload succeeds but the Git update fails | A retry verifies the existing files and restores the release ID without uploading them again. A corrupt archive leaves the previous deployment selected. | [Corruption and retry tests](scripts/tests/test_frontend_publication_transfer.py#L167-L201) |
 
-### From market data to the website
+### Serving forecasts
 
-- **Training.** DuckDB reads Parquet market data. Quantiv trains separate [LightGBM models](apps/ml/model_trainer.py) for 1–25 calendar days to earnings. The point forecast minimizes absolute error. Five additional models per lead time estimate percentiles for prediction ranges.
-- **Serving.** Next.js on Vercel serves a [verified release](docs/runbooks/ARTIFACT_MATERIALIZATION.md). A quote worker shares prices through Redis. Readers can request a [new forecast](apps/backend/services/predict_service.py) from FastAPI on Railway using the latest stock price and saved inputs in Postgres. The options keep their original date.
-- **Inspection.** Compare companies in the [screener](https://usequantiv.com/screener), export a [research snapshot](docs/RESEARCH_SNAPSHOTS.md) or examine errors by lead time on the [validation page](https://usequantiv.com/validation).
+Next.js on Vercel serves a [verified release](docs/runbooks/ARTIFACT_MATERIALIZATION.md), so readers can still see published forecasts if live scoring goes offline. A quote worker shares prices through Redis. Readers can request a [new forecast](apps/backend/services/predict_service.py) from FastAPI on Railway using the latest stock price and saved inputs in Postgres. The options keep their original date.
+
+Compare companies in the [screener](https://usequantiv.com/screener) or export a [research snapshot](docs/RESEARCH_SNAPSHOTS.md) with an ID for the exact result.
 
 [System architecture](docs/ARCHITECTURE.md) · [Model controls](docs/MODEL_CONTROL_PLANE.md) · [Project documentation](docs/README.md)
 
