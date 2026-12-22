@@ -1,86 +1,92 @@
 # Quantiv
 
-Use Quantiv to look up earnings dates for U.S. stocks. Pick a company to see how much its stock moved after past reports and how much it might move after the next one. [Open the earnings calendar](https://usequantiv.com)
+Quantiv forecasts **how far a U.S. stock might move after earnings**. Pick a company on the calendar to compare the model’s estimate with options prices and previous reports. Once the company reports, compare the forecast recorded beforehand with the actual move.
+
+[Calendar](https://usequantiv.com) · [Screener](https://usequantiv.com/screener) · [Research Lab](https://usequantiv.com/research) · [Validation](https://usequantiv.com/validation) · [Watchlist](https://usequantiv.com/sign-in?redirect_url=%2Fwatchlist) · [Methodology](https://usequantiv.com/about)
 
 ## Can a simpler forecast close the gap?
 
-On 7,592 historical earnings events, Quantiv reduced mean absolute error by **17.70%** against the original benchmarks. After fitting one multiplier per benchmark and lead time on earlier data, the advantage fell to **4.62%**. The clearest remaining improvement was on forecasts without usable options quotes.
+In the October 2026 historical evaluation, Quantiv reduced mean absolute error by **17.70%** against the original benchmarks. Fitting one multiplier per benchmark and lead time on earlier data narrowed that advantage to **4.62%**.
 
-Replay the comparison from the repository root with Python 3.11. It runs offline using the standard library.
+The comparison covers **130,236 matched forecasts for 7,592 earnings events**. Each forecast counts once, so a report observed at several lead times contributes several rows. Errors below are in percentage points. A forecast of 5% against a move of 6% misses by one point.
+
+| Market data available | Forecasts | Calibrated benchmark error | Model error | 95% interval for error saved |
+| --- | ---: | ---: | ---: | ---: |
+| Usable options | 32,873 | 4.386 | 4.332 | −0.024 to +0.111 |
+| No usable options | 97,363 | 5.612 | 5.303 | +0.190 to +0.405 |
+| **Combined** | **130,236** | **5.303** | **5.058** | **+0.144 to +0.339** |
+
+The historical benchmark used the combined call and put price divided by the strike when options qualified, and the company’s historical median otherwise. We resampled whole earnings weeks to estimate uncertainty. With usable options, the interval includes zero. Without usable options, the model reduced error by **5.51%** against the calibrated median. That finding motivated a separate test on future reports.
+
+### Replay the historical comparison
+
+Run this from the repository root with Python 3.11. It works offline with the standard library and requires no accounts or market data downloads.
 
 ```bash
 python3 -m research.earnings_benchmark
 ```
 
-This exploratory analysis reuses the October 2026 test period. The command recomputes scores and uncertainty from aggregate errors. [Read the study, inspect the exclusions and verify the original archive](docs/PAIRED_BENCHMARKS.md).
+The command verifies published aggregate error totals and recomputes the scores and intervals. The analysis is **exploratory** because we chose calibration after seeing the original results. [Inspect the methodology, exclusions and archive verification](docs/PAIRED_BENCHMARKS.md).
 
-**Prospective test.** Can the same model beat the calibrated historical median one day before earnings when usable options are absent? We registered a single comparison for January–June 2027 and will publish the result even if the model loses or the sample is too small. [Study design](docs/research/optionless-t1/README.md) · [Results](docs/research/optionless-t1/results.md)
+### Test the hypothesis on future reports
 
-## What does a 5% forecast mean?
+Can a frozen model beat the calibrated historical median **one day before earnings without usable options**? We [registered the rules](docs/research/optionless-t1/README.md) before the January–June 2027 study window. The input snapshot, prediction and recording must all fall on the preceding calendar day in New York.
 
-For a stock trading at $100, a 5% forecast means a move of about $5, up or down. To see how past forecasts held up, visit the [validation page](https://usequantiv.com/validation).
+The first verified analysis on or after **July 15, 2027** will publish a [single result](docs/research/optionless-t1/results.md), including a loss, an inconclusive result or insufficient evidence. The study has no role in [production model promotion](docs/INDEPENDENT_MODEL_EVALUATION.md).
 
-The label beside each forecast tells you where the number came from. The calendar uses the first estimate available in this order.
+## Reading the calendar
 
-| Label | How it works |
+For a stock at \$100, a 5% forecast means a move of about \$5 in either direction. The [forecast label](tools/frontend_data/display_forecast.py) identifies the first eligible estimate available for that report.
+
+| Label | How Quantiv gets the estimate |
 | --- | --- |
-| ML forecast | A model estimates the size of the move from past earnings reactions, recent stock prices and, when available, options quotes. |
-| IV forecast | Multiply annual implied volatility (IV) from option prices by the square root of the time to expiration in years. At 40% IV with 7 calendar days to expiration, the estimate is `40% × √(7 / 365) ≈ 5.5%`. |
-| Straddle implied | Add the midpoint prices of a call and a put with the same strike and expiration. Divide by that strike, chosen near the stock price. A $3 call and a $2 put at a $100 strike imply a 5% move. |
-| Historical median | Take the middle value of the stock's recent earnings moves after counting gains and losses by size. |
+| ML forecast | A model uses past earnings reactions, recent price variation and options quotes when they qualify. |
+| IV forecast | Multiply annual implied volatility by the square root of the time to expiration in years. At 40% volatility with seven days left, `40% × √(7 / 365) ≈ 5.5%`. |
+| Straddle implied | Add the midpoint prices of a call and put with the same expiration and a strike near the stock price. Divide by the stock’s closing price on the observation date. A \$3 call and \$2 put on a \$100 stock imply 5%. |
+| Historical median | Take the median absolute move across the company’s two to four most recent eligible reports. |
+| Historical prior | When company history is insufficient, use the median absolute move across the broader set of stocks over the preceding 730 days. |
 
-Stock quotes can update during the day. The options estimates use end-of-day prices.
+The percentage beside the ticker can change while the forecast stays fixed. **LIVE** marks a fresh quote, **CLOSE** identifies a dated closing change and **AS OF** gives the observation time or date. **REALIZED** is the signed move across the earnings announcement. [Quote and reaction rules](apps/frontend/lib/earningsReaction.ts)
 
 ## How the model works
 
-**What counts as an earnings move?** Quantiv measures the change between the closing prices on either side of the announcement. For a report before the market opens, it uses the previous trading day's close and the report day's close. For an after-close report, it uses the report day's close and the next trading day's close. The calculation accounts for splits and cash dividends. The move as a percentage is `100 × abs(adjusted close after / close before − 1)`. A drop from $100 to $94 gives the model a 6% move to learn from. [Price calculation](apps/ml/ml/causal_features.py)
+**Measure the reaction.** For a before-open announcement, compare the previous trading day’s close with the announcement day’s close. For an after-close announcement, compare that day’s close with the next trading day’s close. Quantiv accounts for splits and cash dividends. A 6% drop and a 6% gain both give the model a target of 6%. [Price calculation](apps/ml/ml/causal_features.py)
 
-**How is it predicted?** Quantiv uses LightGBM, which builds a series of decision trees. Each new tree corrects errors in the estimate so far. It trains a separate model for each lead time using the median move over the last four reports, recent daily price swings and the price of an options straddle when quotes pass the quality checks. Monday's close for a Wednesday report uses the two-day model. If the latest close is missing, Quantiv can use one trading session earlier and keeps the actual price date. [Model inputs](apps/ml/ml/causal_features.py) · [Forecast timing](docs/ML_FORECAST_COVERAGE.md)
+**Match the lead time.** Quantiv trains a separate LightGBM model for each lead time from 1 to 25 calendar days. Monday’s close for a Wednesday report uses the two-day model. If the latest close is missing, Quantiv can use the preceding trading session and selects the model for the actual observation date. [Forecast timing](docs/ML_FORECAST_COVERAGE.md)
 
-**How is it tested?** The main model minimizes absolute error. A 5% forecast against a 6% move misses by one percentage point. Quantiv tests on later reports set aside from training and model selection. It compares average absolute error with the straddle estimate for stocks with usable options, or with the stock's historical median otherwise.
+**Check accuracy and uncertainty.** The point estimate minimizes absolute error. Five more models per lead time estimate the 10th, 25th, 50th, 75th and 90th percentiles. The validation checks measure how often actual moves fall inside the predicted ranges. For example, about half should land between the 25th and 75th percentiles. [Training code](apps/ml/model_trainer.py) · [Historical checks](apps/ml/ml/historical_admission.py)
 
-Five more models per lead time estimate the 10th, 25th, 50th, 75th and 90th percentiles. Quantiv checks how many actual moves land between each pair of bounds. About half should fall between the 25th and 75th percentiles, and about 80% between the 10th and 90th. [Training code](apps/ml/model_trainer.py) · [Historical tests](apps/ml/ml/historical_admission.py)
+**Evaluate a challenger.** Weekly retraining can produce a candidate while the current model keeps serving readers. Quantiv records both models’ first predictions, then compares them on matching reports, lead times and input dates once outcomes are available. Backfilled forecasts cannot count toward promotion. [Independent evaluation](docs/INDEPENDENT_MODEL_EVALUATION.md)
 
-## How the backend serves the site
+## How the site works
 
-| Request | What happens |
+| Request | Data path |
 | --- | --- |
-| Open the calendar or a ticker | Next.js on Vercel reads the JSON for that week or ticker. A daily GitHub Actions job builds those files ahead of time. It checks earnings dates, reads price and option data from Parquet files with DuckDB, and runs the models. Cloudflare R2 stores the datasets and model releases. |
-| Get current stock prices | A quote worker writes prices to Upstash Redis. The calendar requests several tickers at once from `/api/stocks/batch-price`, which reads the saved quotes. |
-| Recalculate a forecast with a new stock price | Vercel signs a request to `POST /api/ml/predict` on the Railway FastAPI service. The service reads the original model inputs from Neon Postgres, updates the fields that depend on the stock price and runs the verified model again. The options inputs keep their original date. |
+| Open the calendar or a ticker | A daily GitHub Actions job reads Parquet data with DuckDB and builds the forecasts ahead of time. Next.js on Vercel serves the [verified release](docs/runbooks/ARTIFACT_MATERIALIZATION.md) pinned in Git. The published estimates remain available if live scoring goes offline. |
+| Refresh stock quotes | A worker writes shared quotes to Upstash Redis. A [backup worker](apps/frontend/app/api/cron/refresh-prices/route.ts) can take over when the first worker’s lock expires. After hours, the [closing price refresh](apps/frontend/app/api/cron/refresh-broad/route.ts) uses the same weeks and reporting dates as the calendar. |
+| Recalculate with a new stock price | Vercel signs a request to the [FastAPI service](apps/backend/services/predict_service.py) on Railway. It reads the original inputs from Neon Postgres, updates the price-dependent fields and scores again. The options keep their original date. |
+| Export research | The [screener and ticker exports](docs/RESEARCH_SNAPSHOTS.md) include a snapshot ID so a reader can identify the exact result. The [Research Lab](docs/RESEARCH_LAB.md) lets you compare groups of historical reports. |
 
-[System architecture](docs/ARCHITECTURE.md) · [Prediction service](apps/backend/services/predict_service.py)
-
-### System design decisions
-
-- **Calculate forecasts before readers open the page.** Everyone looking at the same report starts with the same published estimate. If the prediction service goes down, the calendar can still show that estimate. The tradeoff is that a new closing price reaches the published forecast on the next successful refresh.
-- **Let one worker collect live quotes.** Readers share prices from Redis, so opening the calendar in ten browsers doesn't trigger ten requests to the market data provider. During regular trading hours, a backup can take over after the active worker's lock expires. If it can't confirm who holds the lock, it skips the update. Quotes can age during an outage. [Quote update rules](apps/frontend/app/api/cron/refresh-prices/route.ts)
-- **Keep the forecast made before the announcement.** Quantiv records when it made each prediction and how recent its inputs were. When a company reports, the actual move can be compared with the estimate a reader could have seen beforehand. A model run after the report can't rewrite that record. [Forecast history](scripts/event_forecast_ledger.py)
-- **Publish the calendar and ticker pages together.** The release job checks that both pages show the same forecast for a given report. It uploads the files to R2 before updating the release ID used for deployment. If a check or upload fails, that ID still points to the previous release. Keeping earlier versions also makes a rollback possible. [Release script](scripts/r2_push_frontend.sh)
-
-## Elsewhere on the site
-
-- Filter upcoming reports and compare companies in the [screener](https://usequantiv.com/screener).
-- See how often stocks moved more than option prices suggested in the [research lab](https://usequantiv.com/research).
-- Save the tickers you follow to [your watchlist](https://usequantiv.com/sign-in?redirect_url=%2Fwatchlist).
-- See how Quantiv calculates each number and where the data comes from in the [methodology guide](https://usequantiv.com/about).
+The [forecast ledger](scripts/event_forecast_ledger.py) preserves what Quantiv predicted before each report. The [release job](scripts/r2_push_frontend.sh) verifies the calendar and ticker data together and uploads them to Cloudflare R2 before updating the [release ID in Git](apps/frontend/frontend-release.json). A failed upload leaves the previous release in place.
 
 In October 2026, Quantiv had 120,000+ earnings records, 10,000+ searchable tickers and 150+ monthly active users.
 
+[System architecture](docs/ARCHITECTURE.md) · [Model controls](docs/MODEL_CONTROL_PLANE.md) · [Project documentation](docs/README.md)
+
 ## Run the site locally
 
-With Node.js 24 and a local rclone remote named `r2` configured for read access to the frontend release, run these commands from the repository root.
+For the full site, use Node.js 24, Python 3.11 and a local rclone remote named `r2` with read access to the frontend release. If you already have a downloaded release or local fixtures, follow the [offline setup](docs/runbooks/ARTIFACT_MATERIALIZATION.md).
+
+Create `config/.env.local` from [.env.example](.env.example) if it does not exist. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from a Clerk development instance. To persist watchlists, set `DATABASE_URL` to your Postgres connection string.
+
+From the repository root, install dependencies and start the site at [localhost:3000](http://localhost:3000).
 
 ```bash
 npm ci
 RCLONE_BIN=rclone npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The dev server restores the calendar and ticker data pinned by the checkout. For an offline session, you can verify a previously downloaded release or explicitly use local fixtures. [Artifact materialization](docs/runbooks/ARTIFACT_MATERIALIZATION.md)
-
-For sign-in, copy `.env.example` to `config/.env.local` and add your Clerk development keys. To save watchlists, set `DATABASE_URL` to your Postgres connection string. [Environment settings](.env.example)
-
-Run the frontend checks from the same directory.
+### Frontend checks
 
 ```bash
 npm run lint
@@ -88,9 +94,18 @@ npm run type-check
 npm run test --workspace=apps/frontend -- --run
 ```
 
+For browser tests, create `apps/frontend/.env.test.local` from the [test template](apps/frontend/.env.test.local.example). Use development keys and a dedicated user in that same Clerk instance with a `+clerk_test` email address. Set `E2E_CLERK_USER_EMAIL` to that address.
+
+```bash
+npm exec --workspace=apps/frontend -- playwright install chromium
+RCLONE_BIN=rclone npm run test:e2e --workspace=apps/frontend
+```
+
+Without the test email, local runs skip the signed-in watchlist and admin publication history tests. [CI on main](.github/workflows/ci.yml) requires the email and lists each browser test in the job log.
+
 ### Data and forecasts
 
-If you're working on the daily refresh or the models, install Python 3.11. On macOS or Linux, start in the repository root.
+For the [daily refresh](.github/workflows/data-refresh.yml) or model training, create a Python environment from the repository root.
 
 ```bash
 python3.11 -m venv .venv
@@ -101,19 +116,18 @@ python -m pip install --no-deps -e apps/ml
 
 On Windows, use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1` in PowerShell, then run the two install commands above.
 
-Once the input files are in `data/`, run `npm run data:views` and then `npm run data:frontend` to rebuild the site's JSON files. [Data setup](docs/R2_SETUP.md) · [Daily refresh steps](.github/workflows/data-refresh.yml)
+Once the [input files](docs/R2_SETUP.md) are in `data/`, run `npm run data:views` and then `npm run data:frontend` to rebuild the site’s JSON files.
 
 ## Code
 
 | Directory | Contents |
 | --- | --- |
-| [apps/frontend](apps/frontend/) | Next.js website, API routes and calendar data |
+| [apps/frontend](apps/frontend/) | Next.js website, API routes and browser tests |
 | [apps/ml](apps/ml/) | Forecast models, training code and tests |
-| [apps/backend](apps/backend/) | FastAPI service that recalculates forecasts with a newer stock price |
-| [scripts](scripts/README.md) | Scripts to fetch data, check it and run forecasts |
-| [tools](tools/README.md) | Tools that build the site's data files |
-
-For help deploying the site, checking a model or restoring an earlier version, see the [project docs](docs/README.md).
+| [apps/backend](apps/backend/) | FastAPI prediction service and quote worker |
+| [scripts/research](scripts/research/) | Benchmark replay, prospective evaluation and research experiments |
+| [scripts](scripts/README.md) | Data refresh, validation and publication |
+| [tools](tools/README.md) | Tools that build the site’s data files |
 
 [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [GPL v3.0 license](LICENSE)
 
