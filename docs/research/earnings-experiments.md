@@ -4,6 +4,8 @@
 
 These are exploratory comparisons on development data. The [October benchmark](../PAIRED_BENCHMARKS.md) and its 4.62% relative error reduction cover a different period and model. The [registered one-day study](optionless-t1/README.md) remains separate.
 
+A [separate peer reaction experiment](peer-reactions.md) tested whether recent moves of comparable companies add information to the existing model.
+
 ## Primary comparison
 
 The [tuned run](earnings-experiments-tuned.json) covered earnings from January 1 through March 24, 2026. All four methods scored the same **49,624 forecasts across 3,026 reports**. We excluded 814 forecasts with missing benchmarks. Lower mean absolute error (MAE) is better. A 5% forecast against a 7% move incurs two percentage points of error.

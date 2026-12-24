@@ -1,4 +1,4 @@
-"""Compare two independent point forecast changes on archived development rows only."""
+"""Compare independent point forecast changes on archived development rows only."""
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
@@ -16,6 +16,7 @@ from ml.training_split import chronological_train_val_split, half_life_weights, 
 from model_trainer import train_point_model, tune_hyperparameters
 from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
+from research.peer_reactions import peer_moves
 from research.walk_forward import feature_target_split
 
 EVENT = ["__symbol", "__earnings_date"]
@@ -96,11 +97,17 @@ def _predict(train, test, lead, *, tune, offsets=None):
 
 def _separate(lead, train, test, tune):
     offsets = calibrate(train, pd.concat([train, test]))
-    return pd.DataFrame({
+    scores = pd.DataFrame({
         "calibrated": offsets.loc[test.index],
         "reference": _predict(train, test, lead, tune=tune),
-        "residual": _predict(train, test, lead, tune=tune, offsets=offsets),
     })
+    if "__peer_move" in train:
+        # Only the candidate sees the feature. All __ sidecars are excluded by the trainer.
+        feature = {"__peer_move": "peer_move"}
+        scores["peers"] = _predict(train.rename(columns=feature), test.rename(columns=feature), lead, tune=tune)
+    else:
+        scores["residual"] = _predict(train, test, lead, tune=tune, offsets=offsets)
+    return scores
 
 
 def evaluate_window(frame, start, end, *, tune, pool):
@@ -112,25 +119,29 @@ def evaluate_window(frame, start, end, *, tune, pool):
         pool.submit(_separate, lead, group, test.loc[test.__lead == lead], tune)
         for lead, group in train.groupby("__lead")
     ]
-    pooled = _predict(
-        train.rename(columns={"__lead": "lead_days"}),
-        test.rename(columns={"__lead": "lead_days"}),
-        None, tune=tune,
-    )
+    if "__peer_move" not in frame:
+        pooled = _predict(
+            train.rename(columns={"__lead": "lead_days"}),
+            test.rename(columns={"__lead": "lead_days"}),
+            None, tune=tune,
+        )
     scores = pd.concat(job.result() for job in jobs)
     if not scores.index.sort_values().equals(test.index.sort_values()):
         raise ValueError("Per-lead forecasts do not cover the evaluation window exactly")
-    scores["pooled"] = pooled
-    scores = test[[*EVENT, "__lead", "__cohort", "target"]].join(scores, validate="one_to_one")
-    fixed = scores.__cohort == "strict_options"
-    for name in ("pooled", "residual"):
-        scores.loc[fixed, name] = scores.loc[fixed, "reference"]
-    return scores
+    fixed = test.__cohort == "strict_options"
+    if "__peer_move" in frame:
+        scores["supported"] = test.__peer_move.notna()
+        fixed |= test.__peer_move.isna()
+        scores.loc[fixed, "peers"] = scores.loc[fixed, "reference"]
+    else:
+        scores["pooled"] = pooled
+        for name in ("pooled", "residual"):
+            scores.loc[fixed, name] = scores.loc[fixed, "reference"]
+    return test[[*EVENT, "__lead", "__cohort", "target"]].join(scores, validate="one_to_one")
 
 
-def _intervals(errors, clusters, seed):
+def _intervals(savings, clusters, seed):
     """Resample paired error sums and row counts together, including repeated leads."""
-    savings = errors[["pooled", "residual"]].rsub(errors.reference, axis=0)
     grouped = savings.groupby(clusters)
     counts = grouped.size().to_numpy()
     totals = grouped.sum().to_numpy()
@@ -145,42 +156,51 @@ def _intervals(errors, clusters, seed):
     return {"clusters": len(counts), "saved_pp_95": dict(zip(savings.columns, bounds.T.tolist()))}
 
 
-def _metrics(errors):
-    mae = errors[["calibrated", *MODELS]].mean()
+def _metrics(errors, models):
+    mae = errors[["calibrated", *models]].mean()
     return {
         "matched": len(errors),
         "mae_pp": mae.to_dict(),
-        "gain_vs_calibrated_pct": (100 * (1 - mae[MODELS] / mae.calibrated)).to_dict(),
-        "saved_vs_reference_pp": {k: mae.reference - mae[k] for k in ("pooled", "residual")},
+        "gain_vs_calibrated_pct": (100 * (1 - mae[models] / mae.calibrated)).to_dict(),
+        "saved_vs_reference_pp": {k: mae.reference - mae[k] for k in models[1:]},
     }
 
 
 def summarize(scores):
-    if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[MODELS]).all().all():
+    models = ["reference", "peers"] if "peers" in scores else MODELS
+    if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[models]).all().all():
         raise ValueError("Duplicate or incomplete model forecasts")
     errors = scores.loc[scores.calibrated.notna()].copy()
-    for name in ["calibrated", *MODELS]:
+    for name in ["calibrated", *models]:
         errors[name] = 100 * (errors[name] - errors.target).abs()
-    events = errors.groupby(EVENT)[["calibrated", *MODELS]].mean()
-    return {
+    events = errors.groupby(EVENT)[["calibrated", *models]].mean()
+    savings = errors[models[1:]].rsub(errors.reference, axis=0)
+    report = {
         "available": len(scores), "excluded": len(scores) - len(errors), "events": len(events),
-        **_metrics(errors),
+        **_metrics(errors, models),
         "equal_event_mae_pp": events.mean().to_dict(),
-        "issuer": _intervals(errors, errors.__symbol, 17),
-        "week": _intervals(errors, errors.__earnings_date.dt.to_period("W-SUN"), 18),
-        "by_cohort": {k: _metrics(g) for k, g in errors.groupby("__cohort")},
-        "by_quarter": {str(k): _metrics(g) for k, g in errors.groupby(errors.__earnings_date.dt.to_period("Q"))},
-        "by_lead": {str(k): _metrics(g) for k, g in errors.groupby("__lead")},
+        "issuer": _intervals(savings, errors.__symbol, 17),
+        "week": _intervals(savings, errors.__earnings_date.dt.to_period("W-SUN"), 18),
+        "by_cohort": {k: _metrics(g, models) for k, g in errors.groupby("__cohort")},
+        "by_quarter": {str(k): _metrics(g, models) for k, g in errors.groupby(errors.__earnings_date.dt.to_period("Q"))},
+        "by_lead": {str(k): _metrics(g, models) for k, g in errors.groupby("__lead")},
     }
+    if "peers" in models:
+        optionless = errors.loc[errors.__cohort == "optionless"]
+        report["matched_optionless_with_peers"] = int(optionless.supported.sum())
+    return report
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="Local October receipt and development files")
     parser.add_argument("comparison", choices=["tuned", "stability"])
-    parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits alongside the pooled fit")
+    parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
+    parser.add_argument("--peers", action="store_true", help="Compare peer reactions alone against the reference")
     args = parser.parse_args()
     frame = load_development(args.archive)
+    if args.peers:
+        frame["__peer_move"] = peer_moves(frame)
     tune = args.comparison == "tuned"
     edges = (pd.DatetimeIndex(["2026-01-01", "2026-03-25"]) if tune
              else pd.date_range("2025-01-01", "2026-01-01", freq="QS"))
