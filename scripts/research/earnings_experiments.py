@@ -16,6 +16,7 @@ from ml.training_split import chronological_train_val_split, half_life_weights, 
 from model_trainer import train_point_model, tune_hyperparameters
 from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
+from research.industry_peers import classify, industry_moves, read_filings
 from research.peer_reactions import peer_moves
 from research.walk_forward import feature_target_split
 
@@ -131,6 +132,8 @@ def evaluate_window(frame, start, end, *, tune, pool):
     fixed = test.__cohort == "strict_options"
     if "__peer_move" in frame:
         scores["supported"] = test.__peer_move.notna()
+        if "__classified" in test:
+            scores["classified"] = test.__classified
         fixed |= test.__peer_move.isna()
         scores.loc[fixed, "peers"] = scores.loc[fixed, "reference"]
     else:
@@ -188,6 +191,11 @@ def summarize(scores):
     if "peers" in models:
         optionless = errors.loc[errors.__cohort == "optionless"]
         report["matched_optionless_with_peers"] = int(optionless.supported.sum())
+        if "classified" in optionless:
+            report["peer_definition"] = "sec_sic_4"
+            report["matched_optionless_classified"] = int(optionless.classified.sum())
+            supported = optionless.loc[optionless.supported]
+            report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
     return report
 
 
@@ -196,10 +204,16 @@ def main():
     parser.add_argument("archive", type=Path, help="Local October receipt and development files")
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
-    parser.add_argument("--peers", action="store_true", help="Compare peer reactions alone against the reference")
+    peer_group = parser.add_mutually_exclusive_group()
+    peer_group.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
+    peer_group.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
     args = parser.parse_args()
     frame = load_development(args.archive)
-    if args.peers:
+    if args.industry:
+        identities = classify(frame, *read_filings(args.industry))
+        frame["__classified"] = identities.sic.notna()
+        frame["__peer_move"] = industry_moves(frame, identities)
+    elif args.peers:
         frame["__peer_move"] = peer_moves(frame)
     tune = args.comparison == "tuned"
     edges = (pd.DatetimeIndex(["2026-01-01", "2026-03-25"]) if tune

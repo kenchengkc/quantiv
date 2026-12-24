@@ -31,7 +31,7 @@ The primary comparison had only 12 earnings weeks. These intervals condition on 
 
 ## When a peer becomes eligible
 
-The archive has no dated industry classifications. We matched tickers by trading characteristics. This experiment leaves the value of industry or supply-chain relationships open.
+The archive has no dated industry classifications. We matched tickers by trading characteristics. A [separate industry experiment](industry-peers.md) uses dated SEC filings to identify peers with the same industry code.
 
 For a forecast on a Friday, a company that reported after Thursday's close needs Friday's close to measure its reaction. That move becomes eligible on a later snapshot. A reaction already available on Thursday may contribute on Friday.
 

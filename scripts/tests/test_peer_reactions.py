@@ -64,7 +64,8 @@ def test_inconsistent_prices_or_cross_lead_reactions_fail_closed():
         peer_moves(rows)
 
 
-def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch):
+@pytest.mark.parametrize("industry", [False, True])
+def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch, industry):
     frame = pd.DataFrame([
         _report("A", -60, .04), _report("B", -55, .05), _report("C", 1, .02),
         _report("D", 4, .04), _report("E", 10, .05), _report("F", 18, .03),
@@ -72,6 +73,8 @@ def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch):
              __peer_move=[np.nan, .05, .03, np.nan, .06, .02])
     frame.loc[[0, 4], ["__cohort", "straddle_pct"]] = ["strict_options", .08]
     frame.loc[5, "hist_move_med_4q"] = np.nan
+    if industry:
+        frame["__classified"] = True
     calls = []
 
     def predict(train, test, lead, *, tune):
@@ -91,3 +94,9 @@ def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch):
     assert (report["matched"], report["excluded"], report["matched_optionless_with_peers"]) == (3, 1, 1)
     assert report["saved_vs_reference_pp"] == pytest.approx({"peers": 2 / 3})
     assert report["by_cohort"]["strict_options"]["saved_vs_reference_pp"]["peers"] == 0
+    if industry:
+        assert report["matched_optionless_classified"] == 2
+        assert report["supported_optionless"]["matched"] == 1
+        assert report["supported_optionless"]["saved_vs_reference_pp"]["peers"] == pytest.approx(2.)
+    else:
+        assert "matched_optionless_classified" not in report
