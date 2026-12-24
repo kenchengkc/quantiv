@@ -50,6 +50,8 @@ python3 -m research.earnings_benchmark --json
 
 The [replay](scripts/research/earnings_benchmark.py) checks the [published error totals](docs/research/earnings-2026-10.json) by week and lead time, then recomputes scores and intervals. The JSON output includes every multiplier and sample count. Rebuilding those totals from individual predictions requires the [original evaluation archive](docs/PAIRED_BENCHMARKS.md#what-the-replay-verifies).
 
+In [two separate development experiments](docs/research/earnings-experiments.md), sharing one model across lead times barely changed average error. Learning corrections to the calibrated baseline increased error in all four quarters of 2025. We kept the existing models.
+
 ## The prospective test
 
 Can a frozen model beat the calibrated historical median **one calendar day before earnings without usable options**?

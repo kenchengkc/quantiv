@@ -1,0 +1,199 @@
+"""Compare two independent point forecast changes on archived development rows only."""
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor
+import io
+import json
+from multiprocessing import get_context
+from pathlib import Path
+
+import lightgbm
+import numpy as np
+import optuna
+import pandas as pd
+
+from ml.training_split import chronological_train_val_split, half_life_weights, temporal_dates
+from model_trainer import train_point_model, tune_hyperparameters
+from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
+from research.earnings_benchmark import EVIDENCE, read_evidence
+from research.walk_forward import feature_target_split
+
+EVENT = ["__symbol", "__earnings_date"]
+LEADS = range(1, 26)
+MODELS = ["reference", "pooled", "residual"]
+
+
+def load_development(directory: Path) -> pd.DataFrame:
+    evidence = read_evidence(EVIDENCE)
+    receipt = json.loads(_checked_bytes(directory / "receipt.json", evidence["receipt_sha256"]))
+    hashes = {entry["path"]: entry["sha256"] for entry in receipt["evidence_files"]}
+    parts = []
+    for lead in LEADS:
+        name = f"development_T{lead}.parquet"
+        data = _checked_bytes(directory / name, hashes[name])
+        parts.append(pd.read_parquet(io.BytesIO(data)).assign(__lead=lead))
+
+    frame = pd.concat(parts, ignore_index=True)
+    frame["__earnings_date"] = pd.to_datetime(frame["__earnings_date"])
+    snapshots, labels, _ = temporal_dates(frame)
+    if not (labels < pd.Timestamp(evidence["cutoff"])).all():
+        raise ValueError("Development labels cross the archive boundary")
+    if not (frame.__earnings_date - snapshots).eq(pd.to_timedelta(frame.__lead, unit="D")).all():
+        raise ValueError("Lead time disagrees with the archived snapshot")
+    if frame.__symbol.isna().any() or frame.duplicated([*EVENT, "__lead"]).any():
+        raise ValueError("Missing or duplicate event identity within a lead")
+    if not frame.__cohort.isin(BASELINES).all() or not (np.isfinite(frame.target) & frame.target.ge(0)).all():
+        raise ValueError("Invalid development cohort or target")
+    frame["__snapshot_date"] = snapshots
+    frame["__label_available_at"] = labels
+    return frame.sort_values(["__earnings_date", "__symbol", "__lead"]).reset_index(drop=True)
+
+
+def calibrate(training: pd.DataFrame, rows: pd.DataFrame) -> pd.Series:
+    """Fit the two benchmark offsets using one lead's training labels only."""
+    offsets = pd.Series(np.nan, index=rows.index)
+    for cohort, column in BASELINES.items():
+        sample = training.loc[training.__cohort == cohort]
+        scale = fit_scale(sample[column].to_numpy(float), sample.target.to_numpy(float))
+        valid = (rows.__cohort == cohort) & rows[column].ge(0) & np.isfinite(rows[column])
+        offsets.loc[valid] = rows.loc[valid, column] * scale
+    return offsets
+
+
+def _weights(rows):
+    dates = rows.__earnings_date
+    return half_life_weights(dates, dates.max(), 0.5)
+
+
+def _predict(train, test, lead, *, tune, offsets=None):
+    """Fit an absolute move or a signed correction. Never clip a correction alone."""
+    inner, stop, _ = chronological_train_val_split(train, horizon_days=lead)
+    x, y, _ = feature_target_split(train)
+    x_test = test[x.columns]
+    y_select = y
+    if offsets is not None:
+        # The final fit may use the stop labels. Tree selection must not.
+        y_select = y - calibrate(inner, train).fillna(0)
+        y = y - offsets.loc[train.index].fillna(0)
+    selection = (
+        x.loc[inner.index], y_select.loc[inner.index],
+        x.loc[stop.index], y_select.loc[stop.index],
+    )
+    weights = _weights(inner)
+    params = tune_hyperparameters(*selection, lead, n_trials=30, sample_weight=weights) if tune else None
+    selected, _ = train_point_model(*selection, lead, sample_weight=weights, params=params)
+    recipe = selected.get_params()
+    recipe["n_estimators"] = selected.booster_.num_trees()
+    model = lightgbm.LGBMRegressor(**recipe)
+    model.fit(x, y, sample_weight=_weights(train))
+    predictions = pd.Series(model.predict(x_test), index=test.index)
+    if offsets is not None:
+        predictions += offsets.loc[test.index].fillna(0)
+    if not np.isfinite(predictions).all():
+        raise ValueError("Non-finite model forecast")
+    return predictions.clip(lower=0)
+
+
+def _separate(lead, train, test, tune):
+    offsets = calibrate(train, pd.concat([train, test]))
+    return pd.DataFrame({
+        "calibrated": offsets.loc[test.index],
+        "reference": _predict(train, test, lead, tune=tune),
+        "residual": _predict(train, test, lead, tune=tune, offsets=offsets),
+    })
+
+
+def evaluate_window(frame, start, end, *, tune, pool):
+    train = frame.loc[frame.__label_available_at < start - pd.Timedelta(days=max(LEADS))]
+    test = frame.loc[frame.__earnings_date.between(start, end, inclusive="left")]
+    if train.empty or test.empty or train.__label_available_at.max() >= test.__snapshot_date.min():
+        raise ValueError("Empty window or training labels exposed at evaluation")
+    jobs = [
+        pool.submit(_separate, lead, group, test.loc[test.__lead == lead], tune)
+        for lead, group in train.groupby("__lead")
+    ]
+    pooled = _predict(
+        train.rename(columns={"__lead": "lead_days"}),
+        test.rename(columns={"__lead": "lead_days"}),
+        None, tune=tune,
+    )
+    scores = pd.concat(job.result() for job in jobs)
+    if not scores.index.sort_values().equals(test.index.sort_values()):
+        raise ValueError("Per-lead forecasts do not cover the evaluation window exactly")
+    scores["pooled"] = pooled
+    scores = test[[*EVENT, "__lead", "__cohort", "target"]].join(scores, validate="one_to_one")
+    fixed = scores.__cohort == "strict_options"
+    for name in ("pooled", "residual"):
+        scores.loc[fixed, name] = scores.loc[fixed, "reference"]
+    return scores
+
+
+def _intervals(errors, clusters, seed):
+    """Resample paired error sums and row counts together, including repeated leads."""
+    savings = errors[["pooled", "residual"]].rsub(errors.reference, axis=0)
+    grouped = savings.groupby(clusters)
+    counts = grouped.size().to_numpy()
+    totals = grouped.sum().to_numpy()
+    if len(counts) < 2:
+        raise ValueError("At least two clusters required")
+    rng = np.random.default_rng(seed)
+    draws = []
+    for _ in range(50):
+        indices = rng.integers(len(counts), size=(100, len(counts)))
+        draws.append(totals[indices].sum(axis=1) / counts[indices].sum(axis=1)[:, None])
+    bounds = np.quantile(np.concatenate(draws), [0.025, 0.975], axis=0)
+    return {"clusters": len(counts), "saved_pp_95": dict(zip(savings.columns, bounds.T.tolist()))}
+
+
+def _metrics(errors):
+    mae = errors[["calibrated", *MODELS]].mean()
+    return {
+        "matched": len(errors),
+        "mae_pp": mae.to_dict(),
+        "gain_vs_calibrated_pct": (100 * (1 - mae[MODELS] / mae.calibrated)).to_dict(),
+        "saved_vs_reference_pp": {k: mae.reference - mae[k] for k in ("pooled", "residual")},
+    }
+
+
+def summarize(scores):
+    if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[MODELS]).all().all():
+        raise ValueError("Duplicate or incomplete model forecasts")
+    errors = scores.loc[scores.calibrated.notna()].copy()
+    for name in ["calibrated", *MODELS]:
+        errors[name] = 100 * (errors[name] - errors.target).abs()
+    events = errors.groupby(EVENT)[["calibrated", *MODELS]].mean()
+    return {
+        "available": len(scores), "excluded": len(scores) - len(errors), "events": len(events),
+        **_metrics(errors),
+        "equal_event_mae_pp": events.mean().to_dict(),
+        "issuer": _intervals(errors, errors.__symbol, 17),
+        "week": _intervals(errors, errors.__earnings_date.dt.to_period("W-SUN"), 18),
+        "by_cohort": {k: _metrics(g) for k, g in errors.groupby("__cohort")},
+        "by_quarter": {str(k): _metrics(g) for k, g in errors.groupby(errors.__earnings_date.dt.to_period("Q"))},
+        "by_lead": {str(k): _metrics(g) for k, g in errors.groupby("__lead")},
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path, help="Local October receipt and development files")
+    parser.add_argument("comparison", choices=["tuned", "stability"])
+    parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits alongside the pooled fit")
+    args = parser.parse_args()
+    frame = load_development(args.archive)
+    tune = args.comparison == "tuned"
+    edges = (pd.DatetimeIndex(["2026-01-01", "2026-03-25"]) if tune
+             else pd.date_range("2025-01-01", "2026-01-01", freq="QS"))
+    with ProcessPoolExecutor(max_workers=args.workers, mp_context=get_context("spawn")) as pool:
+        windows = [
+            evaluate_window(frame, start, end, tune=tune, pool=pool)
+            for start, end in zip(edges, edges[1:])
+        ]
+    print(json.dumps({
+        "comparison": args.comparison, "lightgbm": lightgbm.__version__, "optuna": optuna.__version__,
+        **summarize(pd.concat(windows, ignore_index=True)),
+    }, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
