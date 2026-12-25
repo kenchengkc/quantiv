@@ -203,6 +203,7 @@ def test_exhibit_comparison_is_paired_and_keeps_existing_predictions_outside_fla
     assert inputs == [set(), {"preliminary"}, {"with_exhibits"}]
     assert scores.preliminary.tolist() == pytest.approx([.05, .07, .07, .07, .07])
     assert scores.with_exhibits.tolist() == pytest.approx([.04, .04, .07, .07, .07])
+    assert scores.primary_first.tolist() == pytest.approx([.05, .04, .07, .07, .07])
     report = experiment.summarize(scores)
     assert report["matched"] == 5
     assert report["flagged_optionless_events"] == 1
@@ -211,6 +212,40 @@ def test_exhibit_comparison_is_paired_and_keeps_existing_predictions_outside_fla
     assert report["newly_flagged_optionless"]["saved_vs_primary_pp"] == pytest.approx(3.)
     assert report["saved_vs_primary_pp"] == pytest.approx(.8)
     assert "increment_vs_primary" in report["issuer"]["saved_pp_95"]
+    assert report["saved_vs_reference_pp"]["primary_first"] == pytest.approx(1.)
+    assert report["primary_first_vs_primary_pp"] == pytest.approx(.6)
+    assert report["primary_first_vs_exhibits_pp"] == pytest.approx(-.2)
+    assert report["newly_flagged_optionless"]["primary_first_vs_exhibits_pp"] == 0
+    assert report["supported_optionless"]["primary_first_vs_primary_pp"] == 0
+    for group in ("issuer", "week"):
+        intervals = report[group]["saved_pp_95"]
+        assert intervals["primary_first_vs_primary"][0] >= 0
+        assert intervals["primary_first_vs_exhibits"][1] <= 0
+
+    no_new = experiment.summarize(scores.loc[scores.supported | ~scores.expanded])
+    assert no_new["newly_flagged_optionless"] is None
+    assert no_new["primary_first_vs_primary_pp"] == 0
+    assert no_new["issuer"]["saved_pp_95"]["primary_first_vs_primary"] == [0, 0]
+
+
+def test_primary_first_routes_each_snapshot_without_using_other_leads(monkeypatch):
+    dates = pd.to_datetime(["2024-01-01"] * 3 + ["2025-01-10"] * 4)
+    frame = pd.DataFrame({
+        "__earnings_date": dates, "__symbol": list("AAABBCB"), "__lead": [1, 2, 3, 2, 1, 1, 3],
+        "__label_available_at": dates, "__cohort": ["optionless"] * 5 + ["strict_options", "optionless"],
+        "__preliminary": [0., 0., 0., 0., 1., 1., np.nan], "__with_exhibits": [0., 0., 0., 1., 1., 1., np.nan],
+        "target": .04,
+    })
+    frame["__snapshot_date"] = frame.__earnings_date - pd.to_timedelta(frame.__lead, unit="D")
+
+    def forecasts(lead, train, test, tune, candidate):
+        return pd.DataFrame({"reference": .07, "preliminary": .05, "with_exhibits": .06}, index=test.index)
+
+    monkeypatch.setattr(experiment, "_separate", forecasts)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        scores = experiment.evaluate_window(frame, pd.Timestamp("2025-01-01"), pd.Timestamp("2025-02-01"),
+                                            tune=False, pool=pool)
+    assert scores.primary_first.tolist() == pytest.approx([.06, .05, .07, .07])
 
 
 def test_exhibits_require_disclosure_experiment(monkeypatch, capsys):

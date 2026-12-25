@@ -1,0 +1,923 @@
+{
+  "comparison": "stability",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 221088,
+  "excluded": 4424,
+  "events": 12887,
+  "matched": 216664,
+  "mae_pp": {
+    "calibrated": 5.105133123946691,
+    "reference": 4.848605934737225,
+    "preliminary": 4.8483117821143615,
+    "with_exhibits": 4.848476099705579,
+    "primary_first": 4.8483921890331025
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 5.024887362998854,
+    "preliminary": 5.030649262164289,
+    "with_exhibits": 5.0274305881899295,
+    "primary_first": 5.029074241165055
+  },
+  "saved_vs_reference_pp": {
+    "preliminary": 0.0002941526228630309,
+    "with_exhibits": 0.00012983503164587518,
+    "primary_first": 0.00021374570412202587
+  },
+  "saved_vs_primary_pp": -0.00016431759121715572,
+  "primary_first_vs_primary_pp": -8.040691874100503e-05,
+  "primary_first_vs_exhibits_pp": 8.39106724761507e-05,
+  "equal_event_mae_pp": {
+    "calibrated": 5.098224248648995,
+    "reference": 4.842387865240933,
+    "preliminary": 4.842096728812036,
+    "with_exhibits": 4.842255095927153,
+    "primary_first": 4.842170343190763
+  },
+  "issuer": {
+    "clusters": 3654,
+    "saved_pp_95": {
+      "preliminary": [
+        -0.0002256367271001168,
+        0.0007955485321315599
+      ],
+      "with_exhibits": [
+        -0.0004369785360682438,
+        0.0007053709992152649
+      ],
+      "primary_first": [
+        -0.0003652398537487563,
+        0.0007661771577360283
+      ],
+      "increment_vs_primary": [
+        -0.00046044550601926466,
+        0.0001015923933544572
+      ],
+      "primary_first_vs_primary": [
+        -0.0003333674225778293,
+        0.00013506882281444363
+      ],
+      "primary_first_vs_exhibits": [
+        -5.6393534723389184e-05,
+        0.0002346713605698519
+      ]
+    }
+  },
+  "week": {
+    "clusters": 52,
+    "saved_pp_95": {
+      "preliminary": [
+        -7.924971956285406e-05,
+        0.000631047973883762
+      ],
+      "with_exhibits": [
+        -0.0003540915943705812,
+        0.0005097114558780742
+      ],
+      "primary_first": [
+        -0.0002481973954365853,
+        0.0006106151687425156
+      ],
+      "increment_vs_primary": [
+        -0.00048385334818771235,
+        9.053058891732277e-05
+      ],
+      "primary_first_vs_primary": [
+        -0.0003608408355572561,
+        0.0001435834101593541
+      ],
+      "primary_first_vs_exhibits": [
+        -3.168358119576561e-05,
+        0.0002532900404011459
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 154937,
+      "mae_pp": {
+        "calibrated": 5.47172259809567,
+        "reference": 5.150253973140604,
+        "preliminary": 5.149842629924458,
+        "with_exhibits": 5.150072411749222,
+        "primary_first": 5.149955071011104
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.875089959183,
+        "preliminary": 5.88260757742426,
+        "with_exhibits": 5.878408135280688,
+        "primary_first": 5.880552628829372
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0004113432161458874,
+        "with_exhibits": 0.0001815613913818126,
+        "primary_first": 0.0002989021294999006
+      },
+      "saved_vs_primary_pp": -0.00022978182476407483,
+      "primary_first_vs_primary_pp": -0.00011244108664598684,
+      "primary_first_vs_exhibits_pp": 0.00011734073811808798
+    },
+    "strict_options": {
+      "matched": 61727,
+      "mae_pp": {
+        "calibrated": 4.1849803001220955,
+        "reference": 4.091458460761422,
+        "preliminary": 4.091458460761422,
+        "with_exhibits": 4.091458460761422,
+        "primary_first": 4.091458460761422
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 2.234702021367818,
+        "preliminary": 2.234702021367818,
+        "with_exhibits": 2.234702021367818,
+        "primary_first": 2.234702021367818
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0,
+        "with_exhibits": 0.0,
+        "primary_first": 0.0
+      },
+      "saved_vs_primary_pp": 0.0,
+      "primary_first_vs_primary_pp": 0.0,
+      "primary_first_vs_exhibits_pp": 0.0
+    }
+  },
+  "by_quarter": {
+    "2025Q1": {
+      "matched": 51007,
+      "mae_pp": {
+        "calibrated": 5.130797178189639,
+        "reference": 4.901076205089897,
+        "preliminary": 4.900091865877371,
+        "with_exhibits": 4.900410219174234,
+        "primary_first": 4.900119000914844
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.477295927351344,
+        "preliminary": 4.4964808449838305,
+        "with_exhibits": 4.490276091885881,
+        "primary_first": 4.495951979068247
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.000984339212525498,
+        "with_exhibits": 0.0006659859156625814,
+        "primary_first": 0.0009572041750525173
+      },
+      "saved_vs_primary_pp": -0.0003183532968629166,
+      "primary_first_vs_primary_pp": -2.7135037472980628e-05,
+      "primary_first_vs_exhibits_pp": 0.00029121825938993595
+    },
+    "2025Q2": {
+      "matched": 53130,
+      "mae_pp": {
+        "calibrated": 5.134190270537379,
+        "reference": 4.881437937707058,
+        "preliminary": 4.882036903544814,
+        "with_exhibits": 4.8819257687350115,
+        "primary_first": 4.881856734343371
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.922924930942751,
+        "preliminary": 4.911258712781851,
+        "with_exhibits": 4.913423315259491,
+        "primary_first": 4.914767916608542
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.0005989658377565377,
+        "with_exhibits": -0.00048783102795368904,
+        "primary_first": -0.0004187966363131679
+      },
+      "saved_vs_primary_pp": 0.00011113480980284862,
+      "primary_first_vs_primary_pp": 0.00018016920144336979,
+      "primary_first_vs_exhibits_pp": 6.903439164052116e-05
+    },
+    "2025Q3": {
+      "matched": 56329,
+      "mae_pp": {
+        "calibrated": 5.14853817443849,
+        "reference": 4.8882738277557625,
+        "preliminary": 4.888097628079882,
+        "with_exhibits": 4.888560720343838,
+        "primary_first": 4.888608632377354
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.0551115261199815,
+        "preliminary": 5.058533850475189,
+        "with_exhibits": 5.049539214555898,
+        "primary_first": 5.048608619659012
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0001761996758808948,
+        "with_exhibits": -0.00028689258807546025,
+        "primary_first": -0.0003348046215911893
+      },
+      "saved_vs_primary_pp": -0.00046309226395635505,
+      "primary_first_vs_primary_pp": -0.0005110042974720841,
+      "primary_first_vs_exhibits_pp": -4.7912033515729036e-05
+    },
+    "2025Q4": {
+      "matched": 56198,
+      "mae_pp": {
+        "calibrated": 5.010862585808568,
+        "reference": 4.730182358390962,
+        "preliminary": 4.7295520513144815,
+        "with_exhibits": 4.729537505036656,
+        "primary_first": 4.7294955588483045
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.601435333958859,
+        "preliminary": 5.61401414779954,
+        "with_exhibits": 5.614304442685436,
+        "primary_first": 5.615141547827173
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0006303070764808183,
+        "with_exhibits": 0.0006448533543066404,
+        "primary_first": 0.0006867995426578233
+      },
+      "saved_vs_primary_pp": 1.4546277825822074e-05,
+      "primary_first_vs_primary_pp": 5.6492466177004985e-05,
+      "primary_first_vs_exhibits_pp": 4.194618835118291e-05
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 11169,
+      "mae_pp": {
+        "calibrated": 5.0136266549062105,
+        "reference": 4.7485336139410474,
+        "preliminary": 4.748086390754786,
+        "with_exhibits": 4.7478383790087575,
+        "primary_first": 4.748141012459602
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.287450765919111,
+        "preliminary": 5.296370919274052,
+        "with_exhibits": 5.3013176726543705,
+        "primary_first": 5.295281454330292
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.00044722318626178037,
+        "with_exhibits": 0.0006952349322899565,
+        "primary_first": 0.00039260148144570906
+      },
+      "saved_vs_primary_pp": 0.0002480117460281761,
+      "primary_first_vs_primary_pp": -5.4621704816071315e-05,
+      "primary_first_vs_exhibits_pp": -0.0003026334508442474
+    },
+    "2": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.973142176463948,
+        "reference": 4.746103388313368,
+        "preliminary": 4.745967879218536,
+        "with_exhibits": 4.746223119805568,
+        "primary_first": 4.746046476365847
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.565298559632391,
+        "preliminary": 4.568023378067576,
+        "with_exhibits": 4.5628909974121505,
+        "primary_first": 4.5664429457267675
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0001355090948322868,
+        "with_exhibits": -0.00011973149219990376,
+        "primary_first": 5.691194752088791e-05
+      },
+      "saved_vs_primary_pp": -0.00025524058703219055,
+      "primary_first_vs_primary_pp": -7.859714731139888e-05,
+      "primary_first_vs_exhibits_pp": 0.00017664343972079166
+    },
+    "3": {
+      "matched": 5916,
+      "mae_pp": {
+        "calibrated": 5.144819562606419,
+        "reference": 4.86983420481833,
+        "preliminary": 4.87023864400433,
+        "with_exhibits": 4.871082137853901,
+        "primary_first": 4.870600408829919
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.34489799772061,
+        "preliminary": 5.337036902086867,
+        "with_exhibits": 5.32064188882535,
+        "primary_first": 5.3300052691756195
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.0004044391860000829,
+        "with_exhibits": -0.001247933035570803,
+        "primary_first": -0.000766204011588556
+      },
+      "saved_vs_primary_pp": -0.00084349384957072,
+      "primary_first_vs_primary_pp": -0.0003617648255884731,
+      "primary_first_vs_exhibits_pp": 0.00048172902398224693
+    },
+    "4": {
+      "matched": 4852,
+      "mae_pp": {
+        "calibrated": 5.2377433730390255,
+        "reference": 4.958872823006028,
+        "preliminary": 4.958357439896233,
+        "with_exhibits": 4.95740464963445,
+        "primary_first": 4.958050132059417
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.32424997124653,
+        "preliminary": 5.334089764323224,
+        "with_exhibits": 5.352280618550398,
+        "primary_first": 5.339956944422153
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0005153831097954864,
+        "with_exhibits": 0.0014681733715784517,
+        "primary_first": 0.0008226909466113597
+      },
+      "saved_vs_primary_pp": 0.0009527902617829653,
+      "primary_first_vs_primary_pp": 0.00030730783681587326,
+      "primary_first_vs_exhibits_pp": -0.0006454824249670921
+    },
+    "5": {
+      "matched": 8068,
+      "mae_pp": {
+        "calibrated": 5.182976912550535,
+        "reference": 4.920195294427307,
+        "preliminary": 4.920116344484131,
+        "with_exhibits": 4.920067306943415,
+        "primary_first": 4.920120745552991
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.070090462623988,
+        "preliminary": 5.071613717396439,
+        "with_exhibits": 5.072559844333591,
+        "primary_first": 5.071528803476633
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 7.894994317592108e-05,
+        "with_exhibits": 0.00012798748389197812,
+        "primary_first": 7.454887431634916e-05
+      },
+      "saved_vs_primary_pp": 4.903754071605704e-05,
+      "primary_first_vs_primary_pp": -4.401068859571922e-06,
+      "primary_first_vs_exhibits_pp": -5.343860957562896e-05
+    },
+    "6": {
+      "matched": 12099,
+      "mae_pp": {
+        "calibrated": 5.146574056111802,
+        "reference": 4.877733384147218,
+        "preliminary": 4.8776272991287515,
+        "with_exhibits": 4.877288710822413,
+        "primary_first": 4.877508377600592
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.22368218223388,
+        "preliminary": 5.22574345673047,
+        "with_exhibits": 5.232322363448727,
+        "primary_first": 5.228054149763595
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.00010608501846665064,
+        "with_exhibits": 0.0004446733248046897,
+        "primary_first": 0.00022500654662582775
+      },
+      "saved_vs_primary_pp": 0.00033858830633803905,
+      "primary_first_vs_primary_pp": 0.00011892152815917711,
+      "primary_first_vs_exhibits_pp": -0.00021966677817886193
+    },
+    "7": {
+      "matched": 12676,
+      "mae_pp": {
+        "calibrated": 5.098128068093804,
+        "reference": 4.838105509133044,
+        "preliminary": 4.8386183074280975,
+        "with_exhibits": 4.838663135490447,
+        "primary_first": 4.838569864331716
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.100353609947328,
+        "preliminary": 5.090295049467786,
+        "with_exhibits": 5.0894157451084165,
+        "primary_first": 5.091245262874244
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.0005127982950536847,
+        "with_exhibits": -0.0005576263574029738,
+        "primary_first": -0.0004643551986722727
+      },
+      "saved_vs_primary_pp": -4.4828062349289155e-05,
+      "primary_first_vs_primary_pp": 4.8443096381411976e-05,
+      "primary_first_vs_exhibits_pp": 9.327115873070113e-05
+    },
+    "8": {
+      "matched": 11069,
+      "mae_pp": {
+        "calibrated": 5.01387529836554,
+        "reference": 4.75622075395515,
+        "preliminary": 4.755534995948925,
+        "with_exhibits": 4.756205214428252,
+        "primary_first": 4.755870813194197
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.13883032739929,
+        "preliminary": 5.152507532463568,
+        "with_exhibits": 5.13914025786173,
+        "primary_first": 5.145809774236887
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0006857580062247237,
+        "with_exhibits": 1.5539526898145084e-05,
+        "primary_first": 0.00034994076095262727
+      },
+      "saved_vs_primary_pp": -0.0006702184793265786,
+      "primary_first_vs_primary_pp": -0.00033581724527209644,
+      "primary_first_vs_exhibits_pp": 0.0003344012340544822
+    },
+    "9": {
+      "matched": 8159,
+      "mae_pp": {
+        "calibrated": 4.955570107890766,
+        "reference": 4.745176324068143,
+        "preliminary": 4.745262568747169,
+        "with_exhibits": 4.744911391879145,
+        "primary_first": 4.745350968741532
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.245602004249982,
+        "preliminary": 4.243861645882562,
+        "with_exhibits": 4.250948153799472,
+        "primary_first": 4.242077794732479
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -8.624467902595967e-05,
+        "with_exhibits": 0.00026493218899759086,
+        "primary_first": -0.00017464467338879075
+      },
+      "saved_vs_primary_pp": 0.0003511768680235505,
+      "primary_first_vs_primary_pp": -8.839999436283108e-05,
+      "primary_first_vs_exhibits_pp": -0.0004395768623863816
+    },
+    "10": {
+      "matched": 5794,
+      "mae_pp": {
+        "calibrated": 5.150760187319565,
+        "reference": 4.9225888506287765,
+        "preliminary": 4.922858887525877,
+        "with_exhibits": 4.921958191111,
+        "primary_first": 4.922272227198622
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.4298575043837936,
+        "preliminary": 4.424614843353569,
+        "with_exhibits": 4.4421015129347925,
+        "primary_first": 4.43600462478233
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.0002700368971009226,
+        "with_exhibits": 0.0006306595177765217,
+        "primary_first": 0.00031662343015437244
+      },
+      "saved_vs_primary_pp": 0.0009006964148774443,
+      "primary_first_vs_primary_pp": 0.000586660327255295,
+      "primary_first_vs_exhibits_pp": -0.0003140360876221493
+    },
+    "11": {
+      "matched": 4717,
+      "mae_pp": {
+        "calibrated": 5.260097572366542,
+        "reference": 4.9813787306886,
+        "preliminary": 4.980684392896758,
+        "with_exhibits": 4.981203256905779,
+        "primary_first": 4.980765826715675
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.298739003287068,
+        "preliminary": 5.311939096674867,
+        "with_exhibits": 5.302074944881429,
+        "primary_first": 5.310390953930422
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0006943377918418037,
+        "with_exhibits": 0.0001754737828205677,
+        "primary_first": 0.0006129039729243502
+      },
+      "saved_vs_primary_pp": -0.000518864009021236,
+      "primary_first_vs_primary_pp": -8.143381891745349e-05,
+      "primary_first_vs_exhibits_pp": 0.0004374301901037825
+    },
+    "12": {
+      "matched": 7905,
+      "mae_pp": {
+        "calibrated": 5.237957058469838,
+        "reference": 4.951529625391552,
+        "preliminary": 4.951705500416525,
+        "with_exhibits": 4.950967670068408,
+        "primary_first": 4.951566505319369
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.468304338523156,
+        "preliminary": 5.464946635834689,
+        "with_exhibits": 5.4790328595261,
+        "primary_first": 5.467600248600202
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.00017587502497296015,
+        "with_exhibits": 0.0005619553231435148,
+        "primary_first": -3.687992781742366e-05
+      },
+      "saved_vs_primary_pp": 0.000737830348116475,
+      "primary_first_vs_primary_pp": 0.00013899509715553648,
+      "primary_first_vs_exhibits_pp": -0.0005988352509609385
+    },
+    "13": {
+      "matched": 11948,
+      "mae_pp": {
+        "calibrated": 5.159197257418289,
+        "reference": 4.91119372249417,
+        "preliminary": 4.9109847471358465,
+        "with_exhibits": 4.911124573927513,
+        "primary_first": 4.911132809808434
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.807017885728648,
+        "preliminary": 4.8110684259172976,
+        "with_exhibits": 4.8083581827401245,
+        "primary_first": 4.808198547810305
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.00020897535832364866,
+        "with_exhibits": 6.914856665751756e-05,
+        "primary_first": 6.091268573626962e-05
+      },
+      "saved_vs_primary_pp": -0.0001398267916661311,
+      "primary_first_vs_primary_pp": -0.00014806267258737904,
+      "primary_first_vs_exhibits_pp": -8.23588092124794e-06
+    },
+    "14": {
+      "matched": 12646,
+      "mae_pp": {
+        "calibrated": 5.09971728696194,
+        "reference": 4.833346660005267,
+        "preliminary": 4.833005780394506,
+        "with_exhibits": 4.833512232270741,
+        "primary_first": 4.833065358421819
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.223243014621259,
+        "preliminary": 5.2299272990938945,
+        "with_exhibits": 5.219996319634912,
+        "primary_first": 5.228759037718611
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0003408796107606804,
+        "with_exhibits": -0.00016557226547408987,
+        "primary_first": 0.00028130158344819023
+      },
+      "saved_vs_primary_pp": -0.0005064518762347703,
+      "primary_first_vs_primary_pp": -5.957802731249018e-05,
+      "primary_first_vs_exhibits_pp": 0.0004468738489222801
+    },
+    "15": {
+      "matched": 11099,
+      "mae_pp": {
+        "calibrated": 5.035538396938232,
+        "reference": 4.775407663787648,
+        "preliminary": 4.774864769496111,
+        "with_exhibits": 4.775401163650846,
+        "primary_first": 4.775146305096992
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.165897122515273,
+        "preliminary": 5.176678378634126,
+        "with_exhibits": 5.166026207754825,
+        "primary_first": 5.171087405461305
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0005428942915370882,
+        "with_exhibits": 6.500136802145562e-06,
+        "primary_first": 0.00026135869065679884
+      },
+      "saved_vs_primary_pp": -0.0005363941547349427,
+      "primary_first_vs_primary_pp": -0.0002815356008802894,
+      "primary_first_vs_exhibits_pp": 0.0002548585538546533
+    },
+    "16": {
+      "matched": 8253,
+      "mae_pp": {
+        "calibrated": 4.981269295064065,
+        "reference": 4.7486483243175925,
+        "preliminary": 4.748226744914287,
+        "with_exhibits": 4.748337027380197,
+        "primary_first": 4.748479924198404
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.669913569558992,
+        "preliminary": 4.678376862312971,
+        "with_exhibits": 4.6761629192519365,
+        "primary_first": 4.673294236397374
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0004215794033051168,
+        "with_exhibits": 0.000311296937395511,
+        "primary_first": 0.00016840011918883846
+      },
+      "saved_vs_primary_pp": -0.00011028246590960578,
+      "primary_first_vs_primary_pp": -0.0002531792841162783,
+      "primary_first_vs_exhibits_pp": -0.00014289681820667255
+    },
+    "17": {
+      "matched": 5827,
+      "mae_pp": {
+        "calibrated": 5.16403183244547,
+        "reference": 4.918321762710015,
+        "preliminary": 4.916581306687667,
+        "with_exhibits": 4.9169018372992275,
+        "primary_first": 4.916622084300681
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.7581052500812575,
+        "preliminary": 4.791808683344634,
+        "with_exhibits": 4.785601699693864,
+        "primary_first": 4.791019036527244
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0017404560223477361,
+        "with_exhibits": 0.0014199254107873927,
+        "primary_first": 0.0016996784093334938
+      },
+      "saved_vs_primary_pp": -0.00032053061156034346,
+      "primary_first_vs_primary_pp": -4.077761301424232e-05,
+      "primary_first_vs_exhibits_pp": 0.00027975299854610114
+    },
+    "18": {
+      "matched": 4566,
+      "mae_pp": {
+        "calibrated": 5.24469489792271,
+        "reference": 4.948962871636678,
+        "preliminary": 4.949205041902759,
+        "with_exhibits": 4.949818161710886,
+        "primary_first": 4.949519007660848
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.638688847337225,
+        "preliminary": 5.634071414468512,
+        "with_exhibits": 5.622381128950272,
+        "primary_first": 5.628085065134558
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": -0.00024217026608042147,
+        "with_exhibits": -0.0008552900742078151,
+        "primary_first": -0.0005561360241701507
+      },
+      "saved_vs_primary_pp": -0.0006131198081273936,
+      "primary_first_vs_primary_pp": -0.00031396575808972926,
+      "primary_first_vs_exhibits_pp": 0.0002991540500376644
+    },
+    "19": {
+      "matched": 7680,
+      "mae_pp": {
+        "calibrated": 5.1984685079003325,
+        "reference": 4.908048107689494,
+        "preliminary": 4.907812344812972,
+        "with_exhibits": 4.9080704557249435,
+        "primary_first": 4.90788021712745
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.586653064637681,
+        "preliminary": 5.5911883018169295,
+        "with_exhibits": 5.586223168113047,
+        "primary_first": 5.589882680471437
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.00023576287652193884,
+        "with_exhibits": -2.2348035449759607e-05,
+        "primary_first": 0.00016789056204391528
+      },
+      "saved_vs_primary_pp": -0.00025811091197169844,
+      "primary_first_vs_primary_pp": -6.787231447802355e-05,
+      "primary_first_vs_exhibits_pp": 0.0001902385974936749
+    },
+    "20": {
+      "matched": 11681,
+      "mae_pp": {
+        "calibrated": 5.1584390034233385,
+        "reference": 4.915119343441846,
+        "preliminary": 4.914625228088478,
+        "with_exhibits": 4.915034326370495,
+        "primary_first": 4.9148396213519865
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.716924244330811,
+        "preliminary": 4.7265030210312915,
+        "with_exhibits": 4.718572360578666,
+        "primary_first": 4.722346855505899
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0004941153533684073,
+        "with_exhibits": 8.50170713508902e-05,
+        "primary_first": 0.00027972208985982405
+      },
+      "saved_vs_primary_pp": -0.0004090982820175171,
+      "primary_first_vs_primary_pp": -0.00021439326350858323,
+      "primary_first_vs_exhibits_pp": 0.00019470501850893385
+    },
+    "21": {
+      "matched": 12518,
+      "mae_pp": {
+        "calibrated": 5.133452109831973,
+        "reference": 4.861831552281792,
+        "preliminary": 4.861177932610171,
+        "with_exhibits": 4.861831662572867,
+        "primary_first": 4.861436377975038
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.291187133701946,
+        "preliminary": 5.303919689838388,
+        "with_exhibits": 5.291184985224229,
+        "primary_first": 5.298885156363875
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0006536196716213638,
+        "with_exhibits": -1.1029107493953916e-07,
+        "primary_first": 0.00039517430675406473
+      },
+      "saved_vs_primary_pp": -0.0006537299626963033,
+      "primary_first_vs_primary_pp": -0.0002584453648672991,
+      "primary_first_vs_exhibits_pp": 0.00039528459782900427
+    },
+    "22": {
+      "matched": 11051,
+      "mae_pp": {
+        "calibrated": 5.036082192496011,
+        "reference": 4.786289212081476,
+        "preliminary": 4.7858815609279315,
+        "with_exhibits": 4.7863601803710605,
+        "primary_first": 4.785945641942378
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.960065599936748,
+        "preliminary": 4.9681602087608745,
+        "with_exhibits": 4.958656403524298,
+        "primary_first": 4.9668877709412085
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0004076511535444638,
+        "with_exhibits": -7.096828958452761e-05,
+        "primary_first": 0.00034357013909769307
+      },
+      "saved_vs_primary_pp": -0.0004786194431289914,
+      "primary_first_vs_primary_pp": -6.408101444677072e-05,
+      "primary_first_vs_exhibits_pp": 0.0004145384286822207
+    },
+    "23": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.98804829631541,
+        "reference": 4.7669889032900885,
+        "preliminary": 4.766901886344159,
+        "with_exhibits": 4.766750555990335,
+        "primary_first": 4.766824642999445
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.431781327951734,
+        "preliminary": 4.433525836840991,
+        "with_exhibits": 4.436559695874321,
+        "primary_first": 4.435074405341632
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 8.701694592971876e-05,
+        "with_exhibits": 0.00023834729975380498,
+        "primary_first": 0.00016426029064309233
+      },
+      "saved_vs_primary_pp": 0.00015133035382408622,
+      "primary_first_vs_primary_pp": 7.724334471337357e-05,
+      "primary_first_vs_exhibits_pp": -7.408700911071264e-05
+    },
+    "24": {
+      "matched": 5809,
+      "mae_pp": {
+        "calibrated": 5.090914549158293,
+        "reference": 4.856135278395765,
+        "preliminary": 4.855163447184186,
+        "with_exhibits": 4.8553948526337924,
+        "primary_first": 4.855271971022326
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.611730731197305,
+        "preliminary": 4.63082025238638,
+        "with_exhibits": 4.626274793071117,
+        "primary_first": 4.6286885364227315
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0009718312115793992,
+        "with_exhibits": 0.0007404257619727517,
+        "primary_first": 0.0008633073734394259
+      },
+      "saved_vs_primary_pp": -0.00023140544960664755,
+      "primary_first_vs_primary_pp": -0.00010852383813997335,
+      "primary_first_vs_exhibits_pp": 0.0001228816114666742
+    },
+    "25": {
+      "matched": 4628,
+      "mae_pp": {
+        "calibrated": 5.264138101930765,
+        "reference": 4.987814372409724,
+        "preliminary": 4.987187972392485,
+        "with_exhibits": 4.988038434149482,
+        "primary_first": 4.987368678195308
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.249173258195716,
+        "preliminary": 5.261072642389475,
+        "with_exhibits": 5.244916877845895,
+        "primary_first": 5.257639871452923
+      },
+      "saved_vs_reference_pp": {
+        "preliminary": 0.0006264000172384598,
+        "with_exhibits": -0.0002240617397584188,
+        "primary_first": 0.0004456942144157594
+      },
+      "saved_vs_primary_pp": -0.0008504617569968786,
+      "primary_first_vs_primary_pp": -0.00018070580282270043,
+      "primary_first_vs_exhibits_pp": 0.0006697559541741782
+    }
+  },
+  "matched_optionless_with_preliminary": 1692,
+  "supported_optionless": {
+    "matched": 1692,
+    "mae_pp": {
+      "calibrated": 6.291091094111043,
+      "reference": 5.875202955582804,
+      "preliminary": 5.837536121138328,
+      "with_exhibits": 5.848281051363831,
+      "primary_first": 5.837536121138328
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 6.6107473617341705,
+      "preliminary": 7.209480298215332,
+      "with_exhibits": 7.038684325549149,
+      "primary_first": 7.209480298215332
+    },
+    "saved_vs_reference_pp": {
+      "preliminary": 0.03766683444447594,
+      "with_exhibits": 0.026921904218973225,
+      "primary_first": 0.03766683444447594
+    },
+    "saved_vs_primary_pp": -0.010744930225502713,
+    "primary_first_vs_primary_pp": 0.0,
+    "primary_first_vs_exhibits_pp": 0.010744930225502713
+  },
+  "observed_optionless": 117851,
+  "flagged_optionless_events": 132,
+  "flagged_optionless_tickers": 111,
+  "expanded_optionless": {
+    "matched": 2046,
+    "mae_pp": {
+      "calibrated": 6.375492124985926,
+      "reference": 5.85886453264676,
+      "preliminary": 5.827714833780654,
+      "with_exhibits": 5.845115472384451,
+      "primary_first": 5.836229635658376
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 8.103336686974671,
+      "preliminary": 8.59192169744044,
+      "with_exhibits": 8.318991572790079,
+      "primary_first": 8.458366487728043
+    },
+    "saved_vs_reference_pp": {
+      "preliminary": 0.031149698866106412,
+      "with_exhibits": 0.01374906026230871,
+      "primary_first": 0.022634896988384057
+    },
+    "saved_vs_primary_pp": -0.017400638603797702,
+    "primary_first_vs_primary_pp": -0.008514801877722356,
+    "primary_first_vs_exhibits_pp": 0.008885836726075347
+  },
+  "newly_flagged_optionless": {
+    "matched": 354,
+    "mae_pp": {
+      "calibrated": 6.778900442048925,
+      "reference": 5.780772409460922,
+      "preliminary": 5.780772409460922,
+      "with_exhibits": 5.829985077940644,
+      "primary_first": 5.829985077940644
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 14.724040294156005,
+      "preliminary": 14.724040294156005,
+      "with_exhibits": 13.99807199147286,
+      "primary_first": 13.99807199147286
+    },
+    "saved_vs_reference_pp": {
+      "preliminary": 0.0,
+      "with_exhibits": -0.049212668479722055,
+      "primary_first": -0.049212668479722055
+    },
+    "saved_vs_primary_pp": -0.049212668479722055,
+    "primary_first_vs_primary_pp": -0.049212668479722055,
+    "primary_first_vs_exhibits_pp": 0.0
+  },
+  "expanded_optionless_events": 157,
+  "events_with_new_forecasts": 25
+}

@@ -156,10 +156,6 @@ def evaluate_window(frame, start, end, *, tune, pool):
             # A zero is a training example, but only positives change the forecast.
             scores["observed"] = feature.notna()
             supported = feature.eq(1)
-            if "with_exhibits" in scores:
-                expanded = test.__with_exhibits.eq(1)
-                scores["expanded"] = expanded
-                scores.loc[fixed | ~expanded, "with_exhibits"] = scores.reference
         else:
             supported = feature.notna()
         scores["supported"] = supported
@@ -167,8 +163,14 @@ def evaluate_window(frame, start, end, *, tune, pool):
             scores["classified"] = test.__classified
         if "__sic4_supported" in test:
             scores["sic4_supported"] = test.__sic4_supported
-        fixed |= ~supported
-        scores.loc[fixed, candidate] = scores.loc[fixed, "reference"]
+        scores.loc[fixed | ~supported, candidate] = scores.reference
+        if "with_exhibits" in scores:
+            expanded = test.__with_exhibits.eq(1)
+            scores["expanded"] = expanded
+            eligible = ~fixed & expanded
+            scores.loc[~eligible, "with_exhibits"] = scores.reference
+            # Both fits are already available. Switch only on a new match at this snapshot.
+            scores["primary_first"] = scores.preliminary.mask(eligible & feature.eq(0), scores.with_exhibits)
     else:
         scores["pooled"] = pooled
         for name in ("pooled", "residual"):
@@ -206,6 +208,8 @@ def _metrics(errors, models):
     }
     if "with_exhibits" in models:
         metrics["saved_vs_primary_pp"] = mae.preliminary - mae.with_exhibits
+        metrics["primary_first_vs_primary_pp"] = mae.preliminary - mae.primary_first
+        metrics["primary_first_vs_exhibits_pp"] = mae.with_exhibits - mae.primary_first
     return metrics
 
 
@@ -213,7 +217,7 @@ def summarize(scores):
     candidate = next((name for name in EXTRA_FEATURES if name in scores), None)
     models = ["reference", candidate] if candidate else MODELS
     if "with_exhibits" in scores:
-        models.append("with_exhibits")
+        models.extend(["with_exhibits", "primary_first"])
     if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[models]).all().all():
         raise ValueError("Duplicate or incomplete model forecasts")
     errors = scores.loc[scores.calibrated.notna()].copy()
@@ -223,6 +227,8 @@ def summarize(scores):
     savings = errors[models[1:]].rsub(errors.reference, axis=0)
     if "with_exhibits" in models:
         savings["increment_vs_primary"] = errors.preliminary - errors.with_exhibits
+        savings["primary_first_vs_primary"] = errors.preliminary - errors.primary_first
+        savings["primary_first_vs_exhibits"] = errors.with_exhibits - errors.primary_first
     report = {
         "available": len(scores), "excluded": len(scores) - len(errors), "events": len(events),
         **_metrics(errors, models),
@@ -275,7 +281,8 @@ def main():
                              help="Rescale prior earnings moves by each ticker's pre-report volatility")
     experiments.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
     experiments.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
-    parser.add_argument("--include-exhibits", action="store_true", help="Compare primary text with and without EX-99")
+    parser.add_argument("--include-exhibits", action="store_true",
+                        help="Compare primary-only, expanded EX-99 and primary-first disclosure forecasts")
     parser.add_argument("--sic-digits", type=int, choices=(3, 4), help="Industry match length (default 4)")
     args = parser.parse_args()
     if args.sic_digits is not None and not args.industry:

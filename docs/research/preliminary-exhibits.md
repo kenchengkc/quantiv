@@ -4,6 +4,8 @@
 
 **Keep the existing model.** Against that model, the expanded flag added 0.0603 percentage points of error reduction in the tuned window. The [plan](preliminary-exhibits-plan.md) required 0.5 points to justify a fresh independent test. Both uncertainty checks passed against the existing model, and 2025 MAE was slightly lower. The effect was too small.
 
+A [follow-up comparison](preliminary-routing.md) preserves the primary-only prediction on earlier matches and uses the expanded model only where an exhibit adds coverage.
+
 ## All matched forecasts
 
 MAE is measured in percentage points of the absolute earnings move. Lower is better. Each percentage in parentheses is the relative reduction in MAE against the calibrated baseline on the same forecasts. The baseline uses the median move over the previous four quarters when options are unavailable and the straddle price relative to the stock price when options are usable. Each gets a separate multiplier fitted on prior data.
