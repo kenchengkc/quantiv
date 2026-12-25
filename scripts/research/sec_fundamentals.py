@@ -79,25 +79,35 @@ def _features(db, snapshots, statements):
     """).df().set_index("row_id")
 
 
-def fundamentals(frame: pd.DataFrame, directory: Path) -> pd.DataFrame:
-    files = json.loads(SOURCES.read_bytes())
+def checked_paths(directory, files, folder):
+    paths = []
     for name, digest in files.items():
-        with (directory / name).open("rb") as file:
+        if not name.startswith(folder + "/"):
+            continue
+        path = directory / name
+        with path.open("rb") as file:
             if hashlib.file_digest(file, "sha256").hexdigest() != digest:
                 raise ValueError(f"SEC digest mismatch for {name}")
+        paths.append(str(path))
+    return paths
 
+
+def filing_snapshots(db, frame, directory):
+    """Attach historical issuer IDs and register original filing headers for as-of queries."""
+    files = json.loads(SOURCES.read_bytes())
+    db.read_parquet(checked_paths(directory, files, "financial_statements/sub")).create_view("submissions")
+    db.read_parquet(checked_paths(directory, files, "insider_transactions/submission")).create_view("insiders")
+    links = issuer_links(db.sql("SELECT FILING_DATE, ISSUERCIK, ISSUERTRADINGSYMBOL FROM insiders").df())
+    issuers = pd.concat(values for _, values in snapshot_issuers(frame, links))
+    return pd.DataFrame({
+        "row_id": np.arange(len(frame)), "day": frame.__snapshot_date, "cik": issuers.reindex(frame.index),
+    })
+
+
+def fundamentals(frame: pd.DataFrame, directory: Path) -> pd.DataFrame:
     with duckdb.connect() as db:
-        for folder, view in [
-            ("financial_statements/sub", "submissions"),
-            ("financial_statements/num", "numbers"),
-            ("insider_transactions/submission", "insiders"),
-        ]:
-            paths = [str(directory / name) for name in files if name.startswith(folder + "/")]
-            db.read_parquet(paths).create_view(view)
-        links = issuer_links(db.sql("SELECT FILING_DATE, ISSUERCIK, ISSUERTRADINGSYMBOL FROM insiders").df())
-        issuers = pd.concat(values for _, values in snapshot_issuers(frame, links))
-        snapshots = pd.DataFrame({
-            "row_id": np.arange(len(frame)), "day": frame.__snapshot_date, "cik": issuers.reindex(frame.index),
-        })
+        files = json.loads(SOURCES.read_bytes())
+        db.read_parquet(checked_paths(directory, files, "financial_statements/num")).create_view("numbers")
+        snapshots = filing_snapshots(db, frame, directory)
         data = _features(db, snapshots, _statements(db))
     return data.reindex(range(len(frame))).set_axis(frame.index)

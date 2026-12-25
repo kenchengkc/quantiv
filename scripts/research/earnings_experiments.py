@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 import io
 import json
+import logging
 from multiprocessing import get_context
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
 from research.industry_peers import classify, industry_moves, read_filings
 from research.peer_reactions import peer_moves
+from research.preliminary_disclosures import preliminary_disclosures
 from research.sec_fundamentals import fundamentals
 from research.volatility_history import volatility_history
 from research.walk_forward import feature_target_split
@@ -26,8 +28,12 @@ EVENT = ["__symbol", "__earnings_date"]
 LEADS = range(1, 26)
 MODELS = ["reference", "pooled", "residual"]
 SEC_FEATURES = ("total_assets", "earnings_unpredictability")
-EXTRA_FEATURES = {"peers": "__peer_move", "volatility_history": "__volatility_history",
-                  **{name: "__" + name for name in SEC_FEATURES}}
+EXTRA_FEATURES = {
+    "peers": "__peer_move",
+    "volatility_history": "__volatility_history",
+    "preliminary": "__preliminary",
+    **{name: "__" + name for name in SEC_FEATURES},
+}
 
 
 def load_development(directory: Path) -> pd.DataFrame:
@@ -93,6 +99,10 @@ def _predict(train, test, lead, *, tune, offsets=None):
     recipe["n_estimators"] = selected.booster_.num_trees()
     model = lightgbm.LGBMRegressor(**recipe)
     model.fit(x, y, sample_weight=_weights(train))
+    if "preliminary" in x:
+        splits = model.booster_.feature_importance("split")[x.columns.get_loc("preliminary")]
+        logging.info("T-%d preliminary disclosures: %d training rows flagged, %d splits", lead,
+                     x.preliminary.eq(1).sum(), splits)
     predictions = pd.Series(model.predict(x_test), index=test.index)
     if offsets is not None:
         predictions += offsets.loc[test.index].fillna(0)
@@ -138,7 +148,13 @@ def evaluate_window(frame, start, end, *, tune, pool):
         raise ValueError("Per-lead forecasts do not cover the evaluation window exactly")
     fixed = test.__cohort == "strict_options"
     if candidate:
-        supported = test[EXTRA_FEATURES[candidate]].notna()
+        feature = test[EXTRA_FEATURES[candidate]]
+        if candidate == "preliminary":
+            # A zero is a training example, but only positives change the forecast.
+            scores["observed"] = feature.notna()
+            supported = feature.eq(1)
+        else:
+            supported = feature.notna()
         scores["supported"] = supported
         if "__classified" in test:
             scores["classified"] = test.__classified
@@ -209,6 +225,10 @@ def summarize(scores):
         report[f"matched_optionless_with_{candidate}"] = len(supported)
         if candidate != "peers" or "classified" in optionless:
             report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
+        if candidate == "preliminary":
+            report["observed_optionless"] = int(optionless.observed.sum())
+            report["flagged_optionless_events"] = len(supported.drop_duplicates(EVENT))
+            report["flagged_optionless_tickers"] = supported.__symbol.nunique()
         if "classified" in optionless:
             report["peer_definition"] = "sec_sic_3" if "sic4_supported" in optionless else "sec_sic_4"
             report["matched_optionless_classified"] = int(optionless.classified.sum())
@@ -225,6 +245,8 @@ def main():
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
     experiments = parser.add_mutually_exclusive_group()
+    experiments.add_argument("--preliminary-disclosures", type=Path, metavar="SEC_DIR",
+                             help="Test an explicit preliminary results announcement on Form 8-K")
     experiments.add_argument("--total-assets", type=Path, metavar="SEC_DIR", help="Add log assets from prior filings")
     experiments.add_argument("--earnings-unpredictability", type=Path, metavar="SEC_DIR",
                              help="Add variability of year-over-year earnings changes from prior filings")
@@ -238,7 +260,9 @@ def main():
         parser.error("--sic-digits requires --industry")
     frame = load_development(args.archive)
     sec = next((name for name in SEC_FEATURES if getattr(args, name)), None)
-    if sec:
+    if args.preliminary_disclosures:
+        frame["__preliminary"] = preliminary_disclosures(frame, args.preliminary_disclosures)
+    elif sec:
         frame[EXTRA_FEATURES[sec]] = fundamentals(frame, getattr(args, sec))[sec]
     elif args.volatility_history:
         frame["__volatility_history"] = volatility_history(frame)
