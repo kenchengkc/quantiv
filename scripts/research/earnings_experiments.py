@@ -134,6 +134,8 @@ def evaluate_window(frame, start, end, *, tune, pool):
         scores["supported"] = test.__peer_move.notna()
         if "__classified" in test:
             scores["classified"] = test.__classified
+        if "__sic4_supported" in test:
+            scores["sic4_supported"] = test.__sic4_supported
         fixed |= test.__peer_move.isna()
         scores.loc[fixed, "peers"] = scores.loc[fixed, "reference"]
     else:
@@ -192,10 +194,14 @@ def summarize(scores):
         optionless = errors.loc[errors.__cohort == "optionless"]
         report["matched_optionless_with_peers"] = int(optionless.supported.sum())
         if "classified" in optionless:
-            report["peer_definition"] = "sec_sic_4"
+            report["peer_definition"] = "sec_sic_3" if "sic4_supported" in optionless else "sec_sic_4"
             report["matched_optionless_classified"] = int(optionless.classified.sum())
             supported = optionless.loc[optionless.supported]
             report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
+            if "sic4_supported" in supported:
+                for label, mask in (("previously", supported.sic4_supported), ("newly", ~supported.sic4_supported)):
+                    subset = supported.loc[mask]
+                    report[f"{label}_supported_optionless"] = _metrics(subset, models) if len(subset) else None
     return report
 
 
@@ -207,12 +213,19 @@ def main():
     peer_group = parser.add_mutually_exclusive_group()
     peer_group.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
     peer_group.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
+    parser.add_argument("--sic-digits", type=int, choices=(3, 4), help="Industry match length (default 4)")
     args = parser.parse_args()
+    if args.sic_digits is not None and not args.industry:
+        parser.error("--sic-digits requires --industry")
     frame = load_development(args.archive)
     if args.industry:
         identities = classify(frame, *read_filings(args.industry))
         frame["__classified"] = identities.sic.notna()
-        frame["__peer_move"] = industry_moves(frame, identities)
+        frame["__peer_move"] = industry_moves(frame, identities, sic_digits=args.sic_digits or 4)
+        if args.sic_digits == 3:
+            frame["__sic4_supported"] = industry_moves(frame, identities).notna()
+            if (frame.__sic4_supported & frame.__peer_move.isna()).any():
+                raise ValueError("Three-digit grouping lost an exact industry match")
     elif args.peers:
         frame["__peer_move"] = peer_moves(frame)
     tune = args.comparison == "tuned"

@@ -64,7 +64,7 @@ def test_inconsistent_prices_or_cross_lead_reactions_fail_closed():
         peer_moves(rows)
 
 
-@pytest.mark.parametrize("industry", [False, True])
+@pytest.mark.parametrize("industry", [None, 4, 3])
 def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch, industry):
     frame = pd.DataFrame([
         _report("A", -60, .04), _report("B", -55, .05), _report("C", 1, .02),
@@ -75,6 +75,8 @@ def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch, i
     frame.loc[5, "hist_move_med_4q"] = np.nan
     if industry:
         frame["__classified"] = True
+    if industry == 3:
+        frame["__sic4_supported"] = [False, True, False, False, True, True]
     calls = []
 
     def predict(train, test, lead, *, tune):
@@ -95,8 +97,19 @@ def test_only_peer_model_gets_new_feature_and_no_rows_are_dropped(monkeypatch, i
     assert report["saved_vs_reference_pp"] == pytest.approx({"peers": 2 / 3})
     assert report["by_cohort"]["strict_options"]["saved_vs_reference_pp"]["peers"] == 0
     if industry:
+        assert report["peer_definition"] == f"sec_sic_{industry}"
         assert report["matched_optionless_classified"] == 2
         assert report["supported_optionless"]["matched"] == 1
         assert report["supported_optionless"]["saved_vs_reference_pp"]["peers"] == pytest.approx(2.)
     else:
         assert "matched_optionless_classified" not in report
+    if industry == 3:
+        assert report["newly_supported_optionless"] == report["supported_optionless"]
+        assert report["previously_supported_optionless"] is None
+        # Restoring the missing baseline should score the fourth eligible row separately.
+        scores.loc[5, "calibrated"] = .03
+        split = experiment.summarize(scores)
+        assert split["previously_supported_optionless"]["matched"] == 1
+        assert split["newly_supported_optionless"] == report["newly_supported_optionless"]
+    else:
+        assert "newly_supported_optionless" not in report

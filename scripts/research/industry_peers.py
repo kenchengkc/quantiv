@@ -65,12 +65,17 @@ def classify(frame, symbols, industries):
     return pd.concat(snapshots).reindex(frame.index)
 
 
-def industry_moves(frame, identities):
+def industry_moves(frame, identities, *, sic_digits=4):
     """Use the peer's last pre-report identity and the forecast ticker's snapshot identity."""
     rows = frame[[
         "__symbol", "__earnings_date", "__snapshot_date", "__label_available_at",
         "__pre_price_date", "__post_price_date", "target",
     ]].join(identities, validate="one_to_one")
+    if sic_digits not in (3, 4):
+        raise ValueError("SIC matching requires three or four digits")
+    if sic_digits == 3:
+        # Resolve conflicts on full codes before grouping by their common prefix.
+        rows["sic"] = rows.sic.str[:3]
     reports = _reports(rows)
     result = pd.Series(np.nan, index=frame.index, name="__peer_move")
     for day, forecasts in rows.dropna(subset=["sic"]).groupby("__snapshot_date"):

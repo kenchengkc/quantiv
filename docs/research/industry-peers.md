@@ -29,6 +29,8 @@ Positive differences favor the industry feature. Each matched forecast counts on
 
 Even among the 9,359 forecasts where the feature could change the primary result, the reference had slightly lower error. It scored 5.73680 points, compared with 5.74167 for industry peers and 6.26330 for calibration. In the corresponding 2025 subset, the industry model saved 0.01801 points. These subsets describe coverage and are secondary to the full comparison.
 
+A [three-digit follow-up](sic3-peers.md) increased coverage to 35.68% in the primary window. Average error on newly covered forecasts was slightly higher than the reference in both periods.
+
 ## How we reconstructed historical industries for free
 
 The SEC's [financial statement data sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets) supply the Standard Industrial Classification (SIC) assigned to a registrant at filing time. We use the later of the filing and acceptance dates. [SEC field definitions](https://www.sec.gov/files/financial-statement-data-sets.pdf#page=4)

@@ -54,7 +54,7 @@ def test_snapshot_uses_only_recent_unambiguous_filings():
     codes = history([
         (-9, 1, "1000"), (0, 1, "2000"), (-181, 2, "1000"), (-1, 3, "1000"),
         (-1, 4, "1000"), (-1, 5, "1000"), (-1, 6, "1000"), (-2, 7, "1000"),
-        (-1, 7, "1000"), (-1, 7, "3000"), (-1, 8, "1000"), (-180, 9, "1000"),
+        (-1, 7, "1000"), (-1, 7, "1001"), (-1, 8, "1000"), (-180, 9, "1000"),
         (-2, 10, "1000"), (-1, 10, None),
     ], "sic")
     frame = pd.DataFrame({"__snapshot_date": DAY, "__symbol": links.symbol.unique()})
@@ -71,7 +71,7 @@ def test_snapshot_uses_only_recent_unambiguous_filings():
     assert pd.isna(later.sic[frame.__symbol == "LIMIT"].item())
 
 
-def test_one_mature_reaction_per_other_issuer_in_exact_industry():
+def test_sic_grouping_preserves_issuer_and_reaction_cutoffs():
     def report(ticker, day, target, lead=1):
         event = DAY + pd.Timedelta(days=day)
         return {
@@ -87,10 +87,20 @@ def test_one_mature_reaction_per_other_issuer_in_exact_industry():
         report("E", -1, .05, 3), report("D_OLD", -20, .90), report("SELF_B", -4, .90),
         report("OTHER", -3, .90), report("SAME_DAY", 0, .90), report("OLD", -31, .90),
     ])
-    ids = pd.DataFrame({"cik": [1, 2, 3, 4, 5, 6, 6, 5, 1, 7, 8, 9], "sic": "7372"})
-    ids.loc[9, "sic"] = "7371"
+    ids = pd.DataFrame({"cik": [1, 2, 3, 4, 5, 6, 6, 5, 1, 7, 8, 9], "sic": "0102"})
+    ids.loc[9, "sic"] = "0101"
     moves = industry.industry_moves(rows, ids)
     assert moves.loc[0] == pytest.approx(.03)
+    # A sixth peer changes the median even on a previously covered forecast.
+    assert industry.industry_moves(rows, ids, sic_digits=3).loc[0] == pytest.approx(.035)
+    assert ids.loc[9, "sic"] == "0101"
+
     # The earlier lead of E has the right SIC, but its last pre-report snapshot does not.
-    ids.loc[5, "sic"] = "7371"
+    ids.loc[5, "sic"] = "0101"
     assert pd.isna(industry.industry_moves(rows, ids).loc[0])
+    ids.loc[9, "sic"] = "0111"
+    assert industry.industry_moves(rows, ids, sic_digits=3).loc[0] == pytest.approx(.03)
+    ids.loc[5, "sic"] = "0111"
+    assert pd.isna(industry.industry_moves(rows, ids, sic_digits=3).loc[0])
+    with pytest.raises(ValueError, match="three or four"):
+        industry.industry_moves(rows, ids, sic_digits=2)
