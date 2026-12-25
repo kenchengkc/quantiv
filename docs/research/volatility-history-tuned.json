@@ -1,0 +1,486 @@
+{
+  "comparison": "tuned",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 50438,
+  "excluded": 814,
+  "events": 3026,
+  "matched": 49624,
+  "mae_pp": {
+    "calibrated": 5.267005835170772,
+    "reference": 4.905393751907972,
+    "volatility_history": 4.902289292727236
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 6.865610074857164,
+    "volatility_history": 6.924551706552473
+  },
+  "saved_vs_reference_pp": {
+    "volatility_history": 0.0031044591807365407
+  },
+  "equal_event_mae_pp": {
+    "calibrated": 5.24893514163187,
+    "reference": 4.889361689520848,
+    "volatility_history": 4.886240073556207
+  },
+  "issuer": {
+    "clusters": 3019,
+    "saved_pp_95": {
+      "volatility_history": [
+        -0.0006200891450213516,
+        0.00669741464762321
+      ]
+    }
+  },
+  "week": {
+    "clusters": 12,
+    "saved_pp_95": {
+      "volatility_history": [
+        -0.00020267008987212828,
+        0.005642765535377189
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 35206,
+      "mae_pp": {
+        "calibrated": 5.762885214944912,
+        "reference": 5.285478549427479,
+        "volatility_history": 5.281102713422683
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 8.284160584690682,
+        "volatility_history": 8.360091925357471
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.00437583600479563
+      }
+    },
+    "strict_options": {
+      "matched": 14418,
+      "mae_pp": {
+        "calibrated": 4.056163177081688,
+        "reference": 3.97729932955593,
+        "volatility_history": 3.97729932955593
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 1.9442967179268744,
+        "volatility_history": 1.9442967179268744
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0
+      }
+    }
+  },
+  "by_quarter": {
+    "2026Q1": {
+      "matched": 49624,
+      "mae_pp": {
+        "calibrated": 5.267005835170772,
+        "reference": 4.905393751907972,
+        "volatility_history": 4.902289292727236
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.865610074857164,
+        "volatility_history": 6.924551706552473
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0031044591807365407
+      }
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 2586,
+      "mae_pp": {
+        "calibrated": 5.209580436668749,
+        "reference": 4.839141831072481,
+        "volatility_history": 4.84751305109378
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.110718609676447,
+        "volatility_history": 6.950029661246426
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.008371220021299308
+      }
+    },
+    "2": {
+      "matched": 1885,
+      "mae_pp": {
+        "calibrated": 5.276737695088451,
+        "reference": 4.888129436163862,
+        "volatility_history": 4.8819134620313855
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.364555173669196,
+        "volatility_history": 7.482354740213159
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.006215974132476099
+      }
+    },
+    "3": {
+      "matched": 1296,
+      "mae_pp": {
+        "calibrated": 5.556450079441968,
+        "reference": 5.166372891160691,
+        "volatility_history": 5.160556769893587
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.020259026973063,
+        "volatility_history": 7.124932355878199
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0058161212671041795
+      }
+    },
+    "4": {
+      "matched": 1106,
+      "mae_pp": {
+        "calibrated": 5.370926252554008,
+        "reference": 4.979665499720237,
+        "volatility_history": 4.987718515399066
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.284791010632774,
+        "volatility_history": 7.134853824751685
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.008053015678828324
+      }
+    },
+    "5": {
+      "matched": 1866,
+      "mae_pp": {
+        "calibrated": 5.210481517492047,
+        "reference": 4.859733845191877,
+        "volatility_history": 4.852310303134252
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.731578859318077,
+        "volatility_history": 6.87405210354135
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0074235420576247435
+      }
+    },
+    "6": {
+      "matched": 2883,
+      "mae_pp": {
+        "calibrated": 5.253951260053939,
+        "reference": 4.9186170854779405,
+        "volatility_history": 4.9036803465428465
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.382513997142714,
+        "volatility_history": 6.666809343554824
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.014936738935094063
+      }
+    },
+    "7": {
+      "matched": 2919,
+      "mae_pp": {
+        "calibrated": 5.243735701555313,
+        "reference": 4.895328454641546,
+        "volatility_history": 4.890912438346516
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.644256437455997,
+        "volatility_history": 6.72847151896212
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0044160162950301896
+      }
+    },
+    "8": {
+      "matched": 2530,
+      "mae_pp": {
+        "calibrated": 5.187621790737172,
+        "reference": 4.850268473334288,
+        "volatility_history": 4.845850542179158
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.503043803332953,
+        "volatility_history": 6.588206741830483
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.004417931155130006
+      }
+    },
+    "9": {
+      "matched": 1744,
+      "mae_pp": {
+        "calibrated": 5.159176639551984,
+        "reference": 4.809507622631881,
+        "volatility_history": 4.796808452200044
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.777612812079791,
+        "volatility_history": 7.023760042908855
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.012699170431837103
+      }
+    },
+    "10": {
+      "matched": 1117,
+      "mae_pp": {
+        "calibrated": 5.515661609439371,
+        "reference": 5.133335001615233,
+        "volatility_history": 5.118107856435694
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.931654530253139,
+        "volatility_history": 7.207725584965408
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.015227145179538937
+      }
+    },
+    "11": {
+      "matched": 1069,
+      "mae_pp": {
+        "calibrated": 5.455763372801759,
+        "reference": 5.069523509399247,
+        "volatility_history": 5.063371167571566
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.079483419827326,
+        "volatility_history": 7.192251173985287
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.006152341827680985
+      }
+    },
+    "12": {
+      "matched": 1859,
+      "mae_pp": {
+        "calibrated": 5.234383639734082,
+        "reference": 4.8870572163261405,
+        "volatility_history": 4.882359152963939
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.635478927669625,
+        "volatility_history": 6.725232825846639
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0046980633622011325
+      }
+    },
+    "13": {
+      "matched": 2872,
+      "mae_pp": {
+        "calibrated": 5.269667754549627,
+        "reference": 4.927187112246275,
+        "volatility_history": 4.92430589126186
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.499093647937626,
+        "volatility_history": 6.553769219882888
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0028812209844151226
+      }
+    },
+    "14": {
+      "matched": 2911,
+      "mae_pp": {
+        "calibrated": 5.2432927475815205,
+        "reference": 4.8813609240796385,
+        "volatility_history": 4.881753698698531
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.902758265191733,
+        "volatility_history": 6.895267273599215
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.0003927746188923109
+      }
+    },
+    "15": {
+      "matched": 2550,
+      "mae_pp": {
+        "calibrated": 5.144334096316347,
+        "reference": 4.793557786225145,
+        "volatility_history": 4.801160589845479
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.818692245170821,
+        "volatility_history": 6.67090239563951
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.007602803620334164
+      }
+    },
+    "16": {
+      "matched": 1802,
+      "mae_pp": {
+        "calibrated": 5.181927803992577,
+        "reference": 4.816200798916793,
+        "volatility_history": 4.809570476768236
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.057740264038381,
+        "volatility_history": 7.185691142540551
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.006630322148557077
+      }
+    },
+    "17": {
+      "matched": 1241,
+      "mae_pp": {
+        "calibrated": 5.453315513347357,
+        "reference": 5.088916013108572,
+        "volatility_history": 5.085065901737463
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.682164260382384,
+        "volatility_history": 6.7527655553503045
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.003850111371109577
+      }
+    },
+    "18": {
+      "matched": 1090,
+      "mae_pp": {
+        "calibrated": 5.310439539044732,
+        "reference": 4.893014467844511,
+        "volatility_history": 4.898781723218132
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.860461796638962,
+        "volatility_history": 7.751859573956299
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.005767255373621438
+      }
+    },
+    "19": {
+      "matched": 1837,
+      "mae_pp": {
+        "calibrated": 5.287300250013461,
+        "reference": 4.93227833519904,
+        "volatility_history": 4.928002673727132
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.714616118377547,
+        "volatility_history": 6.795482747275683
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.004275661471908165
+      }
+    },
+    "20": {
+      "matched": 2859,
+      "mae_pp": {
+        "calibrated": 5.320486968882443,
+        "reference": 4.94879100120905,
+        "volatility_history": 4.948076131748432
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.986126831008244,
+        "volatility_history": 6.9995629969982875
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0007148694606176065
+      }
+    },
+    "21": {
+      "matched": 2876,
+      "mae_pp": {
+        "calibrated": 5.289561564380605,
+        "reference": 4.908067681759725,
+        "volatility_history": 4.907877554227868
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.212202334307305,
+        "volatility_history": 7.215796725440537
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.00019012753185698728
+      }
+    },
+    "22": {
+      "matched": 2556,
+      "mae_pp": {
+        "calibrated": 5.161156240148597,
+        "reference": 4.812175681714531,
+        "volatility_history": 4.809545241778809
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.761673977612781,
+        "volatility_history": 6.812640075388698
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0026304399357215402
+      }
+    },
+    "23": {
+      "matched": 1859,
+      "mae_pp": {
+        "calibrated": 5.1200940510214075,
+        "reference": 4.766092860410857,
+        "volatility_history": 4.761960598560347
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.913958749252491,
+        "volatility_history": 6.994665505990383
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.004132261850509522
+      }
+    },
+    "24": {
+      "matched": 1238,
+      "mae_pp": {
+        "calibrated": 5.395177250877108,
+        "reference": 5.031828203626537,
+        "volatility_history": 5.02493689421407
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.734700832887375,
+        "volatility_history": 6.862431750557352
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": 0.0068913094124667396
+      }
+    },
+    "25": {
+      "matched": 1073,
+      "mae_pp": {
+        "calibrated": 5.4534299609027785,
+        "reference": 5.06311965520483,
+        "volatility_history": 5.064666164439403
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.157152626809104,
+        "volatility_history": 7.128794157998463
+      },
+      "saved_vs_reference_pp": {
+        "volatility_history": -0.0015465092345730014
+      }
+    }
+  },
+  "matched_optionless_with_volatility_history": 34261,
+  "supported_optionless": {
+    "matched": 34261,
+    "mae_pp": {
+      "calibrated": 5.743938518185048,
+      "reference": 5.273625539891366,
+      "volatility_history": 5.2691290079050015
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 8.187987681356478,
+      "volatility_history": 8.266270761374294
+    },
+    "saved_vs_reference_pp": {
+      "volatility_history": 0.0044965319863647935
+    }
+  }
+}

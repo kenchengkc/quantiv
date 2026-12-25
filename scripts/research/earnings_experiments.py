@@ -18,11 +18,13 @@ from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
 from research.industry_peers import classify, industry_moves, read_filings
 from research.peer_reactions import peer_moves
+from research.volatility_history import volatility_history
 from research.walk_forward import feature_target_split
 
 EVENT = ["__symbol", "__earnings_date"]
 LEADS = range(1, 26)
 MODELS = ["reference", "pooled", "residual"]
+EXTRA_FEATURES = {"peers": "__peer_move", "volatility_history": "__volatility_history"}
 
 
 def load_development(directory: Path) -> pd.DataFrame:
@@ -96,16 +98,17 @@ def _predict(train, test, lead, *, tune, offsets=None):
     return predictions.clip(lower=0)
 
 
-def _separate(lead, train, test, tune):
+def _separate(lead, train, test, tune, candidate):
     offsets = calibrate(train, pd.concat([train, test]))
     scores = pd.DataFrame({
         "calibrated": offsets.loc[test.index],
         "reference": _predict(train, test, lead, tune=tune),
     })
-    if "__peer_move" in train:
+    if candidate:
         # Only the candidate sees the feature. All __ sidecars are excluded by the trainer.
-        feature = {"__peer_move": "peer_move"}
-        scores["peers"] = _predict(train.rename(columns=feature), test.rename(columns=feature), lead, tune=tune)
+        column = EXTRA_FEATURES[candidate]
+        feature = {column: column.removeprefix("__")}
+        scores[candidate] = _predict(train.rename(columns=feature), test.rename(columns=feature), lead, tune=tune)
     else:
         scores["residual"] = _predict(train, test, lead, tune=tune, offsets=offsets)
     return scores
@@ -116,11 +119,12 @@ def evaluate_window(frame, start, end, *, tune, pool):
     test = frame.loc[frame.__earnings_date.between(start, end, inclusive="left")]
     if train.empty or test.empty or train.__label_available_at.max() >= test.__snapshot_date.min():
         raise ValueError("Empty window or training labels exposed at evaluation")
+    candidate = next((name for name, col in EXTRA_FEATURES.items() if col in frame), None)
     jobs = [
-        pool.submit(_separate, lead, group, test.loc[test.__lead == lead], tune)
+        pool.submit(_separate, lead, group, test.loc[test.__lead == lead], tune, candidate)
         for lead, group in train.groupby("__lead")
     ]
-    if "__peer_move" not in frame:
+    if not candidate:
         pooled = _predict(
             train.rename(columns={"__lead": "lead_days"}),
             test.rename(columns={"__lead": "lead_days"}),
@@ -130,14 +134,15 @@ def evaluate_window(frame, start, end, *, tune, pool):
     if not scores.index.sort_values().equals(test.index.sort_values()):
         raise ValueError("Per-lead forecasts do not cover the evaluation window exactly")
     fixed = test.__cohort == "strict_options"
-    if "__peer_move" in frame:
-        scores["supported"] = test.__peer_move.notna()
+    if candidate:
+        supported = test[EXTRA_FEATURES[candidate]].notna()
+        scores["supported"] = supported
         if "__classified" in test:
             scores["classified"] = test.__classified
         if "__sic4_supported" in test:
             scores["sic4_supported"] = test.__sic4_supported
-        fixed |= test.__peer_move.isna()
-        scores.loc[fixed, "peers"] = scores.loc[fixed, "reference"]
+        fixed |= ~supported
+        scores.loc[fixed, candidate] = scores.loc[fixed, "reference"]
     else:
         scores["pooled"] = pooled
         for name in ("pooled", "residual"):
@@ -172,7 +177,8 @@ def _metrics(errors, models):
 
 
 def summarize(scores):
-    models = ["reference", "peers"] if "peers" in scores else MODELS
+    candidate = next((name for name in EXTRA_FEATURES if name in scores), None)
+    models = ["reference", candidate] if candidate else MODELS
     if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[models]).all().all():
         raise ValueError("Duplicate or incomplete model forecasts")
     errors = scores.loc[scores.calibrated.notna()].copy()
@@ -190,14 +196,15 @@ def summarize(scores):
         "by_quarter": {str(k): _metrics(g, models) for k, g in errors.groupby(errors.__earnings_date.dt.to_period("Q"))},
         "by_lead": {str(k): _metrics(g, models) for k, g in errors.groupby("__lead")},
     }
-    if "peers" in models:
+    if candidate:
         optionless = errors.loc[errors.__cohort == "optionless"]
-        report["matched_optionless_with_peers"] = int(optionless.supported.sum())
+        supported = optionless.loc[optionless.supported]
+        report[f"matched_optionless_with_{candidate}"] = len(supported)
+        if candidate == "volatility_history" or "classified" in optionless:
+            report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
         if "classified" in optionless:
             report["peer_definition"] = "sec_sic_3" if "sic4_supported" in optionless else "sec_sic_4"
             report["matched_optionless_classified"] = int(optionless.classified.sum())
-            supported = optionless.loc[optionless.supported]
-            report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
             if "sic4_supported" in supported:
                 for label, mask in (("previously", supported.sic4_supported), ("newly", ~supported.sic4_supported)):
                     subset = supported.loc[mask]
@@ -210,15 +217,19 @@ def main():
     parser.add_argument("archive", type=Path, help="Local October receipt and development files")
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
-    peer_group = parser.add_mutually_exclusive_group()
-    peer_group.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
-    peer_group.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
+    experiments = parser.add_mutually_exclusive_group()
+    experiments.add_argument("--volatility-history", action="store_true",
+                             help="Rescale prior earnings moves by each ticker's pre-report volatility")
+    experiments.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
+    experiments.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
     parser.add_argument("--sic-digits", type=int, choices=(3, 4), help="Industry match length (default 4)")
     args = parser.parse_args()
     if args.sic_digits is not None and not args.industry:
         parser.error("--sic-digits requires --industry")
     frame = load_development(args.archive)
-    if args.industry:
+    if args.volatility_history:
+        frame["__volatility_history"] = volatility_history(frame)
+    elif args.industry:
         identities = classify(frame, *read_filings(args.industry))
         frame["__classified"] = identities.sic.notna()
         frame["__peer_move"] = industry_moves(frame, identities, sic_digits=args.sic_digits or 4)
