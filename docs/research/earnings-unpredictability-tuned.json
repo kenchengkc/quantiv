@@ -1,0 +1,486 @@
+{
+  "comparison": "tuned",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 50438,
+  "excluded": 814,
+  "events": 3026,
+  "matched": 49624,
+  "mae_pp": {
+    "calibrated": 5.267005835170772,
+    "reference": 4.905393751907972,
+    "earnings_unpredictability": 4.903866663539856
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 6.865610074857164,
+    "earnings_unpredictability": 6.89460355646524
+  },
+  "saved_vs_reference_pp": {
+    "earnings_unpredictability": 0.001527088368116658
+  },
+  "equal_event_mae_pp": {
+    "calibrated": 5.24893514163187,
+    "reference": 4.889361689520848,
+    "earnings_unpredictability": 4.887802965326047
+  },
+  "issuer": {
+    "clusters": 3019,
+    "saved_pp_97.5": {
+      "earnings_unpredictability": [
+        -0.004105226310545345,
+        0.007426109140029405
+      ]
+    }
+  },
+  "week": {
+    "clusters": 12,
+    "saved_pp_97.5": {
+      "earnings_unpredictability": [
+        -0.00570936791274579,
+        0.007668804434366159
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 35206,
+      "mae_pp": {
+        "calibrated": 5.762885214944912,
+        "reference": 5.285478549427479,
+        "earnings_unpredictability": 5.28332606879408
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 8.284160584690682,
+        "earnings_unpredictability": 8.321511330942165
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.002152480633398568
+      }
+    },
+    "strict_options": {
+      "matched": 14418,
+      "mae_pp": {
+        "calibrated": 4.056163177081688,
+        "reference": 3.97729932955593,
+        "earnings_unpredictability": 3.97729932955593
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 1.9442967179268744,
+        "earnings_unpredictability": 1.9442967179268744
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0
+      }
+    }
+  },
+  "by_quarter": {
+    "2026Q1": {
+      "matched": 49624,
+      "mae_pp": {
+        "calibrated": 5.267005835170772,
+        "reference": 4.905393751907972,
+        "earnings_unpredictability": 4.903866663539856
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.865610074857164,
+        "earnings_unpredictability": 6.89460355646524
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.001527088368116658
+      }
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 2586,
+      "mae_pp": {
+        "calibrated": 5.209580436668749,
+        "reference": 4.839141831072481,
+        "earnings_unpredictability": 4.837521663333622
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.110718609676447,
+        "earnings_unpredictability": 7.141818383613218
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0016201677388583136
+      }
+    },
+    "2": {
+      "matched": 1885,
+      "mae_pp": {
+        "calibrated": 5.276737695088451,
+        "reference": 4.888129436163862,
+        "earnings_unpredictability": 4.891920274101852
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.364555173669196,
+        "earnings_unpredictability": 7.2927146131365195
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.00379083793799051
+      }
+    },
+    "3": {
+      "matched": 1296,
+      "mae_pp": {
+        "calibrated": 5.556450079441968,
+        "reference": 5.166372891160691,
+        "earnings_unpredictability": 5.166517552133577
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.020259026973063,
+        "earnings_unpredictability": 7.017655548658352
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.00014466097288590163
+      }
+    },
+    "4": {
+      "matched": 1106,
+      "mae_pp": {
+        "calibrated": 5.370926252554008,
+        "reference": 4.979665499720237,
+        "earnings_unpredictability": 4.977776862018958
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.284791010632774,
+        "earnings_unpredictability": 7.319955107335496
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0018886377012794497
+      }
+    },
+    "5": {
+      "matched": 1866,
+      "mae_pp": {
+        "calibrated": 5.210481517492047,
+        "reference": 4.859733845191877,
+        "earnings_unpredictability": 4.858381957945069
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.731578859318077,
+        "earnings_unpredictability": 6.757524393186099
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0013518872468081256
+      }
+    },
+    "6": {
+      "matched": 2883,
+      "mae_pp": {
+        "calibrated": 5.253951260053939,
+        "reference": 4.9186170854779405,
+        "earnings_unpredictability": 4.9145694554704455
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.382513997142714,
+        "earnings_unpredictability": 6.459553729853395
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.004047630007494973
+      }
+    },
+    "7": {
+      "matched": 2919,
+      "mae_pp": {
+        "calibrated": 5.243735701555313,
+        "reference": 4.895328454641546,
+        "earnings_unpredictability": 4.893766162005545
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.644256437455997,
+        "earnings_unpredictability": 6.674049942028271
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0015622926360006062
+      }
+    },
+    "8": {
+      "matched": 2530,
+      "mae_pp": {
+        "calibrated": 5.187621790737172,
+        "reference": 4.850268473334288,
+        "earnings_unpredictability": 4.847259873849053
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.503043803332953,
+        "earnings_unpredictability": 6.5610395402351145
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0030085994852351305
+      }
+    },
+    "9": {
+      "matched": 1744,
+      "mae_pp": {
+        "calibrated": 5.159176639551984,
+        "reference": 4.809507622631881,
+        "earnings_unpredictability": 4.8135350908481485
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.777612812079791,
+        "earnings_unpredictability": 6.699548646077192
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.004027468216267316
+      }
+    },
+    "10": {
+      "matched": 1117,
+      "mae_pp": {
+        "calibrated": 5.515661609439371,
+        "reference": 5.133335001615233,
+        "earnings_unpredictability": 5.125930883303785
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.931654530253139,
+        "earnings_unpredictability": 7.0658926114794625
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.007404118311447938
+      }
+    },
+    "11": {
+      "matched": 1069,
+      "mae_pp": {
+        "calibrated": 5.455763372801759,
+        "reference": 5.069523509399247,
+        "earnings_unpredictability": 5.064414958857816
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.079483419827326,
+        "earnings_unpredictability": 7.1731192722709665
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.005108550541431001
+      }
+    },
+    "12": {
+      "matched": 1859,
+      "mae_pp": {
+        "calibrated": 5.234383639734082,
+        "reference": 4.8870572163261405,
+        "earnings_unpredictability": 4.891194049230893
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.635478927669625,
+        "earnings_unpredictability": 6.556447026504619
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.004136832904752197
+      }
+    },
+    "13": {
+      "matched": 2872,
+      "mae_pp": {
+        "calibrated": 5.269667754549627,
+        "reference": 4.927187112246275,
+        "earnings_unpredictability": 4.918601136870358
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.499093647937626,
+        "earnings_unpredictability": 6.6620256538217575
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.008585975375916988
+      }
+    },
+    "14": {
+      "matched": 2911,
+      "mae_pp": {
+        "calibrated": 5.2432927475815205,
+        "reference": 4.8813609240796385,
+        "earnings_unpredictability": 4.882761597316134
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.902758265191733,
+        "earnings_unpredictability": 6.876044646404356
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.0014006732364952867
+      }
+    },
+    "15": {
+      "matched": 2550,
+      "mae_pp": {
+        "calibrated": 5.144334096316347,
+        "reference": 4.793557786225145,
+        "earnings_unpredictability": 4.793098620047412
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.818692245170821,
+        "earnings_unpredictability": 6.827617913083062
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.00045916617773311685
+      }
+    },
+    "16": {
+      "matched": 1802,
+      "mae_pp": {
+        "calibrated": 5.181927803992577,
+        "reference": 4.816200798916793,
+        "earnings_unpredictability": 4.810586944367501
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.057740264038381,
+        "earnings_unpredictability": 7.166075516122882
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0056138545492920855
+      }
+    },
+    "17": {
+      "matched": 1241,
+      "mae_pp": {
+        "calibrated": 5.453315513347357,
+        "reference": 5.088916013108572,
+        "earnings_unpredictability": 5.094473658108892
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.682164260382384,
+        "earnings_unpredictability": 6.580251121729086
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.005557645000319411
+      }
+    },
+    "18": {
+      "matched": 1090,
+      "mae_pp": {
+        "calibrated": 5.310439539044732,
+        "reference": 4.893014467844511,
+        "earnings_unpredictability": 4.899563825789551
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.860461796638962,
+        "earnings_unpredictability": 7.73713193106218
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.006549357945040413
+      }
+    },
+    "19": {
+      "matched": 1837,
+      "mae_pp": {
+        "calibrated": 5.287300250013461,
+        "reference": 4.93227833519904,
+        "earnings_unpredictability": 4.924851220066387
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.714616118377547,
+        "earnings_unpredictability": 6.855086959477119
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.0074271151326534834
+      }
+    },
+    "20": {
+      "matched": 2859,
+      "mae_pp": {
+        "calibrated": 5.320486968882443,
+        "reference": 4.94879100120905,
+        "earnings_unpredictability": 4.9488063998291745
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.986126831008244,
+        "earnings_unpredictability": 6.985837409753859
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -1.5398620124784657e-05
+      }
+    },
+    "21": {
+      "matched": 2876,
+      "mae_pp": {
+        "calibrated": 5.289561564380605,
+        "reference": 4.908067681759725,
+        "earnings_unpredictability": 4.903467598769161
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.212202334307305,
+        "earnings_unpredictability": 7.29916763255698
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.004600082990563692
+      }
+    },
+    "22": {
+      "matched": 2556,
+      "mae_pp": {
+        "calibrated": 5.161156240148597,
+        "reference": 4.812175681714531,
+        "earnings_unpredictability": 4.814982393143456
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.761673977612781,
+        "earnings_unpredictability": 6.707292530930509
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.0028067114289251904
+      }
+    },
+    "23": {
+      "matched": 1859,
+      "mae_pp": {
+        "calibrated": 5.1200940510214075,
+        "reference": 4.766092860410857,
+        "earnings_unpredictability": 4.767059007260294
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.913958749252491,
+        "earnings_unpredictability": 6.895089040223512
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": -0.0009661468494375214
+      }
+    },
+    "24": {
+      "matched": 1238,
+      "mae_pp": {
+        "calibrated": 5.395177250877108,
+        "reference": 5.031828203626537,
+        "earnings_unpredictability": 5.023841637720464
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 6.734700832887375,
+        "earnings_unpredictability": 6.882732408768866
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.00798656590607294
+      }
+    },
+    "25": {
+      "matched": 1073,
+      "mae_pp": {
+        "calibrated": 5.4534299609027785,
+        "reference": 5.06311965520483,
+        "earnings_unpredictability": 5.057645163649727
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 7.157152626809104,
+        "earnings_unpredictability": 7.257538835018473
+      },
+      "saved_vs_reference_pp": {
+        "earnings_unpredictability": 0.005474491555103711
+      }
+    }
+  },
+  "matched_optionless_with_earnings_unpredictability": 22919,
+  "supported_optionless": {
+    "matched": 22919,
+    "mae_pp": {
+      "calibrated": 6.030617967649117,
+      "reference": 5.569975989722745,
+      "earnings_unpredictability": 5.5666695525666965
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 7.638387647790945,
+      "earnings_unpredictability": 7.693215149280608
+    },
+    "saved_vs_reference_pp": {
+      "earnings_unpredictability": 0.003306437156048503
+    }
+  }
+}

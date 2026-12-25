@@ -18,13 +18,16 @@ from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
 from research.industry_peers import classify, industry_moves, read_filings
 from research.peer_reactions import peer_moves
+from research.sec_fundamentals import fundamentals
 from research.volatility_history import volatility_history
 from research.walk_forward import feature_target_split
 
 EVENT = ["__symbol", "__earnings_date"]
 LEADS = range(1, 26)
 MODELS = ["reference", "pooled", "residual"]
-EXTRA_FEATURES = {"peers": "__peer_move", "volatility_history": "__volatility_history"}
+SEC_FEATURES = ("total_assets", "earnings_unpredictability")
+EXTRA_FEATURES = {"peers": "__peer_move", "volatility_history": "__volatility_history",
+                  **{name: "__" + name for name in SEC_FEATURES}}
 
 
 def load_development(directory: Path) -> pd.DataFrame:
@@ -162,8 +165,12 @@ def _intervals(savings, clusters, seed):
     for _ in range(50):
         indices = rng.integers(len(counts), size=(100, len(counts)))
         draws.append(totals[indices].sum(axis=1) / counts[indices].sum(axis=1)[:, None])
-    bounds = np.quantile(np.concatenate(draws), [0.025, 0.975], axis=0)
-    return {"clusters": len(counts), "saved_pp_95": dict(zip(savings.columns, bounds.T.tolist()))}
+    # The two standalone SEC experiments share one 5% error budget.
+    adjusted = any(name in SEC_FEATURES for name in savings.columns)
+    tail = 0.0125 if adjusted else 0.025
+    bounds = np.quantile(np.concatenate(draws), [tail, 1 - tail], axis=0)
+    key = "saved_pp_97.5" if adjusted else "saved_pp_95"
+    return {"clusters": len(counts), key: dict(zip(savings.columns, bounds.T.tolist()))}
 
 
 def _metrics(errors, models):
@@ -200,7 +207,7 @@ def summarize(scores):
         optionless = errors.loc[errors.__cohort == "optionless"]
         supported = optionless.loc[optionless.supported]
         report[f"matched_optionless_with_{candidate}"] = len(supported)
-        if candidate == "volatility_history" or "classified" in optionless:
+        if candidate != "peers" or "classified" in optionless:
             report["supported_optionless"] = _metrics(supported, models) if len(supported) else None
         if "classified" in optionless:
             report["peer_definition"] = "sec_sic_3" if "sic4_supported" in optionless else "sec_sic_4"
@@ -218,6 +225,9 @@ def main():
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
     experiments = parser.add_mutually_exclusive_group()
+    experiments.add_argument("--total-assets", type=Path, metavar="SEC_DIR", help="Add log assets from prior filings")
+    experiments.add_argument("--earnings-unpredictability", type=Path, metavar="SEC_DIR",
+                             help="Add variability of year-over-year earnings changes from prior filings")
     experiments.add_argument("--volatility-history", action="store_true",
                              help="Rescale prior earnings moves by each ticker's pre-report volatility")
     experiments.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
@@ -227,7 +237,10 @@ def main():
     if args.sic_digits is not None and not args.industry:
         parser.error("--sic-digits requires --industry")
     frame = load_development(args.archive)
-    if args.volatility_history:
+    sec = next((name for name in SEC_FEATURES if getattr(args, name)), None)
+    if sec:
+        frame[EXTRA_FEATURES[sec]] = fundamentals(frame, getattr(args, sec))[sec]
+    elif args.volatility_history:
         frame["__volatility_history"] = volatility_history(frame)
     elif args.industry:
         identities = classify(frame, *read_filings(args.industry))

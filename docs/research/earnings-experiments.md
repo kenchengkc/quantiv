@@ -4,7 +4,7 @@
 
 These are exploratory comparisons on development data. The [October benchmark](../PAIRED_BENCHMARKS.md) and its 4.62% relative error reduction cover a different period and model. The [registered one-day study](optionless-t1/README.md) remains separate.
 
-Two follow-up experiments tested whether [other companies’ reactions](peer-reactions.md) or [a company’s own volatility-adjusted history](volatility-history.md) improve the existing model.
+Follow-up experiments tested [peer reactions](peer-reactions.md), [volatility-adjusted history](volatility-history.md) and [as-filed company size and earnings unpredictability](sec-fundamentals.md) as separate inputs.
 
 ## Primary comparison
 

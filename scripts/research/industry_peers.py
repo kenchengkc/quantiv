@@ -32,11 +32,7 @@ def read_filings(directory: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
         rows = pd.read_csv(io.BytesIO(data), sep="\t", quoting=csv.QUOTE_NONE,
                            dtype=str, na_filter=False, usecols=columns)
         if insider:
-            symbols.append(pd.DataFrame({
-                "day": pd.to_datetime(rows.FILING_DATE, format="%d-%b-%Y"),
-                "cik": rows.ISSUERCIK.astype(int),
-                "symbol": rows.ISSUERTRADINGSYMBOL.str.strip().str.upper(),
-            }))
+            symbols.append(issuer_links(rows))
         else:
             filed = pd.to_datetime(rows.filed, format="%Y%m%d")
             accepted = pd.to_datetime(rows.accepted.str[:10], format="%Y-%m-%d")
@@ -48,18 +44,30 @@ def read_filings(directory: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     return pd.concat(symbols, ignore_index=True), pd.concat(industries, ignore_index=True)
 
 
-def classify(frame, symbols, industries):
+def issuer_links(rows):
+    return pd.DataFrame({
+        "day": pd.to_datetime(rows.FILING_DATE, format="%d-%b-%Y"),
+        "cik": rows.ISSUERCIK.astype(int),
+        "symbol": rows.ISSUERTRADINGSYMBOL.str.strip().str.upper(),
+    })
+
+
+def snapshot_issuers(frame, symbols):
     """Reject ambiguous names in either direction and never fill back from later filings."""
     links = symbols.drop_duplicates().set_index("day").sort_index()
-    codes = industries.drop_duplicates().sort_values("day")
-    codes.loc[codes.duplicated(["day", "cik"], keep=False), "sic"] = None
-    codes = codes.set_index("day")
-    snapshots = []
     for day, tickers in frame.__symbol.groupby(frame.__snapshot_date):
         window = slice(day - pd.Timedelta(days=180), day - pd.Timedelta(days=1))
         pairs = links.loc[window].drop_duplicates()
         unique = ~pairs.symbol.duplicated(keep=False) & ~pairs.cik.duplicated(keep=False)
-        issuers = tickers.map(pairs.loc[unique].set_index("symbol").cik)
+        yield window, tickers.map(pairs.loc[unique].set_index("symbol").cik)
+
+
+def classify(frame, symbols, industries):
+    codes = industries.drop_duplicates().sort_values("day")
+    codes.loc[codes.duplicated(["day", "cik"], keep=False), "sic"] = None
+    codes = codes.set_index("day")
+    snapshots = []
+    for window, issuers in snapshot_issuers(frame, symbols):
         latest = codes.loc[window].drop_duplicates("cik", keep="last").set_index("cik")
         snapshots.append(pd.DataFrame({"cik": issuers, "sic": issuers.map(latest.sic)}))
     return pd.concat(snapshots).reindex(frame.index)
