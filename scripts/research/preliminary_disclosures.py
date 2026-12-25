@@ -1,6 +1,8 @@
 """Detect explicit preliminary results in historical Item 2.02 filings."""
 
+from collections import defaultdict
 from datetime import date, timedelta
+from itertools import islice
 import json
 from pathlib import Path
 import re
@@ -36,33 +38,41 @@ PERIOD = re.compile(
 )
 
 
+def _normalize(text: str) -> str:
+    return re.sub(r"[\s|*_#\u200b]+", " ", text.lower())
+
+
 def results_section(text: str) -> str | None:
     """Ignore later items and forward-looking boilerplate elsewhere in the filing."""
-    text = re.sub(r"[\s|*_#\u200b]+", " ", text.lower())
+    text = _normalize(text)
     heading = ITEM.search(text)
     if heading:
         return NEXT_ITEM.split(text[heading.end():], maxsplit=1)[0].strip() or None
     return None
 
 
-def preliminary_period(section: str, published: date) -> date | None:
+def _periods(section: str, published: date, *, first_only: bool):
     for announcement in ANNOUNCEMENT.finditer(section):
         start, end = announcement.span()
         prefix = section[max(0, start - 80):start].rsplit(".", 1)[-1]
         if EXCLUDE.search(prefix + section[start:end]):
             continue
-        period = PERIOD.search(section, end, end + 165)
-        if not period or re.search(r"[.;!?]", section[end:period.start()]):
-            continue
-        if EXCLUDE.search(section[end:period.end()]):
-            continue
-        try:
-            reported = pd.Timestamp(period["end"]).date()
-        except ValueError:
-            continue
-        if published - timedelta(days=60) <= reported <= published:
-            return reported
-    return None
+        periods = PERIOD.finditer(section, end, end + 165)
+        # The original primary detector tests only the first period per announcement.
+        for period in islice(periods, 1) if first_only else periods:
+            if re.search(r"[.;!?]", section[end:period.start()]) or EXCLUDE.search(section[end:period.end()]):
+                break
+            end = period.end()
+            try:
+                reported = pd.Timestamp(period["end"]).date()
+            except ValueError:
+                continue
+            if published - timedelta(days=60) <= reported <= published:
+                yield reported
+
+
+def preliminary_period(section: str, published: date) -> date | None:
+    return next(_periods(section, published, first_only=True), None)
 
 
 def _filing_index(db, decode):
@@ -95,6 +105,25 @@ def _filing_index(db, decode):
     return filings
 
 
+def _with_exhibits(db, filings, decode):
+    """Fill only unflagged, readable filings. A filing can supply at most one date."""
+    db.register("unflagged", filings.loc[filings.known & filings.disclosed.isna()])
+    rows = db.sql("""
+        SELECT h.accession, h.published, d.tokens
+        FROM documents d JOIN unflagged h USING (accession)
+        WHERE h.eligible AND d.form = '8-K' AND regexp_full_match(d.document_type, 'EX-99([.][0-9]+)?')
+          AND d.filing_date = h.filing_date AND list_contains(d.ciks, h.cik)
+    """)
+    periods = defaultdict(set)
+    while batch := rows.fetchmany(32):
+        for accession, published, tokens in batch:
+            lead = _normalize(decode(tokens, skip_special_tokens=False)).strip()[:2500]
+            periods[accession].update(_periods(lead, published.date(), first_only=False))
+    unique = {key: next(iter(dates)) for key, dates in periods.items() if len(dates) == 1}
+    extra = pd.to_datetime(filings.accession.map(unique))
+    return filings.assign(disclosed=filings.disclosed.fillna(extra))
+
+
 def _flags(db, snapshots, filings):
     db.register("snapshots", snapshots)
     db.register("disclosures", filings)
@@ -122,7 +151,7 @@ def _flags(db, snapshots, filings):
     """).df().set_index("row_id").flag.astype(float)
 
 
-def preliminary_disclosures(frame: pd.DataFrame, directory: Path) -> pd.Series:
+def preliminary_disclosures(frame: pd.DataFrame, directory: Path, *, include_exhibits=False) -> pd.DataFrame:
     from tokenizers import Tokenizer
 
     files = json.loads(SOURCES.read_bytes())
@@ -132,5 +161,12 @@ def preliminary_disclosures(frame: pd.DataFrame, directory: Path) -> pd.Series:
         db.read_parquet(checked_paths(directory, files, "docs")).create_view("documents")
         filings = _filing_index(db, tokenizer.decode)
         snapshots = filing_snapshots(db, frame, directory)
-        flags = _flags(db, snapshots, filings)
+        flags = _flags(db, snapshots, filings).to_frame("__preliminary")
+        if include_exhibits:
+            expanded = _with_exhibits(db, filings, tokenizer.decode)
+            flags["__with_exhibits"] = _flags(db, snapshots, expanded)
+            if (flags.__preliminary.eq(1) & ~flags.__with_exhibits.eq(1)).any() or not (
+                flags.__preliminary.isna().equals(flags.__with_exhibits.isna())
+            ):
+                raise ValueError("Exhibits changed a primary match or its availability")
     return flags.reindex(range(len(frame))).set_axis(frame.index)

@@ -128,3 +128,94 @@ def test_only_positive_optionless_predictions_change(monkeypatch):
     without_flags = experiment.summarize(scores.loc[~scores.supported | scores.__cohort.eq("strict_options")])
     assert without_flags["supported_optionless"] is None
     assert without_flags["saved_vs_reference_pp"]["preliminary"] == 0
+
+
+def test_only_matching_exhibits_can_supplement_a_readable_primary_filing():
+    filings = pd.DataFrame({
+        "accession": list("abcdef"), "published": pd.Timestamp(DATE), "filing_date": DATE,
+        "cik": "42", "eligible": [True] * 5 + [False], "known": [True, True, True, True, False, False],
+        "disclosed": pd.to_datetime([None, None, None, END, None, None]),
+    })
+    other = RELEASE.replace("December 31", "December 28")
+    exhibit = {"form": "8-K", "ciks": ["42"], "filing_date": DATE, "document_type": "EX-99.1", "tokens": RELEASE}
+    docs = pd.DataFrame([
+        dict(exhibit, accession="a"), dict(exhibit, accession="a", document_type="EX-99"),
+        dict(exhibit, accession="b", ciks=["41"]), dict(exhibit, accession="b", form="8-K/A"),
+        dict(exhibit, accession="b", filing_date=END), dict(exhibit, accession="b", document_type="EX-99X1"),
+        dict(exhibit, accession="b", document_type="EX-10.1"), dict(exhibit, accession="other"),
+        dict(exhibit, accession="c"), dict(exhibit, accession="c", document_type="EX-99.2", tokens=other),
+        dict(exhibit, accession="d", tokens=other), dict(exhibit, accession="e"), dict(exhibit, accession="f"),
+    ])
+    with duckdb.connect() as db:
+        db.register("documents", docs)
+        expanded = disclosure._with_exhibits(db, filings, lambda text, **kw: text)
+    assert pd.isna(filings.disclosed.iloc[0])
+    assert expanded.accession.tolist() == filings.accession.tolist()
+    assert expanded.known.equals(filings.known)
+    assert expanded.disclosed.dropna().to_dict() == {0: pd.Timestamp(END), 3: pd.Timestamp(END)}
+
+
+def test_exhibit_leads_stay_separate_and_conflicts_do_not_flag():
+    filings = pd.DataFrame({
+        "accession": list("abcdef"), "published": pd.Timestamp(DATE), "filing_date": DATE,
+        "cik": "42", "eligible": True, "known": True, "disclosed": pd.NaT,
+    })
+    ambiguous = ("Company announces preliminary results for its fiscal year ended Dec. 31, 2024 "
+                 "and preliminary results for the quarter ended January 3, 2025.")
+    assert disclosure.preliminary_period(ambiguous.lower(), DATE) == END
+    docs = pd.DataFrame({
+        "accession": list("aabcdef"), "form": "8-K", "ciks": [["42"]] * 7, "filing_date": DATE,
+        "document_type": "EX-99.01", "tokens": [
+            "Company reported preliminary sales", PERIOD, "Ordinary results. " + "word " * 501 + RELEASE,
+            RELEASE + " " + RELEASE.replace("December 31", "December 28"),
+            "Actual results exceeded the previously announced preliminary results " + PERIOD,
+            "Reports preliminary results for Q4.\n\nWe reported preliminary revenue " + PERIOD,
+            ambiguous,
+        ],
+    })
+    with duckdb.connect() as db:
+        db.register("documents", docs)
+        expanded = disclosure._with_exhibits(db, filings, lambda text, **kw: text)
+    assert expanded.disclosed.dropna().to_dict() == {4: pd.Timestamp(END)}
+
+
+def test_exhibit_comparison_is_paired_and_keeps_existing_predictions_outside_flags(monkeypatch):
+    dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2025-01-01", "2025-01-02", "2025-01-09",
+                            "2025-01-10", "2025-01-11"])
+    frame = pd.DataFrame({
+        "__earnings_date": dates, "__symbol": list("ABCDEFG"), "__lead": 1,
+        "__snapshot_date": dates - pd.Timedelta(days=1), "__label_available_at": dates,
+        "__cohort": ["strict_options"] + ["optionless"] * 5 + ["strict_options"],
+        "__preliminary": [1., 0., 1., 0., 0., np.nan, 0.], "__with_exhibits": [1., 1., 1., 1., 0., np.nan, 1.],
+        "target": .04, "hist_move_med_4q": .1, "straddle_pct": .09,
+    })
+    inputs = []
+
+    def predict(train, test, lead, *, tune):
+        x, _, _ = experiment.feature_target_split(train)
+        inputs.append(set(x.columns) - {"hist_move_med_4q", "straddle_pct"})
+        return pd.Series([.07, .05, .04][len(inputs) - 1], index=test.index)
+
+    monkeypatch.setattr(experiment, "_predict", predict)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        scores = experiment.evaluate_window(frame, pd.Timestamp("2025-01-01"), pd.Timestamp("2025-02-01"),
+                                            tune=False, pool=pool)
+    assert inputs == [set(), {"preliminary"}, {"with_exhibits"}]
+    assert scores.preliminary.tolist() == pytest.approx([.05, .07, .07, .07, .07])
+    assert scores.with_exhibits.tolist() == pytest.approx([.04, .04, .07, .07, .07])
+    report = experiment.summarize(scores)
+    assert report["matched"] == 5
+    assert report["flagged_optionless_events"] == 1
+    assert report["expanded_optionless_events"] == 2
+    assert report["newly_flagged_optionless"]["matched"] == 1
+    assert report["newly_flagged_optionless"]["saved_vs_primary_pp"] == pytest.approx(3.)
+    assert report["saved_vs_primary_pp"] == pytest.approx(.8)
+    assert "increment_vs_primary" in report["issuer"]["saved_pp_95"]
+
+
+def test_exhibits_require_disclosure_experiment(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["runner", "data", "tuned", "--include-exhibits"])
+    with pytest.raises(SystemExit) as exc:
+        experiment.main()
+    assert exc.value.code == 2
+    assert "--include-exhibits requires --preliminary-disclosures" in capsys.readouterr().err

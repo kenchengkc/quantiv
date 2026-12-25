@@ -4,6 +4,8 @@
 
 This exploratory comparison leaves the [October benchmark](../PAIRED_BENCHMARKS.md) of 4.62% unchanged. We used only historical development files. The [registered one-day study](optionless-t1/README.md) and [promotion checks](../INDEPENDENT_MODEL_EVALUATION.md) remain separate.
 
+The [follow-up on 8-K exhibits](preliminary-exhibits.md) found 38 more reports across both windows. The extra coverage did not consistently improve accuracy over the primary filing alone.
+
 ## All matched forecasts
 
 MAE is measured in percentage points of the absolute earnings move. Lower is better. The last two columns give the relative reduction in MAE against calibration for each model on the same rows.

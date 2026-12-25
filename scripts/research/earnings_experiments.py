@@ -99,10 +99,10 @@ def _predict(train, test, lead, *, tune, offsets=None):
     recipe["n_estimators"] = selected.booster_.num_trees()
     model = lightgbm.LGBMRegressor(**recipe)
     model.fit(x, y, sample_weight=_weights(train))
-    if "preliminary" in x:
-        splits = model.booster_.feature_importance("split")[x.columns.get_loc("preliminary")]
-        logging.info("T-%d preliminary disclosures: %d training rows flagged, %d splits", lead,
-                     x.preliminary.eq(1).sum(), splits)
+    for flag in ("preliminary", "with_exhibits"):
+        if flag in x:
+            splits = model.booster_.feature_importance("split")[x.columns.get_loc(flag)]
+            logging.info("T-%d %s: %d training rows flagged, %d splits", lead, flag, x[flag].eq(1).sum(), splits)
     predictions = pd.Series(model.predict(x_test), index=test.index)
     if offsets is not None:
         predictions += offsets.loc[test.index].fillna(0)
@@ -119,9 +119,12 @@ def _separate(lead, train, test, tune, candidate):
     })
     if candidate:
         # Only the candidate sees the feature. All __ sidecars are excluded by the trainer.
-        column = EXTRA_FEATURES[candidate]
-        feature = {column: column.removeprefix("__")}
-        scores[candidate] = _predict(train.rename(columns=feature), test.rename(columns=feature), lead, tune=tune)
+        inputs = {candidate: EXTRA_FEATURES[candidate]}
+        if candidate == "preliminary" and "__with_exhibits" in train:
+            inputs["with_exhibits"] = "__with_exhibits"
+        for name, column in inputs.items():
+            feature = {column: column.removeprefix("__")}
+            scores[name] = _predict(train.rename(columns=feature), test.rename(columns=feature), lead, tune=tune)
     else:
         scores["residual"] = _predict(train, test, lead, tune=tune, offsets=offsets)
     return scores
@@ -153,6 +156,10 @@ def evaluate_window(frame, start, end, *, tune, pool):
             # A zero is a training example, but only positives change the forecast.
             scores["observed"] = feature.notna()
             supported = feature.eq(1)
+            if "with_exhibits" in scores:
+                expanded = test.__with_exhibits.eq(1)
+                scores["expanded"] = expanded
+                scores.loc[fixed | ~expanded, "with_exhibits"] = scores.reference
         else:
             supported = feature.notna()
         scores["supported"] = supported
@@ -191,17 +198,22 @@ def _intervals(savings, clusters, seed):
 
 def _metrics(errors, models):
     mae = errors[["calibrated", *models]].mean()
-    return {
+    metrics = {
         "matched": len(errors),
         "mae_pp": mae.to_dict(),
         "gain_vs_calibrated_pct": (100 * (1 - mae[models] / mae.calibrated)).to_dict(),
         "saved_vs_reference_pp": {k: mae.reference - mae[k] for k in models[1:]},
     }
+    if "with_exhibits" in models:
+        metrics["saved_vs_primary_pp"] = mae.preliminary - mae.with_exhibits
+    return metrics
 
 
 def summarize(scores):
     candidate = next((name for name in EXTRA_FEATURES if name in scores), None)
     models = ["reference", candidate] if candidate else MODELS
+    if "with_exhibits" in scores:
+        models.append("with_exhibits")
     if scores.duplicated([*EVENT, "__lead"]).any() or not np.isfinite(scores[models]).all().all():
         raise ValueError("Duplicate or incomplete model forecasts")
     errors = scores.loc[scores.calibrated.notna()].copy()
@@ -209,6 +221,8 @@ def summarize(scores):
         errors[name] = 100 * (errors[name] - errors.target).abs()
     events = errors.groupby(EVENT)[["calibrated", *models]].mean()
     savings = errors[models[1:]].rsub(errors.reference, axis=0)
+    if "with_exhibits" in models:
+        savings["increment_vs_primary"] = errors.preliminary - errors.with_exhibits
     report = {
         "available": len(scores), "excluded": len(scores) - len(errors), "events": len(events),
         **_metrics(errors, models),
@@ -229,6 +243,13 @@ def summarize(scores):
             report["observed_optionless"] = int(optionless.observed.sum())
             report["flagged_optionless_events"] = len(supported.drop_duplicates(EVENT))
             report["flagged_optionless_tickers"] = supported.__symbol.nunique()
+            if "with_exhibits" in models:
+                expanded = optionless.loc[optionless.expanded]
+                new = expanded.loc[~expanded.supported]
+                report["expanded_optionless"] = _metrics(expanded, models) if len(expanded) else None
+                report["newly_flagged_optionless"] = _metrics(new, models) if len(new) else None
+                report["expanded_optionless_events"] = len(expanded.drop_duplicates(EVENT))
+                report["events_with_new_forecasts"] = len(new.drop_duplicates(EVENT))
         if "classified" in optionless:
             report["peer_definition"] = "sec_sic_3" if "sic4_supported" in optionless else "sec_sic_4"
             report["matched_optionless_classified"] = int(optionless.classified.sum())
@@ -254,14 +275,18 @@ def main():
                              help="Rescale prior earnings moves by each ticker's pre-report volatility")
     experiments.add_argument("--peers", action="store_true", help="Compare risk and liquidity peers")
     experiments.add_argument("--industry", type=Path, metavar="SEC_DIR", help="Compare industry peers using local SEC ZIPs")
+    parser.add_argument("--include-exhibits", action="store_true", help="Compare primary text with and without EX-99")
     parser.add_argument("--sic-digits", type=int, choices=(3, 4), help="Industry match length (default 4)")
     args = parser.parse_args()
     if args.sic_digits is not None and not args.industry:
         parser.error("--sic-digits requires --industry")
+    if args.include_exhibits and not args.preliminary_disclosures:
+        parser.error("--include-exhibits requires --preliminary-disclosures")
     frame = load_development(args.archive)
     sec = next((name for name in SEC_FEATURES if getattr(args, name)), None)
     if args.preliminary_disclosures:
-        frame["__preliminary"] = preliminary_disclosures(frame, args.preliminary_disclosures)
+        flags = preliminary_disclosures(frame, args.preliminary_disclosures, include_exhibits=args.include_exhibits)
+        frame = frame.join(flags, validate="one_to_one")
     elif sec:
         frame[EXTRA_FEATURES[sec]] = fundamentals(frame, getattr(args, sec))[sec]
     elif args.volatility_history:
