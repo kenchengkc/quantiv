@@ -25,7 +25,8 @@ blob-report/
 # Mutable Quantiv production/research state
 # Canonical market data, release state, forecasts, reconciliation output, and
 # runtime evidence are materialized from R2 or regenerated; they are not source.
-/data/
+/data/*
+!/data/README.md
 *.csv
 *.db
 *.sqlite
@@ -78,6 +79,7 @@ env/
 .env
 .env.*
 !.env.example
+!/apps/frontend/.env.test.local.example
 config/.env.local
 config/.env.development
 config/.env.production
@@ -127,6 +129,7 @@ pids
 
 # Coverage / caches
 coverage/
+!/apps/frontend/app/api/ml/coverage/
 *.lcov
 .nyc_output
 .eslintcache

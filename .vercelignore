@@ -36,12 +36,17 @@ apps/ml/
 # Cloudflare Workers (deployed separately via wrangler)
 workers/
 
-# Python tools — not needed for frontend build
-# NOTE: scripts/ is intentionally kept — the prebuild hook calls
-# scripts/materialize_frontend_release.sh and scripts/frontend_release.py.
-# NOTE: root lib/ and config/ are intentionally kept because the frontend
-# imports lib/data/sp500-constituents.json and config/market_sessions.json.
-tools/
+# Frontend prebuild needs the pinned release verifier and its rclone installer.
+/scripts/*
+!/scripts/materialize_frontend_release.sh
+!/scripts/install_rclone.sh
+!/scripts/frontend_release.py
+/research/
+
+# The frontend TypeScript project imports the market-hours parity fixture.
+/tools/*
+!/tools/fixtures/
+!/tools/fixtures/market-hours.json
 
 # Project documentation
 docs/
@@ -76,4 +81,5 @@ playwright-report/
 .ruff_cache/
 .mplcache/
 .tmp/
-coverage/
+/coverage/
+/apps/frontend/coverage/
