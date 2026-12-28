@@ -51,7 +51,7 @@ We keep all 50 lead-time and quote-availability combinations to avoid selecting 
 
 The offline command checks the aggregate file digest, reconciles error sums and matched counts by lead time and week, then recomputes MAE, relative improvements and intervals. The aggregate file contains counts and absolute error sums in percentage points. It omits individual quotes, forecasts and labels. Distinct event counts and fitted multipliers are supplied by the archive step.
 
-To independently rebuild the totals, use the project's [Python environment](../README.md#data-and-forecasts) and a local copy of the historical admission directory for bundle `629386dcbf2736b8868df166bd54c5a656c197a34c55d1d7be44b5b9bc12c2ff`. The directory must contain `receipt.json`, `development_T1.parquet` through `development_T25.parquet` and the corresponding `predictions_T*.parquet` files.
+To independently rebuild the totals, use the project's [Python environment](../CONTRIBUTING.md#data-and-forecasts) and a local copy of the historical admission directory for bundle `629386dcbf2736b8868df166bd54c5a656c197a34c55d1d7be44b5b9bc12c2ff`. The directory must contain `receipt.json`, `development_T1.parquet` through `development_T25.parquet` and the corresponding `predictions_T*.parquet` files.
 
 ```bash
 python3 -m research.earnings_benchmark --verify-archive /path/to/admission

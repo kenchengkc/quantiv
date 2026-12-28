@@ -1,3 +1,6 @@
-# Architecture decision records
+# Architecture decisions
 
-Use this directory for durable decisions whose rationale should remain easy to discover after implementation. Active operational truth belongs in architecture/control-plane docs and runbooks; superseded plans belong in Git history unless their decision rationale remains relevant.
+- [0001. Separate source control from mutable production state](0001-repository-state-boundary.md)
+- [0002. Separate calendar estimates, evaluation and serving](0002-forecast-evidence.md)
+
+See the [runbooks](../runbooks/README.md) for current procedures.

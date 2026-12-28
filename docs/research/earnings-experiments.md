@@ -59,7 +59,7 @@ These periods have already informed development. The archive cannot prove every 
 
 ## Reproduce
 
-Use the [Python environment](../../README.md#data-and-forecasts) and a local copy of the historical admission directory named in the [archive instructions](../PAIRED_BENCHMARKS.md#what-the-replay-verifies). Only `receipt.json` and `development_T1.parquet` through `development_T25.parquet` are needed. The [runner](../../scripts/research/earnings_experiments.py) checks each file against the pinned digests. It reads no archived test predictions or prospective outcomes. It prints aggregate JSON and saves no models.
+Use the [Python environment](../../CONTRIBUTING.md#data-and-forecasts) and a local copy of the historical admission directory named in the [archive instructions](../PAIRED_BENCHMARKS.md#what-the-replay-verifies). Only `receipt.json` and `development_T1.parquet` through `development_T25.parquet` are needed. The [runner](../../scripts/research/earnings_experiments.py) checks each file against the pinned digests. It reads no archived test predictions or prospective outcomes. It prints aggregate JSON and saves no models.
 
 From the repository root on macOS or Linux, set `archive` to the local directory. These commands reproduce the worker and thread limits used for the two runs.
 

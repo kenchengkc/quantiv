@@ -1,37 +1,30 @@
-# Documentation index
+# Quantiv documentation
 
-Start with the root [README](../README.md), then use the guides below for deeper implementation and operations details. Active documentation stays flat enough to remain searchable and easy to link; `archive/` is reserved only for intentionally historical documents whose old commands and paths may no longer match the live tree.
+Start with the [benchmark replay](../README.md#how-much-does-the-baseline-matter), [local setup](../CONTRIBUTING.md) or [system architecture](ARCHITECTURE.md).
 
-## Architecture and operations
+## Forecasts and evaluation
 
-| Document | When to read it |
-|---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Understand the production data flow, services, API routes, quote pipeline, automation, and data limitations |
-| [RAILWAY_SETUP.md](RAILWAY_SETUP.md) | Deploy FastAPI and the quote worker on Railway |
-| [HMAC_PROXY.md](HMAC_PROXY.md) | Configure signed Vercel-to-Railway ML requests |
-| [MODEL_CONTROL_PLANE.md](MODEL_CONTROL_PLANE.md) | Review signed model bundles, challenger promotion, drift monitoring, and automatic rollback |
-| [PAIRED_BENCHMARKS.md](PAIRED_BENCHMARKS.md) | Reproduce the historical comparison against raw and calibrated forecasts |
-| [ML_FORECAST_COVERAGE.md](ML_FORECAST_COVERAGE.md) | Roll out daily lead coverage, verified optionless outcomes, and ML-only upcoming forecasts |
-| [DUCKDB_ARCHITECTURE.md](DUCKDB_ARCHITECTURE.md) | Review the offline Parquet/DuckDB analytical path and quote-quality views |
-| [PROVIDER_SIGNAL_POLICY.md](PROVIDER_SIGNAL_POLICY.md) | Review paired-evidence gates for experimental vendor signals |
-| [PERFORMANCE.md](PERFORMANCE.md) | Review frontend bottlenecks and prioritized fixes |
-| [PRODUCTION_HARDENING_PLAN.md](PRODUCTION_HARDENING_PLAN.md) | Track the production hardening scope, rollout, and acceptance criteria |
+| Question | Guides |
+| --- | --- |
+| What did the model beat? | [Matched forecasts and calibrated baselines](PAIRED_BENCHMARKS.md) · [Development experiments](research/earnings-experiments.md) · [Preregistered study](research/optionless-t1/README.md) |
+| What information was available? | [Forecast coverage](ML_FORECAST_COVERAGE.md) · [Decision scope](DECISION_SCOPE.md) · [Forecast retention](forecast-retention.md) |
+| Which models can serve predictions? | [ML package](../apps/ml/README.md) · [Independent evaluation](INDEPENDENT_MODEL_EVALUATION.md) · [Historical admission](HISTORICAL_ML_ADMISSION.md) · [Model promotion](MODEL_CONTROL_PLANE.md) |
+| How do I run my own study? | [Research commands](../scripts/research/README.md) · [Research Lab](RESEARCH_LAB.md) · [Snapshots](RESEARCH_SNAPSHOTS.md) · [Retained releases](RETAINED_RESEARCH_RELEASES.md) |
 
-## Scripts, data, and workers
+## Pipeline and application
 
-| Document | When to read it |
-|---|---|
-| [../scripts/README.md](../scripts/README.md) | Run provider sync, scoring, R2, maintenance, and research commands |
-| [../tools/README.md](../tools/README.md) | Generate frontend JSON, market caps, popularity weights, and understand tool test ownership |
-| [../data/README.md](../data/README.md) | Distinguish operational tracked state from isolated research artifacts |
-| [../workers/refresh-prices/README.md](../workers/refresh-prices/README.md) | Configure the Cloudflare Worker that triggers the Vercel quote cron |
-| [R2_SETUP.md](R2_SETUP.md) | Configure R2 and rclone |
+- **Data sources.** [Pipeline commands](../scripts/README.md) · [DuckDB and Parquet](DUCKDB_ARCHITECTURE.md) · [Backfills](EVENT_DATA_BACKFILL.md) · [Provider signals](PROVIDER_SIGNAL_POLICY.md)
+- **Publication.** [Reconciliation](RECONCILIATION_CONTROL_PLANE.md) · [Calendar publication](INDEPENDENT_CALENDAR_PUBLICATION.md) · [Frontend builders](../tools/README.md) · [Evidence receipts](EVIDENCE_RECEIPTS.md)
+- **Public data.** [Trace a number to the UI](NUMBER_TO_UI.md) · [Data contracts](PUBLIC_DATA_CONTRACTS.md) · [JSON schemas](../schemas/README.md) · [Forecast validation](VALIDATION_SURFACE.md)
+- **Frontend.** [Performance](PERFORMANCE.md) · [Typography](TYPOGRAPHY.md)
+- **Storage.** [Local data](../data/README.md) · [Repository state policy](REPOSITORY_STATE_POLICY.md) · [Architecture decisions](adr/README.md)
 
-## Archive
+## Deployment and recovery
 
-Historical documents are retained for design provenance, not as runnable instructions. Prefer the active guides above for current paths and commands.
+- [Runbooks](runbooks/README.md) · [Monitoring and alerts](SLOS.md) · [Model provenance recovery](PROVENANCE_MODEL_RECOVERY.md)
+- [R2 setup](R2_SETUP.md) · [Railway setup](RAILWAY_SETUP.md) · [Runtime security](RAILWAY_RUNTIME_SECURITY.md) · [Signed ML proxy](HMAC_PROXY.md)
+- [Quote worker](../workers/refresh-prices/README.md) · [Refresh scheduler](../workers/daily-refresh-scheduler/README.md)
 
-| Document | Why it is archived |
-|---|---|
-| [archive/DATA_STRATEGY.md](archive/DATA_STRATEGY.md) | Historical ML split notes; active training uses feature_engineering.py, model_trainer.py, and walk-forward research |
-| [archive/EXTENDED_HOURS_AND_OPTIONS_DATA_PLAN.md](archive/EXTENDED_HOURS_AND_OPTIONS_DATA_PLAN.md) | Original provider roadmap; implemented behavior is documented in the architecture and worker guides |
+## Historical plans
+
+The [data strategy](archive/DATA_STRATEGY.md), [provider roadmap](archive/EXTENDED_HOURS_AND_OPTIONS_DATA_PLAN.md) and [hardening plan](archive/PRODUCTION_HARDENING_PLAN.md) describe earlier designs. Their commands and paths may have changed.

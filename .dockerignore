@@ -1,25 +1,32 @@
-# Build context for apps/backend/Dockerfile is the REPO ROOT. A fresh git clone
-# is already clean (only tracked files), but this keeps a dirty working tree —
-# 11G data/, .venv, node_modules, apps/ml/.tmp — out of the build context so
-# `docker build` here and on the VM stays fast. None of these are COPYed by the
-# Dockerfile, so excluding them does not change image contents (Railway parity).
+# Railway builds the API and quote worker from the repository root.
+# Keep the native models and bias curves in apps/ml for legacy serving.
+/apps/backend/tests
+/apps/ml/tests
+/apps/ml/requirements.txt
+/apps/frontend
+/docs
+/research
+/schemas
+/scripts
+/tools
+/workers
+/.github
+**/.env
+**/.env.*
 
 # VCS
 .git
 .gitignore
 
-# Large local-only trees (never COPYed)
+# Local data and dependencies
 /data
+/deploy/oracle/data
 node_modules
 **/node_modules
 .venv
 **/.venv
 **/.tmp
 /.tmp
-
-# This deploy dir's local secrets + reconstructable data cache
-deploy/oracle/.env
-deploy/oracle/data
 
 # Python / build caches
 **/__pycache__

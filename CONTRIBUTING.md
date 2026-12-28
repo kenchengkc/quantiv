@@ -1,113 +1,73 @@
 # Contributing to Quantiv
 
-Quantiv is a production-oriented quantitative research/data platform. Changes should preserve reproducibility, temporal correctness, artifact provenance, and fail-closed control-plane behavior rather than optimizing only for a green UI or a successful happy-path run.
+The [benchmark replay](README.md#how-much-does-the-baseline-matter) runs without credentials or third-party packages. For development, run the commands below from the repository root. Use development credentials only. Keep secrets and production connection strings out of Git.
 
-## Development setup
+## Run the site locally
 
-Use the versions and lockfiles committed to the repository. From the repository root:
+Use Node.js 24 and Python 3.11. The frontend restores the [release pinned in Git](apps/frontend/frontend-release.json). Set up an [rclone remote](docs/R2_SETUP.md) named `r2` with read access to that release. For downloaded objects or local fixtures, use the [offline instructions](docs/runbooks/ARTIFACT_MATERIALIZATION.md) in place of the rclone setting below.
+
+Create `config/.env.local` from [.env.example](.env.example) if it does not exist. Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY` from a Clerk development instance. Set `DATABASE_URL` to a Postgres connection string to persist watchlists.
 
 ```bash
 npm ci
-python -m venv .venv
-source .venv/bin/activate
-pip install --require-hashes -r requirements.txt
-pip install --no-deps -e apps/ml
+export RCLONE_BIN=rclone
+npm run dev
 ```
 
-Copy `.env.example` to the appropriate local configuration file and supply only development credentials. Never commit secrets or production connection strings.
+Open [localhost:3000](http://localhost:3000).
 
-For backend-only work, install the hash-locked backend graph from `apps/backend/requirements.txt` and the local ML package with `--no-deps`.
-
-## Required checks
-
-Run the smallest relevant checks while developing and the full applicable suite before requesting review.
-
-### Python / data pipeline
+### Frontend checks
 
 ```bash
-ruff check scripts tools
-pytest scripts tools -q
-```
-
-### Backend / shared ML package
-
-```bash
-ruff check apps/backend apps/ml/ml apps/ml/tests
-pytest apps/backend/tests apps/ml/tests -q
-```
-
-### Frontend
-
-Configure the shell for the Git-pinned frontend release before running the build or Playwright. For a configured local rclone remote, run `export RCLONE_BIN=rclone`. Offline fixture instructions are in the [artifact materialization runbook](docs/runbooks/ARTIFACT_MATERIALIZATION.md).
-
-```bash
-npm run lint --workspace=apps/frontend
-npm run type-check --workspace=apps/frontend
+npm run lint
+npm run type-check
 npm run test --workspace=apps/frontend -- --run
-npm run build --workspace=apps/frontend
 ```
 
-Run Playwright/performance tests when changing routing, critical rendering, authentication boundaries, or data presentation.
+To check a production build, provide the development instance keys in the shell and run `npm run build`. The Next.js configuration reads `config/.env.production` on production builds.
 
-## Dependency changes
+Run the browser and performance tests for routing, rendering, authentication or data presentation changes. Copy the [test template](apps/frontend/.env.test.local.example) to `apps/frontend/.env.test.local`. Use development keys and set `E2E_CLERK_USER_EMAIL` to a dedicated `+clerk_test` user in the same instance. Without the email, local tests skip signed-in watchlists and admin publication history. [CI on main](.github/workflows/ci.yml) requires it.
 
-Python production and scheduled-pipeline dependencies are represented by input files and generated hash-locked requirements files. Regenerate locks with the repository's requirements compilation script; do not hand-edit resolved transitive versions or remove hashes to make an install pass.
+```bash
+npm exec --workspace=apps/frontend -- playwright install chromium
+npm run test:e2e --workspace=apps/frontend
+npm run build
+npm run test:performance --workspace=apps/frontend
+```
 
-Node changes must update the appropriate lockfile with the package manifest. Avoid adding libraries for functionality already provided by the standard library or existing dependencies.
+## Data and forecasts
 
-A dependency change should be reviewable as a dependency change: explain why it is needed, what runtime surface it affects, and any supply-chain or image-size implications.
+For the [daily refresh](.github/workflows/data-refresh.yml) and [model training](apps/ml/model_trainer.py), install the pipeline dependencies in a Python 3.11 environment.
 
-## Data and artifact ownership
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --require-hashes -r requirements.txt
+python -m pip install --no-deps -e apps/ml
+```
 
-Treat generated production data as a release artifact, not ordinary source code.
+In PowerShell, use `py -3.11 -m venv .venv` and `.\.venv\Scripts\Activate.ps1`, then run the same two install commands. With [input files](data/README.md) in `data/`, run `npm run data:views` followed by `npm run data:frontend` to rebuild the site’s JSON.
 
-- R2 is the canonical store for hosted Parquet/runtime/model/frontend publication artifacts where the relevant control-plane path has been migrated.
-- Immutable objects must be uploaded before mutable discovery pointers are advanced.
-- Digests, sizes, schemas, and release identities must be verified before promotion/materialization.
-- Do not introduce an unverified `latest` fallback into production code.
-- Source-controlled fixtures must be small, intentional, deterministic, and clearly distinguishable from production state.
-- Never overwrite a retained artifact merely to make a newer candidate appear valid.
+### Python checks
 
-When changing publication semantics, update the corresponding runbook and tests in the same pull request.
+Use the root lockfile for pipeline tests. For backend and shared ML tests, use a separate environment with `apps/backend/requirements.txt` in the first install command. Keep the editable ML install in both. Add the test dependencies listed in [CI](.github/workflows/ci.yml) for the suite you run. The full pipeline suite also reads the [verified frontend release](docs/runbooks/ARTIFACT_MATERIALIZATION.md#local-development). Restore it with `RCLONE_BIN=rclone bash scripts/materialize_frontend_release.sh` when using the configured remote.
 
-## Quantitative research controls
+```bash
+# Pipeline
+ruff check scripts tools
+PYTHONPATH=apps/ml:scripts:tools python -m pytest scripts tools -q
 
-Research changes must respect information availability at the prediction cutoff.
+# Backend and shared ML
+ruff check apps/backend apps/ml/ml apps/ml/tests
+python -m pytest apps/backend/tests apps/ml/tests -q
+```
 
-- Do not use future observations, revised values, or post-event fields without an explicit availability/as-of contract.
-- Keep training/evaluation splits temporal when the production problem is temporal.
-- Preserve walk-forward/purging/embargo controls where applicable.
-- Report model-selection families and multiple-testing correction when statistical significance is used to choose among hypotheses/signals/models.
-- Do not tune against a nominal holdout and continue describing it as untouched.
-- Persist machine-readable validation/control evidence when a decision affects model promotion.
+## Review checklist
 
-A better headline metric is not sufficient justification for weakening a leakage, provenance, or validation gate.
+Explain the problem, the behavior that must hold, the checks you ran and any operational or security impact. Include recovery steps and a removal plan for temporary migration paths. Update affected runbooks, setup instructions and environment examples.
 
-## Model promotion and serving
-
-Production model changes must flow through the signed champion/challenger control plane. Do not bypass bundle verification, validation receipts, promotion decisions, serving activation receipts, or exact-bundle forecast checks with ad-hoc file copies.
-
-Rollback behavior is a production feature. Changes to model identity, manifests, signatures, activation, or scoring should include a failure/rollback test.
-
-## Security-sensitive changes
-
-Authentication, admin endpoints, HMAC signing, secret handling, R2 object selection, deployment pointers, SQL/database access, CI permissions, and production workflows are security-sensitive.
-
-Use least-privilege workflow permissions, avoid logging secrets, validate external identifiers before using them as paths/queries, and prefer fail-closed behavior at control boundaries. See `SECURITY.md` for vulnerability reporting.
-
-## Pull requests
-
-Keep PRs cohesive and explain:
-
-- the production/research problem being solved;
-- invariants that must remain true;
-- tests or receipts proving the change;
-- migrations/fallbacks and how they are removed;
-- rollback/recovery behavior;
-- any operational or security impact.
-
-Do not mix generated production data churn with unrelated source changes. If a migration temporarily requires two storage/control paths, describe the exit condition explicitly.
-
-## Documentation
-
-Update the README, architecture docs, runbooks, and `.env.example` when changing supported setup, production topology, control-plane semantics, environment variables, failure modes, or operator actions.
+- **Dependencies.** Explain new runtime costs. Regenerate Python locks with [compile_requirements.sh](scripts/compile_requirements.sh) and commit Node lockfile changes with their manifests.
+- **Data.** Keep fixtures small and deterministic. Follow the [repository state policy](docs/REPOSITORY_STATE_POLICY.md). Upload immutable objects before advancing pointers. Verify identity, digest, size and schema before use. Preserve retained artifacts and reject unverified fallbacks.
+- **Research.** Check feature and label availability at the decision time. Preserve temporal splits, purging and embargoes. Disclose holdout reuse and correct for multiple testing across the declared hypothesis family. Save machine-readable evidence for promotion decisions.
+- **Serving.** Preserve signed bundle verification, validation and activation receipts, model decisions and exact-bundle forecast checks. Test rollback and failure paths for identity, activation, scoring and publication changes.
+- **Security.** Use least privilege, validate external identifiers before building paths or queries and keep secrets out of logs. Review changes to authentication, admin access, signing, deployment and database boundaries against the [security guidance](SECURITY.md).

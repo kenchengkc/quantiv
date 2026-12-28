@@ -1,6 +1,6 @@
 # Quantiv system architecture
 
-This guide documents Quantiv's production data flow, application services, live quote system, and optional ML backend. For installation and common contributor commands, start with the root [README](../README.md).
+This guide documents Quantiv's production data flow, application services, live quote system, and optional ML backend. For installation and common contributor commands, see the [contributor guide](../CONTRIBUTING.md).
 
 ## Overview
 
@@ -200,13 +200,16 @@ See [RAILWAY_SETUP.md](RAILWAY_SETUP.md) for deployment instructions.
 ## Automation
 
 | Workflow | Trigger | Purpose |
-|---|---|---|
-| `ci.yml` | Pull requests and pushes to `main` | Lint, build, pytest, and Playwright |
-| `data-refresh.yml` | Daily at 02:00 America/New_York (DST-aware) | Premarket data refresh, scoring, frontend generation, and publication |
-| `event-forecast-freeze.yml` | Weekday post-close, ET-gated | Refresh finalized session data, validate a candidate, and append eligible pre-event forecasts to the immutable ledger |
-| `refresh-broad.yml` | Weekday off-hours | Polygon quote-cache warming |
-| `refresh-ticker-names.yml` | Quarterly | SEC ticker-name and exchange refresh |
-| `av-enrichment.yml` | Manual only | Isolated provider-signal research artifact; never writes to `main` |
+| --- | --- | --- |
+| [CI](../.github/workflows/ci.yml) | Pull requests and pushes to `main`, manual runs | Verify the pinned release, applications and Railway image |
+| [Data refresh](../.github/workflows/data-refresh.yml) | Daily at 02:00 Eastern, with a GitHub backup at 02:17 | Refresh inputs, score forecasts and publish the site |
+| [Forecast freeze](../.github/workflows/event-forecast-freeze.yml) | Weekdays at 21:30 Eastern | Verify finalized session data and append eligible forecasts to the ledger |
+| [Model retrain](../.github/workflows/model-retrain.yml) | Sunday and manual runs | Fit and assess model candidates |
+| [Broad quotes](../.github/workflows/refresh-broad.yml) | Off-hours | Warm the quote cache with Polygon prices |
+| [Ticker names](../.github/workflows/refresh-ticker-names.yml) | Quarterly | Refresh ticker names and exchanges from SEC data |
+| [Provider benchmark](../.github/workflows/earnings-provider-benchmark.yml) | Manual runs | Compare earnings providers or investigate reporting gaps |
+
+The [scheduler](../workers/daily-refresh-scheduler/README.md) dispatches the daily refresh and forecast freeze. A daily claim prevents the backup schedule from repeating provider work. On Saturdays, the daily refresh also updates Finnhub company profiles and logos.
 
 On US market-session days, daily refresh jobs reject starts at or after 09:00
 Eastern, including manual runs and profile sweeps queued behind the main refresh.
@@ -223,50 +226,17 @@ best-effort; on trading days, a delayed start is permitted only before 09:00, an
 a late or interrupted refresh must be retried in the next overnight or closed-market window. The IANA schedule timezone and
 absolute UTC execution deadline preserve these boundaries through DST transitions.
 
-The nightly workflow broadly performs:
+The refresh restores the current data release, reconciles inputs, builds DuckDB views and validates new forecasts. It imports eligible forecasts, updates ranking metadata and builds the frontend JSON. The [candidate workflow](../.github/workflows/frontend-publication-candidate.yml) checks the proposed deployment pointer before advancing `main`. The [release workflow](../.github/workflows/frontend-publication.yml) verifies immutable objects before updating the R2 discovery pointer. [Production smoke tests](../.github/workflows/production-smoke.yml) verify the deployed release.
 
-```text
-Pull R2 artifacts
-→ synchronize core providers and reconcile inputs
-→ validate the earnings calendar
-→ push Parquet artifacts
-→ build DuckDB views
-→ score recent observations
-→ validate forecasts and publish a content-addressed evidence receipt
-→ import forecasts
-→ update market-cap and popularity metadata
-→ generate frontend JSON
-→ upload and verify immutable frontend release in R2
-→ push the checked deployment pointer to main
-→ redeploy Vercel and verify the public release
-```
+[Model training](INDEPENDENT_MODEL_EVALUATION.md) can finish while current data checks hold activation. Railway verifies the signed bundle and loads every native model before switching versions. The activation receipt binds subsequent imports to that bundle. [Model controls](MODEL_CONTROL_PLANE.md) also govern rollback.
 
-Sunday runs may retrain a signed LightGBM challenger. Mandatory walk-forward,
-baseline, calibration, forecast-handoff, common-holdout, and shadow gates decide
-a bundle replaces the champion. R2 publishes bundle contents before its signed
-pointer. Railway verifies digests, preflights all native models, atomically
-activates the exact decision bundle, and writes an activation receipt before
-the same-bundle forecast is allowed into Neon. Realized monitoring can sign a
-rollback to the previous bundle. See [Model control plane](MODEL_CONTROL_PLANE.md). Saturday runs perform
-a Finnhub profile and logo sweep.
+[Evidence receipts](EVIDENCE_RECEIPTS.md) record run-level validation. A failed publication check blocks ML output. The [provider policy](PROVIDER_SIGNAL_POLICY.md) keeps experimental signals out of production until paired walk-forward results satisfy the evidence and cost criteria.
 
-ML/model publication is fail-closed and produces a shared run-level evidence
-receipt rather than per-value lineage records. See
-[Evidence receipts](EVIDENCE_RECEIPTS.md) for the contract and zero-database-cost
-publication path.
-
-Experimental vendor signals are frozen across collection, frontend publication,
-and ML admission until a pinned paired walk-forward result passes the no-added-
-cost policy. See [Provider signal promotion policy](PROVIDER_SIGNAL_POLICY.md).
-
-The data pipeline also emits one exception-first reconciliation manifest from
-the existing DuckDB views and mapping files. Critical exceptions block scoring;
-warnings expose coverage or instrumentation gaps. See
-[Reconciliation control plane](RECONCILIATION_CONTROL_PLANE.md).
+The [reconciliation manifest](RECONCILIATION_CONTROL_PLANE.md) records exceptions from DuckDB views and mapping files. Critical exceptions block scoring. Warnings flag gaps in coverage or instrumentation.
 
 ## Data behavior and limitations
 
-- Headline expected move is generally straddle- or IV-derived unless an ML result is available.
+- The [display resolver](../tools/frontend_data/display_forecast.py) can fall back from ML to options or historical estimates. Each estimate retains its method and date.
 - ML values may come from nightly static JSON or a successful live Railway prediction.
 - Live quotes are cached and may be stale or unavailable when providers or refresh workers are not configured.
 - Provider datasets can disagree on announcement dates, timing, EPS, and revenue estimates.
