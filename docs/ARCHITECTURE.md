@@ -57,7 +57,7 @@ flowchart TB
     UPSTASH -->|Read quotes| BATCH
     BATCH -->|Return prices| VERCEL
     BATCH -->|Record demand| INTEREST
-    INTEREST -->|Prioritize symbols| WRITERS
+    INTEREST -->|Prioritize symbols| OWNER
   end
 ```
 
