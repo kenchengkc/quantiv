@@ -1,0 +1,531 @@
+{
+  "comparison": "stability",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 221088,
+  "excluded": 4424,
+  "events": 12887,
+  "matched": 216664,
+  "mae_pp": {
+    "calibrated": 5.105133123946691,
+    "reference": 4.848605934737225,
+    "overnight_gap": 4.848779293878159
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 5.024887362998854,
+    "overnight_gap": 5.021491581993242
+  },
+  "saved_vs_reference_pp": {
+    "overnight_gap": -0.00017335914093408178
+  },
+  "equal_event_mae_pp": {
+    "calibrated": 5.098224248648995,
+    "reference": 4.842387865240933,
+    "overnight_gap": 4.842632559124416
+  },
+  "issuer": {
+    "clusters": 3654,
+    "saved_pp_97.5": {
+      "overnight_gap": [
+        -0.0032894002685478927,
+        0.002927847015585237
+      ]
+    }
+  },
+  "week": {
+    "clusters": 52,
+    "saved_pp_97.5": {
+      "overnight_gap": [
+        -0.003341351325295816,
+        0.003008643347784515
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 154937,
+      "mae_pp": {
+        "calibrated": 5.47172259809567,
+        "reference": 5.150253973140604,
+        "overnight_gap": 5.15049639867428
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.875089959183,
+        "overnight_gap": 5.870659443393322
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.00024242553367592734
+      }
+    },
+    "strict_options": {
+      "matched": 61727,
+      "mae_pp": {
+        "calibrated": 4.1849803001220955,
+        "reference": 4.091458460761422,
+        "overnight_gap": 4.091458460761422
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 2.234702021367818,
+        "overnight_gap": 2.234702021367818
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0
+      }
+    }
+  },
+  "by_quarter": {
+    "2025Q1": {
+      "matched": 51007,
+      "mae_pp": {
+        "calibrated": 5.130797178189639,
+        "reference": 4.901076205089897,
+        "overnight_gap": 4.900528658569705
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.477295927351344,
+        "overnight_gap": 4.487967690455131
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0005475465201918439
+      }
+    },
+    "2025Q2": {
+      "matched": 53130,
+      "mae_pp": {
+        "calibrated": 5.134190270537379,
+        "reference": 4.881437937707058,
+        "overnight_gap": 4.878613383952059
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.922924930942751,
+        "overnight_gap": 4.9779395214850535
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.002824553754998682
+      }
+    },
+    "2025Q3": {
+      "matched": 56329,
+      "mae_pp": {
+        "calibrated": 5.14853817443849,
+        "reference": 4.8882738277557625,
+        "overnight_gap": 4.8934615518823374
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.0551115261199815,
+        "overnight_gap": 4.954350417805175
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.005187724126574977
+      }
+    },
+    "2025Q4": {
+      "matched": 56198,
+      "mae_pp": {
+        "calibrated": 5.010862585808568,
+        "reference": 4.730182358390962,
+        "overnight_gap": 4.7288182283319555
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.601435333958859,
+        "overnight_gap": 5.62865879170984
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0013641300590068184
+      }
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 11169,
+      "mae_pp": {
+        "calibrated": 5.0136266549062105,
+        "reference": 4.7485336139410474,
+        "overnight_gap": 4.748800426534867
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.287450765919111,
+        "overnight_gap": 5.282129017568371
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.00026681259381966527
+      }
+    },
+    "2": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.973142176463948,
+        "reference": 4.746103388313368,
+        "overnight_gap": 4.743052229801349
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.565298559632391,
+        "overnight_gap": 4.62665129003409
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.003051158512018759
+      }
+    },
+    "3": {
+      "matched": 5916,
+      "mae_pp": {
+        "calibrated": 5.144819562606419,
+        "reference": 4.86983420481833,
+        "overnight_gap": 4.863382889707922
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.34489799772061,
+        "overnight_gap": 5.470292387784315
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.006451315110408196
+      }
+    },
+    "4": {
+      "matched": 4852,
+      "mae_pp": {
+        "calibrated": 5.2377433730390255,
+        "reference": 4.958872823006028,
+        "overnight_gap": 4.952717700884909
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.32424997124653,
+        "overnight_gap": 5.441764742069443
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.006155122121119128
+      }
+    },
+    "5": {
+      "matched": 8068,
+      "mae_pp": {
+        "calibrated": 5.182976912550535,
+        "reference": 4.920195294427307,
+        "overnight_gap": 4.919313098100683
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.070090462623988,
+        "overnight_gap": 5.08711149786124
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0008821963266241184
+      }
+    },
+    "6": {
+      "matched": 12099,
+      "mae_pp": {
+        "calibrated": 5.146574056111802,
+        "reference": 4.877733384147218,
+        "overnight_gap": 4.87771006965982
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.22368218223388,
+        "overnight_gap": 5.224135192083623
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 2.3314487398451433e-05
+      }
+    },
+    "7": {
+      "matched": 12676,
+      "mae_pp": {
+        "calibrated": 5.098128068093804,
+        "reference": 4.838105509133044,
+        "overnight_gap": 4.835685498274827
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.100353609947328,
+        "overnight_gap": 5.1478222263864115
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.002420010858216415
+      }
+    },
+    "8": {
+      "matched": 11069,
+      "mae_pp": {
+        "calibrated": 5.01387529836554,
+        "reference": 4.75622075395515,
+        "overnight_gap": 4.753053820706103
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.13883032739929,
+        "overnight_gap": 5.20199371022374
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0031669332490471547
+      }
+    },
+    "9": {
+      "matched": 8159,
+      "mae_pp": {
+        "calibrated": 4.955570107890766,
+        "reference": 4.745176324068143,
+        "overnight_gap": 4.741901731691546
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.245602004249982,
+        "overnight_gap": 4.311681028566127
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0032745923765968854
+      }
+    },
+    "10": {
+      "matched": 5794,
+      "mae_pp": {
+        "calibrated": 5.150760187319565,
+        "reference": 4.9225888506287765,
+        "overnight_gap": 4.914360416646088
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.4298575043837936,
+        "overnight_gap": 4.589609340684508
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.008228433982688799
+      }
+    },
+    "11": {
+      "matched": 4717,
+      "mae_pp": {
+        "calibrated": 5.260097572366542,
+        "reference": 4.9813787306886,
+        "overnight_gap": 4.9801100980044515
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.298739003287068,
+        "overnight_gap": 5.322857047994312
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0012686326841482298
+      }
+    },
+    "12": {
+      "matched": 7905,
+      "mae_pp": {
+        "calibrated": 5.237957058469838,
+        "reference": 4.951529625391552,
+        "overnight_gap": 4.953836373559772
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.468304338523156,
+        "overnight_gap": 5.424265257208227
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.0023067481682206292
+      }
+    },
+    "13": {
+      "matched": 11948,
+      "mae_pp": {
+        "calibrated": 5.159197257418289,
+        "reference": 4.91119372249417,
+        "overnight_gap": 4.916070851791536
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.807017885728648,
+        "overnight_gap": 4.712485169609804
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.004877129297366167
+      }
+    },
+    "14": {
+      "matched": 12646,
+      "mae_pp": {
+        "calibrated": 5.09971728696194,
+        "reference": 4.833346660005267,
+        "overnight_gap": 4.839326256215888
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.223243014621259,
+        "overnight_gap": 5.1059895302779434
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.005979596210621274
+      }
+    },
+    "15": {
+      "matched": 11099,
+      "mae_pp": {
+        "calibrated": 5.035538396938232,
+        "reference": 4.775407663787648,
+        "overnight_gap": 4.774557705018484
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.165897122515273,
+        "overnight_gap": 5.182776325932348
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0008499587691641608
+      }
+    },
+    "16": {
+      "matched": 8253,
+      "mae_pp": {
+        "calibrated": 4.981269295064065,
+        "reference": 4.7486483243175925,
+        "overnight_gap": 4.743572079010404
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.669913569558992,
+        "overnight_gap": 4.7718202324294134
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.005076245307188643
+      }
+    },
+    "17": {
+      "matched": 5827,
+      "mae_pp": {
+        "calibrated": 5.16403183244547,
+        "reference": 4.918321762710015,
+        "overnight_gap": 4.922541687327823
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.7581052500812575,
+        "overnight_gap": 4.676387616365407
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.0042199246178080685
+      }
+    },
+    "18": {
+      "matched": 4566,
+      "mae_pp": {
+        "calibrated": 5.24469489792271,
+        "reference": 4.948962871636678,
+        "overnight_gap": 4.954760650239044
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.638688847337225,
+        "overnight_gap": 5.52814326336698
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.005797778602365966
+      }
+    },
+    "19": {
+      "matched": 7680,
+      "mae_pp": {
+        "calibrated": 5.1984685079003325,
+        "reference": 4.908048107689494,
+        "overnight_gap": 4.918292321177504
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.586653064637681,
+        "overnight_gap": 5.389590920807397
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.010244213488010523
+      }
+    },
+    "20": {
+      "matched": 11681,
+      "mae_pp": {
+        "calibrated": 5.1584390034233385,
+        "reference": 4.915119343441846,
+        "overnight_gap": 4.912348426037437
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.716924244330811,
+        "overnight_gap": 4.770640444184493
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0027709174044092677
+      }
+    },
+    "21": {
+      "matched": 12518,
+      "mae_pp": {
+        "calibrated": 5.133452109831973,
+        "reference": 4.861831552281792,
+        "overnight_gap": 4.864420622088033
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.291187133701946,
+        "overnight_gap": 5.240751875890126
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.002589069806240296
+      }
+    },
+    "22": {
+      "matched": 11051,
+      "mae_pp": {
+        "calibrated": 5.036082192496011,
+        "reference": 4.786289212081476,
+        "overnight_gap": 4.785109588405548
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.960065599936748,
+        "overnight_gap": 4.98348903964323
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": 0.0011796236759282763
+      }
+    },
+    "23": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.98804829631541,
+        "reference": 4.7669889032900885,
+        "overnight_gap": 4.769624729689124
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.431781327951734,
+        "overnight_gap": 4.378938487577033
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.002635826399035146
+      }
+    },
+    "24": {
+      "matched": 5809,
+      "mae_pp": {
+        "calibrated": 5.090914549158293,
+        "reference": 4.856135278395765,
+        "overnight_gap": 4.858995186229954
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.611730731197305,
+        "overnight_gap": 4.5555540303987785
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.0028599078341891015
+      }
+    },
+    "25": {
+      "matched": 4628,
+      "mae_pp": {
+        "calibrated": 5.264138101930765,
+        "reference": 4.987814372409724,
+        "overnight_gap": 4.993302229758643
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.249173258195716,
+        "overnight_gap": 5.144923383996813
+      },
+      "saved_vs_reference_pp": {
+        "overnight_gap": -0.005487857348919434
+      }
+    }
+  },
+  "matched_optionless_with_overnight_gap": 154522,
+  "supported_optionless": {
+    "matched": 154522,
+    "mae_pp": {
+      "calibrated": 5.470647824645432,
+      "reference": 5.149314866116278,
+      "overnight_gap": 5.149557942732624
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 5.873764293170913,
+      "overnight_gap": 5.8693210055724805
+    },
+    "saved_vs_reference_pp": {
+      "overnight_gap": -0.00024307661634637157
+    }
+  }
+}

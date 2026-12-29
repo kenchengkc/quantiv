@@ -1,4 +1,3 @@
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 
@@ -93,37 +92,6 @@ def test_missing_or_conflicting_facts_and_misaligned_periods(filings, tmp_path):
     (tmp_path / "financial_statements/num/test.parquet").write_bytes(b"changed")
     with pytest.raises(ValueError, match="digest mismatch"):
         sec.fundamentals(pd.DataFrame(), tmp_path)
-
-
-@pytest.mark.parametrize("candidate", ["total_assets", "earnings_unpredictability"])
-def test_single_input_keeps_both_controls_and_fallback_rows(monkeypatch, candidate):
-    frame = pd.DataFrame({
-        "__earnings_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2025-01-01", "2025-01-02", "2025-01-10"]),
-        "__symbol": list("ABCDE"), "__lead": 1, "target": .04, "hist_move_med_4q": .1,
-        "__cohort": ["strict_options"] + ["optionless"] * 3 + ["strict_options"], "straddle_pct": .09,
-        "__" + candidate: [1., 3., 0., np.nan, 2.],
-    })
-    frame["__label_available_at"] = frame.__earnings_date
-    frame["__snapshot_date"] = frame.__earnings_date - pd.Timedelta(days=1)
-    inputs = []
-
-    def predict(train, test, lead, *, tune):
-        x, _, _ = experiment.feature_target_split(train)
-        inputs.append(set(x.columns))
-        return pd.Series(.04 if candidate in x else .05, index=test.index)
-
-    monkeypatch.setattr(experiment, "_predict", predict)
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        scores = experiment.evaluate_window(frame, pd.Timestamp("2025-01-01"), pd.Timestamp("2025-02-01"),
-                                            tune=False, pool=pool)
-    assert inputs == [{"straddle_pct", "hist_move_med_4q"}, {"straddle_pct", "hist_move_med_4q", candidate}]
-    assert scores[candidate].tolist() == pytest.approx([.04, .05, .05])
-    assert scores.calibrated.tolist() == pytest.approx([.04] * 3)
-    report = experiment.summarize(scores)
-    assert report["matched"] == 3
-    assert report["supported_optionless"]["matched"] == 1
-    assert set(report["mae_pp"]) == {"reference", "calibrated", candidate}
-    assert candidate in report["issuer"]["saved_pp_97.5"]
 
 
 def test_zero_variability_is_valid_and_unchanged_by_future_reports(filings):

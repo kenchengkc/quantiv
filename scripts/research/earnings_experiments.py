@@ -15,6 +15,7 @@ import pandas as pd
 
 from ml.training_split import chronological_train_val_split, half_life_weights, temporal_dates
 from model_trainer import train_point_model, tune_hyperparameters
+from research import market_features
 from research.earnings_archive import BASELINES, _checked_bytes, fit_scale
 from research.earnings_benchmark import EVIDENCE, read_evidence
 from research.industry_peers import classify, industry_moves, read_filings
@@ -28,15 +29,16 @@ EVENT = ["__symbol", "__earnings_date"]
 LEADS = range(1, 26)
 MODELS = ["reference", "pooled", "residual"]
 SEC_FEATURES = ("total_assets", "earnings_unpredictability")
+MARKET_FEATURES = ("liquidity", "overnight_gap")
 EXTRA_FEATURES = {
     "peers": "__peer_move",
     "volatility_history": "__volatility_history",
     "preliminary": "__preliminary",
-    **{name: "__" + name for name in SEC_FEATURES},
+    **{name: "__" + name for name in SEC_FEATURES + MARKET_FEATURES},
 }
 
 
-def load_development(directory: Path) -> pd.DataFrame:
+def load_development(directory: Path, *, overnight_prices: Path | None = None) -> pd.DataFrame:
     evidence = read_evidence(EVIDENCE)
     receipt = json.loads(_checked_bytes(directory / "receipt.json", evidence["receipt_sha256"]))
     hashes = {entry["path"]: entry["sha256"] for entry in receipt["evidence_files"]}
@@ -59,6 +61,8 @@ def load_development(directory: Path) -> pd.DataFrame:
         raise ValueError("Invalid development cohort or target")
     frame["__snapshot_date"] = snapshots
     frame["__label_available_at"] = labels
+    if overnight_prices is not None:
+        frame["__overnight_gap"] = market_features.overnight_gap(frame, overnight_prices, receipt)
     return frame.sort_values(["__earnings_date", "__symbol", "__lead"]).reset_index(drop=True)
 
 
@@ -190,8 +194,8 @@ def _intervals(savings, clusters, seed):
     for _ in range(50):
         indices = rng.integers(len(counts), size=(100, len(counts)))
         draws.append(totals[indices].sum(axis=1) / counts[indices].sum(axis=1)[:, None])
-    # The two standalone SEC experiments share one 5% error budget.
-    adjusted = any(name in SEC_FEATURES for name in savings.columns)
+    # Each predeclared pair of experiments shares a 5% error budget.
+    adjusted = any(name in SEC_FEATURES + MARKET_FEATURES for name in savings.columns)
     tail = 0.0125 if adjusted else 0.025
     bounds = np.quantile(np.concatenate(draws), [tail, 1 - tail], axis=0)
     key = "saved_pp_97.5" if adjusted else "saved_pp_95"
@@ -272,6 +276,9 @@ def main():
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
     experiments = parser.add_mutually_exclusive_group()
+    experiments.add_argument("--liquidity", action="store_true", help="Add log typical daily trading value")
+    experiments.add_argument("--overnight-gap", type=Path, metavar="PRICE_DIR",
+                             help="Add median absolute overnight gaps outside earnings")
     experiments.add_argument("--preliminary-disclosures", type=Path, metavar="SEC_DIR",
                              help="Test an explicit preliminary results announcement on Form 8-K")
     experiments.add_argument("--total-assets", type=Path, metavar="SEC_DIR", help="Add log assets from prior filings")
@@ -289,9 +296,11 @@ def main():
         parser.error("--sic-digits requires --industry")
     if args.include_exhibits and not args.preliminary_disclosures:
         parser.error("--include-exhibits requires --preliminary-disclosures")
-    frame = load_development(args.archive)
+    frame = load_development(args.archive, overnight_prices=args.overnight_gap)
     sec = next((name for name in SEC_FEATURES if getattr(args, name)), None)
-    if args.preliminary_disclosures:
+    if args.liquidity:
+        frame["__liquidity"] = market_features.liquidity(frame)
+    elif args.preliminary_disclosures:
         flags = preliminary_disclosures(frame, args.preliminary_disclosures, include_exhibits=args.include_exhibits)
         frame = frame.join(flags, validate="one_to_one")
     elif sec:
