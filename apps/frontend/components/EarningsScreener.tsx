@@ -1225,7 +1225,7 @@ export default function EarningsScreener() {
               tone: 'var(--down)',
               kicker: 'Hist edge',
               label: 'Rich vs history',
-              desc: 'Options imply a move at least 20% above the last-4Q average. The implied move runs to expiration, so later expirations tend to rank higher.',
+              desc: 'Implied move at least 20% above last-4Q realized. Often a sell candidate.',
             },
             {
               key: 'cheap',
@@ -1235,7 +1235,7 @@ export default function EarningsScreener() {
               tone: 'var(--up)',
               kicker: 'IV rank',
               label: 'Cheap implied vol',
-              desc: 'ATM IV in the bottom 30% of its 52-week range.',
+              desc: 'ATM IV in the bottom 30% of its 52-week range. Often a buy candidate.',
             },
             {
               key: 'big',
@@ -1511,7 +1511,7 @@ export default function EarningsScreener() {
           {/* Preset chips — common options-trader intents one click away */}
           <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
             {([
-              ['rich_vol',   'Rich vs hist',   'Implied move to expiration ≥ 20% above the last-4Q average earnings move'],
+              ['rich_vol',   'Rich vs hist',   'Implied move ≥ 20% above last-4Q realized average'],
               ['cheap_vol',  'Cheap IV',       'IV Rank ≤ 30%; options trading near 52-week lows'],
               ['big_movers', 'Big movers',     'Expected move ≥ 10%'],
               ['confident',  'Tight bands',    'P90−P10 ≤ 8%; model is highly confident'],
@@ -1741,7 +1741,7 @@ export default function EarningsScreener() {
               Implied
             </th>
             {th('hist_avg', 'Hist 4Q avg', 'Mean absolute close-to-close move over the last 4 prints.')}
-            {th('hist_edge', 'Hist edge', '(Implied move − 4Q average) / 4Q average. The implied move runs to expiration and the average covers only the earnings reaction, so later expirations tend to score higher.')}
+            {th('hist_edge', 'Hist edge', '(Implied move − 4Q average) / 4Q average. Positive means options price a larger move.')}
             {th('short', 'Short DTC', 'Short-interest days to cover from provider enrichment. Higher = more crowded borrow/short positioning.')}
             {th('flow', 'P/C flow', 'Current options put/call volume ratio from provider enrichment. Sort uses absolute imbalance from 1.0.')}
             {th('ml', 'ML EM', 'LightGBM median expected absolute one-day move on print.')}

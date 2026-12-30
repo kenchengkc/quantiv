@@ -1,5 +1,40 @@
 export type AboutStoryKind = "market" | "history" | "model";
 
+export const ABOUT_STATS = [
+  {
+    value: 1424,
+    from: 0,
+    suffix: "",
+    decimals: 0,
+    kicker: "Names",
+    label: "tracked",
+  },
+  {
+    value: 12.4,
+    from: 0,
+    suffix: "K",
+    decimals: 1,
+    kicker: "Chains",
+    label: "snapshots / week",
+  },
+  {
+    value: 8,
+    from: 0,
+    suffix: " yrs",
+    decimals: 0,
+    kicker: "History",
+    label: "realized data",
+  },
+  {
+    value: 60,
+    from: 1440,
+    suffix: " min",
+    decimals: 0,
+    kicker: "Refresh",
+    label: "chain → UI",
+  },
+] as const;
+
 export const ABOUT_STORIES: ReadonlyArray<{
   kind: AboutStoryKind;
   kicker: string;

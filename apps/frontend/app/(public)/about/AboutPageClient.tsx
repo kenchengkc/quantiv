@@ -13,10 +13,13 @@ import {
 
 import { MathFormula } from "@/components/MathFormula";
 import {
+  ABOUT_STATS,
   ABOUT_STORIES,
   METHODOLOGY_SECTIONS,
   type AboutStoryKind,
 } from "./aboutContent";
+
+const COUNT_UP_DURATION_MS = 1800;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -76,6 +79,70 @@ function Reveal({
     >
       {children}
     </div>
+  );
+}
+
+function CountUp({
+  value,
+  from,
+  suffix,
+  decimals,
+  delay = 0,
+}: {
+  value: number;
+  from: number;
+  suffix: string;
+  decimals: number;
+  delay?: number;
+}) {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  const [current, setCurrent] = useState(from);
+  const reducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    if (reducedMotion || typeof IntersectionObserver === "undefined") {
+      setCurrent(value);
+      return;
+    }
+
+    let frame: number | null = null;
+    let timeout: number | null = null;
+    let started = false;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!started && entries.some((entry) => entry.isIntersecting)) {
+          started = true;
+          observer.disconnect();
+          timeout = window.setTimeout(() => {
+            const start = performance.now();
+            const tick = (time: number) => {
+              const progress = Math.min(1, (time - start) / COUNT_UP_DURATION_MS);
+              const eased = 1 - Math.pow(1 - progress, 3);
+              setCurrent(from + (value - from) * eased);
+              if (progress < 1) frame = requestAnimationFrame(tick);
+            };
+            frame = requestAnimationFrame(tick);
+          }, delay);
+        }
+      },
+      { threshold: 0.35 },
+    );
+    observer.observe(element);
+
+    return () => {
+      observer.disconnect();
+      if (timeout !== null) window.clearTimeout(timeout);
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [delay, decimals, from, reducedMotion, suffix, value]);
+
+  return (
+    <span ref={ref} className="serif tnum">
+      {current.toFixed(decimals)}
+      {suffix}
+    </span>
   );
 }
 
@@ -547,6 +614,62 @@ export default function AboutPageClient() {
             <HeroGlyph />
           </div>
         </header>
+      </Reveal>
+
+      <Reveal delay={40}>
+        <section
+          className="qv-m-2col"
+          aria-label="Quantiv coverage statistics"
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+            padding: "20px 0",
+            borderTop: "1px solid var(--line)",
+            borderBottom: "1px solid var(--line)",
+          }}
+        >
+          {ABOUT_STATS.map((stat, index) => (
+            <div
+              key={stat.kicker}
+              style={{
+                padding: "0 22px",
+                borderLeft: index === 0 ? "none" : "1px solid var(--line)",
+              }}
+            >
+              <div
+                style={{
+                  color: "var(--ink-4)",
+                  fontSize: 9,
+                  letterSpacing: "0.17em",
+                  textTransform: "uppercase",
+                }}
+              >
+                {stat.kicker}
+              </div>
+              <div
+                style={{
+                  marginTop: 7,
+                  color: "var(--ink)",
+                  fontSize: 36,
+                  fontWeight: 800,
+                  letterSpacing: "-0.03em",
+                  lineHeight: 1,
+                }}
+              >
+                <CountUp
+                  value={stat.value}
+                  from={stat.from}
+                  suffix={stat.suffix}
+                  decimals={stat.decimals}
+                  delay={index * 90}
+                />
+              </div>
+              <div style={{ marginTop: 5, color: "var(--ink-3)", fontSize: 10.5 }}>
+                {stat.label}
+              </div>
+            </div>
+          ))}
+        </section>
       </Reveal>
 
       <Reveal delay={80}>
