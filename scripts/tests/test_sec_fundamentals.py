@@ -71,12 +71,14 @@ def test_only_original_known_company_wide_facts_at_snapshot(filings, field, late
     assert result.loc[[4, 1]].isna().all().all()  # Conflicting issuer, then stale period.
 
 
-def test_late_prior_q3_cannot_supply_q4_or_fill_from_the_future(filings):
+@pytest.mark.parametrize("accepted", [None, "2022-04-18 12:00:00"])
+def test_late_prior_q3_cannot_supply_q4_or_fill_from_the_future(filings, accepted):
     headers, _, load = filings
     headers[2]["filed"] = "20230719"
+    headers[2]["accepted"] = accepted
     result = load()
     assert pd.isna(result.loc[3, "earnings_unpredictability"])
-    assert pd.notna(result.loc[9, "earnings_unpredictability"])
+    assert pd.notna(result.loc[9, "earnings_unpredictability"]) == (accepted is not None)
     assert result.loc[3, "total_assets"] == pytest.approx(np.log(800))
 
 
@@ -104,6 +106,32 @@ def test_zero_variability_is_valid_and_unchanged_by_future_reports(filings):
                         filed="20231020", accepted="2023-10-20 12:00:00"))
     # A later filing cannot affect a July forecast.
     assert load().loc[9, "earnings_unpredictability"] == 0
+
+
+@pytest.mark.parametrize("late", ["accepted", "filed"])
+def test_leverage_requires_both_dates_and_same_original_balance_sheet(filings, late):
+    headers, facts, load = filings
+    headers[-1][late] = "2023-07-19 18:00:00" if late == "accepted" else "20230719"
+    headers.append(dict(headers[-1], form="10-K/A", adsh="amended"))
+    debt = dict(facts[-2], tag="Liabilities", value="880")
+    facts.extend([dict(facts[-5], tag="Liabilities", value="0"), debt])
+    for override in [{"adsh": "amended"}, {"ddate": "20220630"}, {"qtrs": "1"},
+                     {"uom": "EUR"}, {"segments": "division"}, {"coreg": "7"}]:
+        facts.append(dict(debt, value="999", **override))
+    result = load().leverage
+    assert result.loc[[3, 9]].tolist() == pytest.approx([0, 1.1])
+    assert result.loc[[4, 1]].isna().all()
+    facts.append(dict(debt, value="881"))
+    assert pd.isna(load().leverage.loc[9])
+
+
+@pytest.mark.parametrize("asset,liability", [("0", "5"), ("80", "-1"), ("80", "")])
+def test_unusable_leverage_does_not_reach_back(filings, asset, liability):
+    _, facts, load = filings
+    facts[-2]["value"] = asset
+    facts.extend([dict(facts[-5], tag="Liabilities", value="42"),
+                  dict(facts[-2], tag="Liabilities", value=liability)])
+    assert pd.isna(load().leverage.loc[9])
 
 
 def test_sec_candidates_cannot_be_combined(monkeypatch, capsys):

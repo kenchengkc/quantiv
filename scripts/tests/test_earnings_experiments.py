@@ -152,7 +152,9 @@ def test_common_pairs_and_repeated_event_weighting():
         experiment.summarize(scores)
 
 
-@pytest.mark.parametrize("candidate", ["total_assets", "earnings_unpredictability", "liquidity", "overnight_gap"])
+@pytest.mark.parametrize("candidate", [
+    "total_assets", "earnings_unpredictability", "liquidity", "overnight_gap", "leverage", "short_interest",
+])
 def test_single_input_keeps_both_controls_and_fallback_rows(monkeypatch, candidate):
     frame = pd.DataFrame({
         "__earnings_date": pd.to_datetime(["2024-01-01", "2024-01-02", "2025-01-01", "2025-01-02", "2025-01-10"]),

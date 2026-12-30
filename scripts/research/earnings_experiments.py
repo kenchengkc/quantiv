@@ -22,14 +22,15 @@ from research.industry_peers import classify, industry_moves, read_filings
 from research.peer_reactions import peer_moves
 from research.preliminary_disclosures import preliminary_disclosures
 from research.sec_fundamentals import fundamentals
+from research.short_interest import short_interest
 from research.volatility_history import volatility_history
 from research.walk_forward import feature_target_split
 
 EVENT = ["__symbol", "__earnings_date"]
 LEADS = range(1, 26)
 MODELS = ["reference", "pooled", "residual"]
-SEC_FEATURES = ("total_assets", "earnings_unpredictability")
-MARKET_FEATURES = ("liquidity", "overnight_gap")
+SEC_FEATURES = ("total_assets", "earnings_unpredictability", "leverage")
+MARKET_FEATURES = ("liquidity", "overnight_gap", "short_interest")
 EXTRA_FEATURES = {
     "peers": "__peer_move",
     "volatility_history": "__volatility_history",
@@ -276,6 +277,8 @@ def main():
     parser.add_argument("comparison", choices=["tuned", "stability"])
     parser.add_argument("--workers", type=int, default=1, help="Workers for per-lead fits")
     experiments = parser.add_mutually_exclusive_group()
+    experiments.add_argument("--leverage", type=Path, metavar="SEC_DIR", help="Add as-filed liabilities over assets")
+    experiments.add_argument("--short-interest", type=Path, metavar="FINRA_DIR", help="Add historical days to cover")
     experiments.add_argument("--liquidity", action="store_true", help="Add log typical daily trading value")
     experiments.add_argument("--overnight-gap", type=Path, metavar="PRICE_DIR",
                              help="Add median absolute overnight gaps outside earnings")
@@ -300,6 +303,8 @@ def main():
     sec = next((name for name in SEC_FEATURES if getattr(args, name)), None)
     if args.liquidity:
         frame["__liquidity"] = market_features.liquidity(frame)
+    elif args.short_interest:
+        frame["__short_interest"] = short_interest(frame, args.short_interest)
     elif args.preliminary_disclosures:
         flags = preliminary_disclosures(frame, args.preliminary_disclosures, include_exhibits=args.include_exhibits)
         frame = frame.join(flags, validate="one_to_one")

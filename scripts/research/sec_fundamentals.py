@@ -1,4 +1,4 @@
-"""As-filed SEC size and earnings variability for historical research only."""
+"""As-filed balance sheet and earnings features for historical research only."""
 
 import hashlib
 import json
@@ -23,7 +23,7 @@ def _statements(db):
                    CASE WHEN form = '10-Q' AND fp IN ('Q1', 'Q2', 'Q3') THEN right(fp, 1)::INT
                         WHEN form = '10-K' AND fp = 'FY' THEN 4 END AS quarter,
                    nullif(fy, '')::INT * 4 + quarter AS slot
-            FROM submissions WHERE form IN ('10-Q', '10-K')
+            FROM submissions WHERE form IN ('10-Q', '10-K') AND filed IS NOT NULL AND accepted IS NOT NULL
         ), first_filing AS (
             SELECT *, count(*) OVER (PARTITION BY cik, period, published) = 1 AS unambiguous
             FROM originals
@@ -32,12 +32,13 @@ def _statements(db):
             SELECT adsh, ddate, tag, qtrs,
                    CASE WHEN count(DISTINCT value::DOUBLE) = 1 THEN min(value::DOUBLE) END AS amount
             FROM numbers
-            WHERE tag IN ('Assets', 'NetIncomeLoss') AND version LIKE 'us-gaap/%'
+            WHERE tag IN ('Assets', 'Liabilities', 'NetIncomeLoss') AND version LIKE 'us-gaap/%'
               AND uom = 'USD' AND coreg = '' AND segments = '' AND value <> ''
             GROUP BY adsh, ddate, tag, qtrs
         )
         SELECT cik, period_end, published, quarter, slot,
                max(amount) FILTER (tag = 'Assets' AND qtrs = '0' AND amount > 0) AS assets,
+               max(amount) FILTER (tag = 'Liabilities' AND qtrs = '0' AND amount >= 0) AS liabilities,
                max(amount) FILTER (tag = 'NetIncomeLoss' AND qtrs = '1') AS income,
                max(amount) FILTER (tag = 'NetIncomeLoss' AND qtrs = '3') AS nine_months,
                max(amount) FILTER (tag = 'NetIncomeLoss' AND qtrs = '4') AS annual
@@ -65,17 +66,17 @@ def _features(db, snapshots, statements):
               ON q.cik = prior.cik AND q.slot = prior.slot + 4
              AND date_diff('month', prior.period_end, q.period_end) = 12
         ), latest AS (
-            SELECT f.row_id, f.day, s.cik, s.slot, s.period_end, s.assets
+            SELECT f.row_id, f.day, s.cik, s.slot, s.period_end, s.assets, s.liabilities
             FROM snapshots f JOIN statements s ON f.cik = s.cik AND s.published < f.day
               AND s.period_end BETWEEN f.day - INTERVAL 180 DAY AND f.day
             QUALIFY row_number() OVER (PARTITION BY f.row_id ORDER BY s.period_end DESC) = 1
         )
-        SELECT f.row_id, ln(f.assets) AS total_assets,
+        SELECT f.row_id, ln(f.assets) AS total_assets, f.liabilities / f.assets AS leverage,
                CASE WHEN count(c.change) >= 3 THEN stddev_samp(c.change ORDER BY c.slot) END AS earnings_unpredictability
         FROM latest f LEFT JOIN changes c
           ON f.cik = c.cik AND c.available < f.day AND c.slot BETWEEN f.slot - 3 AND f.slot
          AND date_diff('month', c.period_end, f.period_end) = (f.slot - c.slot) * 3
-        GROUP BY f.row_id, f.assets
+        GROUP BY f.row_id, f.assets, f.liabilities
     """).df().set_index("row_id")
 
 

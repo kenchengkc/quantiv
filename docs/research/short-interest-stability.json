@@ -1,0 +1,531 @@
+{
+  "comparison": "stability",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 221088,
+  "excluded": 4424,
+  "events": 12887,
+  "matched": 216664,
+  "mae_pp": {
+    "calibrated": 5.105133123946691,
+    "reference": 4.848605934737225,
+    "short_interest": 4.851211495497133
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 5.024887362998854,
+    "short_interest": 4.973849305877742
+  },
+  "saved_vs_reference_pp": {
+    "short_interest": -0.0026055607599086983
+  },
+  "equal_event_mae_pp": {
+    "calibrated": 5.098224248648995,
+    "reference": 4.842387865240933,
+    "short_interest": 4.845077877744209
+  },
+  "issuer": {
+    "clusters": 3654,
+    "saved_pp_97.5": {
+      "short_interest": [
+        -0.005121804055449106,
+        -5.70102570830447e-05
+      ]
+    }
+  },
+  "week": {
+    "clusters": 52,
+    "saved_pp_97.5": {
+      "short_interest": [
+        -0.0068590411612054,
+        0.0005692239600930735
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 154937,
+      "mae_pp": {
+        "calibrated": 5.47172259809567,
+        "reference": 5.150253973140604,
+        "short_interest": 5.153897590975497
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.875089959183,
+        "short_interest": 5.808500000178851
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.003643617834892865
+      }
+    },
+    "strict_options": {
+      "matched": 61727,
+      "mae_pp": {
+        "calibrated": 4.1849803001220955,
+        "reference": 4.091458460761422,
+        "short_interest": 4.091458460761422
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 2.234702021367818,
+        "short_interest": 2.234702021367818
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0
+      }
+    }
+  },
+  "by_quarter": {
+    "2025Q1": {
+      "matched": 51007,
+      "mae_pp": {
+        "calibrated": 5.130797178189639,
+        "reference": 4.901076205089897,
+        "short_interest": 4.911130089227683
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.477295927351344,
+        "short_interest": 4.281344230400164
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.010053884137786184
+      }
+    },
+    "2025Q2": {
+      "matched": 53130,
+      "mae_pp": {
+        "calibrated": 5.134190270537379,
+        "reference": 4.881437937707058,
+        "short_interest": 4.881776014360859
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.922924930942751,
+        "short_interest": 4.916340121343055
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.00033807665380081175
+      }
+    },
+    "2025Q3": {
+      "matched": 56329,
+      "mae_pp": {
+        "calibrated": 5.14853817443849,
+        "reference": 4.8882738277557625,
+        "short_interest": 4.889888197866795
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.0551115261199815,
+        "short_interest": 5.023755633314375
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0016143701110324926
+      }
+    },
+    "2025Q4": {
+      "matched": 56198,
+      "mae_pp": {
+        "calibrated": 5.010862585808568,
+        "reference": 4.730182358390962,
+        "short_interest": 4.7291647933827425
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.601435333958859,
+        "short_interest": 5.621742516420857
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0010175650082198118
+      }
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 11169,
+      "mae_pp": {
+        "calibrated": 5.0136266549062105,
+        "reference": 4.7485336139410474,
+        "short_interest": 4.750563336691519
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.287450765919111,
+        "short_interest": 5.24696664354265
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.002029722750471308
+      }
+    },
+    "2": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.973142176463948,
+        "reference": 4.746103388313368,
+        "short_interest": 4.753647829124147
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.565298559632391,
+        "short_interest": 4.413594857162673
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.007544440810779207
+      }
+    },
+    "3": {
+      "matched": 5916,
+      "mae_pp": {
+        "calibrated": 5.144819562606419,
+        "reference": 4.86983420481833,
+        "short_interest": 4.873199811980247
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.34489799772061,
+        "short_interest": 5.279480598316
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.003365607161916806
+      }
+    },
+    "4": {
+      "matched": 4852,
+      "mae_pp": {
+        "calibrated": 5.2377433730390255,
+        "reference": 4.958872823006028,
+        "short_interest": 4.957426447404115
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.32424997124653,
+        "short_interest": 5.351864451355615
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0014463756019127416
+      }
+    },
+    "5": {
+      "matched": 8068,
+      "mae_pp": {
+        "calibrated": 5.182976912550535,
+        "reference": 4.920195294427307,
+        "short_interest": 4.924349998307414
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.070090462623988,
+        "short_interest": 4.989929891774314
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.004154703880106858
+      }
+    },
+    "6": {
+      "matched": 12099,
+      "mae_pp": {
+        "calibrated": 5.146574056111802,
+        "reference": 4.877733384147218,
+        "short_interest": 4.87850569793003
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.22368218223388,
+        "short_interest": 5.208675815388841
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0007723137828117288
+      }
+    },
+    "7": {
+      "matched": 12676,
+      "mae_pp": {
+        "calibrated": 5.098128068093804,
+        "reference": 4.838105509133044,
+        "short_interest": 4.8413628457106945
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.100353609947328,
+        "short_interest": 5.036460813725984
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0032573365776507046
+      }
+    },
+    "8": {
+      "matched": 11069,
+      "mae_pp": {
+        "calibrated": 5.01387529836554,
+        "reference": 4.75622075395515,
+        "short_interest": 4.7607066273860905
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.13883032739929,
+        "short_interest": 5.04936114111133
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.004485873430940757
+      }
+    },
+    "9": {
+      "matched": 8159,
+      "mae_pp": {
+        "calibrated": 4.955570107890766,
+        "reference": 4.745176324068143,
+        "short_interest": 4.74637137131481
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.245602004249982,
+        "short_interest": 4.221486771882188
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0011950472466670803
+      }
+    },
+    "10": {
+      "matched": 5794,
+      "mae_pp": {
+        "calibrated": 5.150760187319565,
+        "reference": 4.9225888506287765,
+        "short_interest": 4.914947950344618
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.4298575043837936,
+        "short_interest": 4.578202603093096
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.007640900284158647
+      }
+    },
+    "11": {
+      "matched": 4717,
+      "mae_pp": {
+        "calibrated": 5.260097572366542,
+        "reference": 4.9813787306886,
+        "short_interest": 4.983992169642366
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.298739003287068,
+        "short_interest": 5.24905477371126
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0026134389537659786
+      }
+    },
+    "12": {
+      "matched": 7905,
+      "mae_pp": {
+        "calibrated": 5.237957058469838,
+        "reference": 4.951529625391552,
+        "short_interest": 4.9555851880111375
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.468304338523156,
+        "short_interest": 5.390877918750814
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.004055562619585729
+      }
+    },
+    "13": {
+      "matched": 11948,
+      "mae_pp": {
+        "calibrated": 5.159197257418289,
+        "reference": 4.91119372249417,
+        "short_interest": 4.912381211902103
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.807017885728648,
+        "short_interest": 4.784000944358069
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0011874894079326737
+      }
+    },
+    "14": {
+      "matched": 12646,
+      "mae_pp": {
+        "calibrated": 5.09971728696194,
+        "reference": 4.833346660005267,
+        "short_interest": 4.837746022265769
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.223243014621259,
+        "short_interest": 5.13697622740642
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.00439936226050186
+      }
+    },
+    "15": {
+      "matched": 11099,
+      "mae_pp": {
+        "calibrated": 5.035538396938232,
+        "reference": 4.775407663787648,
+        "short_interest": 4.777247712727114
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.165897122515273,
+        "short_interest": 5.129355867252794
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.001840048939465433
+      }
+    },
+    "16": {
+      "matched": 8253,
+      "mae_pp": {
+        "calibrated": 4.981269295064065,
+        "reference": 4.7486483243175925,
+        "short_interest": 4.746701754278733
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.669913569558992,
+        "short_interest": 4.708991361253345
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.001946570038859896
+      }
+    },
+    "17": {
+      "matched": 5827,
+      "mae_pp": {
+        "calibrated": 5.16403183244547,
+        "reference": 4.918321762710015,
+        "short_interest": 4.914789071766511
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.7581052500812575,
+        "short_interest": 4.826514800179471
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0035326909435040577
+      }
+    },
+    "18": {
+      "matched": 4566,
+      "mae_pp": {
+        "calibrated": 5.24469489792271,
+        "reference": 4.948962871636678,
+        "short_interest": 4.956241994567659
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.638688847337225,
+        "short_interest": 5.499898639848433
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.007279122930980542
+      }
+    },
+    "19": {
+      "matched": 7680,
+      "mae_pp": {
+        "calibrated": 5.1984685079003325,
+        "reference": 4.908048107689494,
+        "short_interest": 4.921941990954568
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.586653064637681,
+        "short_interest": 5.319384286458906
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.013893883265073903
+      }
+    },
+    "20": {
+      "matched": 11681,
+      "mae_pp": {
+        "calibrated": 5.1584390034233385,
+        "reference": 4.915119343441846,
+        "short_interest": 4.91550383601378
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.716924244330811,
+        "short_interest": 4.709470583025932
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.00038449257193384767
+      }
+    },
+    "21": {
+      "matched": 12518,
+      "mae_pp": {
+        "calibrated": 5.133452109831973,
+        "reference": 4.861831552281792,
+        "short_interest": 4.87083488641779
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.291187133701946,
+        "short_interest": 5.115801565796218
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.009003334135997854
+      }
+    },
+    "22": {
+      "matched": 11051,
+      "mae_pp": {
+        "calibrated": 5.036082192496011,
+        "reference": 4.786289212081476,
+        "short_interest": 4.78568546190749
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.960065599936748,
+        "short_interest": 4.972054089220846
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0006037501739859508
+      }
+    },
+    "23": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.98804829631541,
+        "reference": 4.7669889032900885,
+        "short_interest": 4.768044605005588
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.431781327951734,
+        "short_interest": 4.410616702976499
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0010557017154990689
+      }
+    },
+    "24": {
+      "matched": 5809,
+      "mae_pp": {
+        "calibrated": 5.090914549158293,
+        "reference": 4.856135278395765,
+        "short_interest": 4.855056423444643
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.611730731197305,
+        "short_interest": 4.632922502159165
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": 0.0010788549511220324
+      }
+    },
+    "25": {
+      "matched": 4628,
+      "mae_pp": {
+        "calibrated": 5.264138101930765,
+        "reference": 4.987814372409724,
+        "short_interest": 4.991358862771763
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.249173258195716,
+        "short_interest": 5.181840481330702
+      },
+      "saved_vs_reference_pp": {
+        "short_interest": -0.0035444903620396317
+      }
+    }
+  },
+  "matched_optionless_with_short_interest": 141853,
+  "supported_optionless": {
+    "matched": 141853,
+    "mae_pp": {
+      "calibrated": 5.490278350713998,
+      "reference": 5.156194080909617,
+      "short_interest": 5.160173772678455
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 6.085015157035423,
+      "short_interest": 6.012529000330447
+    },
+    "saved_vs_reference_pp": {
+      "short_interest": -0.003979691768837945
+    }
+  }
+}

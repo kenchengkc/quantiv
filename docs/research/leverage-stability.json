@@ -1,0 +1,531 @@
+{
+  "comparison": "stability",
+  "lightgbm": "4.7.0",
+  "optuna": "5.0.0",
+  "available": 221088,
+  "excluded": 4424,
+  "events": 12887,
+  "matched": 216664,
+  "mae_pp": {
+    "calibrated": 5.105133123946691,
+    "reference": 4.848605934737225,
+    "leverage": 4.845140825861419
+  },
+  "gain_vs_calibrated_pct": {
+    "reference": 5.024887362998854,
+    "leverage": 5.0927623584529735
+  },
+  "saved_vs_reference_pp": {
+    "leverage": 0.0034651088758055337
+  },
+  "equal_event_mae_pp": {
+    "calibrated": 5.098224248648995,
+    "reference": 4.842387865240933,
+    "leverage": 4.838784617866205
+  },
+  "issuer": {
+    "clusters": 3654,
+    "saved_pp_97.5": {
+      "leverage": [
+        -0.0005657041531164027,
+        0.0075447487253393454
+      ]
+    }
+  },
+  "week": {
+    "clusters": 52,
+    "saved_pp_97.5": {
+      "leverage": [
+        -0.0010967297599727645,
+        0.009301359022949256
+      ]
+    }
+  },
+  "by_cohort": {
+    "optionless": {
+      "matched": 154937,
+      "mae_pp": {
+        "calibrated": 5.47172259809567,
+        "reference": 5.150253973140604,
+        "leverage": 5.145408362670106
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.875089959183,
+        "leverage": 5.963647271503325
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0048456104704976966
+      }
+    },
+    "strict_options": {
+      "matched": 61727,
+      "mae_pp": {
+        "calibrated": 4.1849803001220955,
+        "reference": 4.091458460761422,
+        "leverage": 4.091458460761422
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 2.234702021367818,
+        "leverage": 2.234702021367818
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0
+      }
+    }
+  },
+  "by_quarter": {
+    "2025Q1": {
+      "matched": 51007,
+      "mae_pp": {
+        "calibrated": 5.130797178189639,
+        "reference": 4.901076205089897,
+        "leverage": 4.899412077213001
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.477295927351344,
+        "leverage": 4.509730027143277
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.001664127876895627
+      }
+    },
+    "2025Q2": {
+      "matched": 53130,
+      "mae_pp": {
+        "calibrated": 5.134190270537379,
+        "reference": 4.881437937707058,
+        "leverage": 4.875139338329475
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.922924930942751,
+        "leverage": 5.045604439213546
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.00629859937758237
+      }
+    },
+    "2025Q3": {
+      "matched": 56329,
+      "mae_pp": {
+        "calibrated": 5.14853817443849,
+        "reference": 4.8882738277557625,
+        "leverage": 4.889624305566135
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.0551115261199815,
+        "leverage": 5.0288812105504626
+      },
+      "saved_vs_reference_pp": {
+        "leverage": -0.0013504778103721193
+      }
+    },
+    "2025Q4": {
+      "matched": 56198,
+      "mae_pp": {
+        "calibrated": 5.010862585808568,
+        "reference": 4.730182358390962,
+        "leverage": 4.722934615437471
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.601435333958859,
+        "leverage": 5.746075958788966
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.007247742953491176
+      }
+    }
+  },
+  "by_lead": {
+    "1": {
+      "matched": 11169,
+      "mae_pp": {
+        "calibrated": 5.0136266549062105,
+        "reference": 4.7485336139410474,
+        "leverage": 4.747961284268605
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.287450765919111,
+        "leverage": 5.2988662483998805
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0005723296724422511
+      }
+    },
+    "2": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.973142176463948,
+        "reference": 4.746103388313368,
+        "leverage": 4.738791863916862
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.565298559632391,
+        "leverage": 4.712318776168911
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.007311524396506286
+      }
+    },
+    "3": {
+      "matched": 5916,
+      "mae_pp": {
+        "calibrated": 5.144819562606419,
+        "reference": 4.86983420481833,
+        "leverage": 4.863994190154725
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.34489799772061,
+        "leverage": 5.458410524108359
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.005840014663605508
+      }
+    },
+    "4": {
+      "matched": 4852,
+      "mae_pp": {
+        "calibrated": 5.2377433730390255,
+        "reference": 4.958872823006028,
+        "leverage": 4.961302950017169
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.32424997124653,
+        "leverage": 5.2778535207512745
+      },
+      "saved_vs_reference_pp": {
+        "leverage": -0.002430127011140648
+      }
+    },
+    "5": {
+      "matched": 8068,
+      "mae_pp": {
+        "calibrated": 5.182976912550535,
+        "reference": 4.920195294427307,
+        "leverage": 4.910663841293105
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.070090462623988,
+        "leverage": 5.253989663701297
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.009531453134202117
+      }
+    },
+    "6": {
+      "matched": 12099,
+      "mae_pp": {
+        "calibrated": 5.146574056111802,
+        "reference": 4.877733384147218,
+        "leverage": 4.874051315421874
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.22368218223388,
+        "leverage": 5.295226255732077
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0036820687253440454
+      }
+    },
+    "7": {
+      "matched": 12676,
+      "mae_pp": {
+        "calibrated": 5.098128068093804,
+        "reference": 4.838105509133044,
+        "leverage": 4.8334561212616665
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.100353609947328,
+        "leverage": 5.191551551805151
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.004649387871377364
+      }
+    },
+    "8": {
+      "matched": 11069,
+      "mae_pp": {
+        "calibrated": 5.01387529836554,
+        "reference": 4.75622075395515,
+        "leverage": 4.754169971526581
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.13883032739929,
+        "leverage": 5.179732470083964
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0020507824285687093
+      }
+    },
+    "9": {
+      "matched": 8159,
+      "mae_pp": {
+        "calibrated": 4.955570107890766,
+        "reference": 4.745176324068143,
+        "leverage": 4.741511949192338
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.245602004249982,
+        "leverage": 4.319546571595934
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0036643748758047323
+      }
+    },
+    "10": {
+      "matched": 5794,
+      "mae_pp": {
+        "calibrated": 5.150760187319565,
+        "reference": 4.9225888506287765,
+        "leverage": 4.910367978159194
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.4298575043837936,
+        "leverage": 4.667120976670258
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.012220872469582922
+      }
+    },
+    "11": {
+      "matched": 4717,
+      "mae_pp": {
+        "calibrated": 5.260097572366542,
+        "reference": 4.9813787306886,
+        "leverage": 4.979732523505067
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.298739003287068,
+        "leverage": 5.330035137263378
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0016462071835325887
+      }
+    },
+    "12": {
+      "matched": 7905,
+      "mae_pp": {
+        "calibrated": 5.237957058469838,
+        "reference": 4.951529625391552,
+        "leverage": 4.940153211647971
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.468304338523156,
+        "leverage": 5.685496148547353
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.011376413743581004
+      }
+    },
+    "13": {
+      "matched": 11948,
+      "mae_pp": {
+        "calibrated": 5.159197257418289,
+        "reference": 4.91119372249417,
+        "leverage": 4.903885421863222
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.807017885728648,
+        "leverage": 4.948673656312708
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.007308300630947784
+      }
+    },
+    "14": {
+      "matched": 12646,
+      "mae_pp": {
+        "calibrated": 5.09971728696194,
+        "reference": 4.833346660005267,
+        "leverage": 4.8316852442138405
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.223243014621259,
+        "leverage": 5.255821600804344
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0016614157914265348
+      }
+    },
+    "15": {
+      "matched": 11099,
+      "mae_pp": {
+        "calibrated": 5.035538396938232,
+        "reference": 4.775407663787648,
+        "leverage": 4.773699698938343
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.165897122515273,
+        "leverage": 5.199815339688307
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0017079648493050215
+      }
+    },
+    "16": {
+      "matched": 8253,
+      "mae_pp": {
+        "calibrated": 4.981269295064065,
+        "reference": 4.7486483243175925,
+        "leverage": 4.748990362061763
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.669913569558992,
+        "leverage": 4.663047091882122
+      },
+      "saved_vs_reference_pp": {
+        "leverage": -0.0003420377441702982
+      }
+    },
+    "17": {
+      "matched": 5827,
+      "mae_pp": {
+        "calibrated": 5.16403183244547,
+        "reference": 4.918321762710015,
+        "leverage": 4.9141747280993915
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.7581052500812575,
+        "leverage": 4.83841138964779
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.004147034610623379
+      }
+    },
+    "18": {
+      "matched": 4566,
+      "mae_pp": {
+        "calibrated": 5.24469489792271,
+        "reference": 4.948962871636678,
+        "leverage": 4.948546063714706
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.638688847337225,
+        "leverage": 5.64663607649134
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.00041680792197240635
+      }
+    },
+    "19": {
+      "matched": 7680,
+      "mae_pp": {
+        "calibrated": 5.1984685079003325,
+        "reference": 4.908048107689494,
+        "leverage": 4.904735936354556
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.586653064637681,
+        "leverage": 5.650367432242376
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0033121713349375526
+      }
+    },
+    "20": {
+      "matched": 11681,
+      "mae_pp": {
+        "calibrated": 5.1584390034233385,
+        "reference": 4.915119343441846,
+        "leverage": 4.907488289780652
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.716924244330811,
+        "leverage": 4.864857633794761
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.007631053661194542
+      }
+    },
+    "21": {
+      "matched": 12518,
+      "mae_pp": {
+        "calibrated": 5.133452109831973,
+        "reference": 4.861831552281792,
+        "leverage": 4.859078514652017
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.291187133701946,
+        "leverage": 5.344816495988248
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.002753037629775079
+      }
+    },
+    "22": {
+      "matched": 11051,
+      "mae_pp": {
+        "calibrated": 5.036082192496011,
+        "reference": 4.786289212081476,
+        "leverage": 4.784653330394511
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.960065599936748,
+        "leverage": 4.9925488205124875
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.001635881686964602
+      }
+    },
+    "23": {
+      "matched": 8267,
+      "mae_pp": {
+        "calibrated": 4.98804829631541,
+        "reference": 4.7669889032900885,
+        "leverage": 4.766344513075788
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.431781327951734,
+        "leverage": 4.4447000122952
+      },
+      "saved_vs_reference_pp": {
+        "leverage": 0.0006443902143002944
+      }
+    },
+    "24": {
+      "matched": 5809,
+      "mae_pp": {
+        "calibrated": 5.090914549158293,
+        "reference": 4.856135278395765,
+        "leverage": 4.859245034226199
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 4.611730731197305,
+        "leverage": 4.550646307162953
+      },
+      "saved_vs_reference_pp": {
+        "leverage": -0.0031097558304340467
+      }
+    },
+    "25": {
+      "matched": 4628,
+      "mae_pp": {
+        "calibrated": 5.264138101930765,
+        "reference": 4.987814372409724,
+        "leverage": 4.997586964732958
+      },
+      "gain_vs_calibrated_pct": {
+        "reference": 5.249173258195716,
+        "leverage": 5.063528578401899
+      },
+      "saved_vs_reference_pp": {
+        "leverage": -0.009772592323233908
+      }
+    }
+  },
+  "matched_optionless_with_leverage": 106961,
+  "supported_optionless": {
+    "matched": 106961,
+    "mae_pp": {
+      "calibrated": 5.855138331411411,
+      "reference": 5.524457791257631,
+      "leverage": 5.517438743665822
+    },
+    "gain_vs_calibrated_pct": {
+      "reference": 5.647698165895731,
+      "leverage": 5.767576590529256
+    },
+    "saved_vs_reference_pp": {
+      "leverage": 0.007019047591809269
+    }
+  }
+}
