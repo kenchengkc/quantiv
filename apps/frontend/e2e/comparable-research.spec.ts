@@ -44,7 +44,7 @@ test('ticker research links into a comparable historical cohort', async ({ page 
   await expect(basis.locator('time')).toHaveAttribute('datetime', event.date);
   await expect(basis).toContainText(`${(event.implied * 100).toFixed(1)}% implied`);
   for (const key of ['minImplied', 'maxImplied']) {
-    await expect(basis).toContainText(`${(Number(query.get(key)) * 100).toFixed(1)}%`);
+    await expect(basis).toContainText(`${Number((Number(query.get(key)) * 100).toFixed(4))}%`);
   }
 
   const calibration = page.getByLabel('Comparable historical calibration summary');
@@ -68,7 +68,7 @@ test('a corrected report session invalidates the comparable cohort', async ({ pa
     events: [{ ticker: event.symbol, earnings_date: event.date, timing }],
   } }));
   await page.goto(`/${event.symbol}`);
-  await expect(page.getByText(event.session === 'bmo' ? /after the close$/ : /before the open$/)).toBeVisible();
+  await expect(page.getByText(event.session === 'bmo' ? /· After close$/ : /· Before open$/)).toBeVisible();
   await expect(page.getByRole('link', { name: /comparable history/i })).toHaveCount(0);
   await expect(page.getByLabel('Comparable historical calibration summary')).toHaveCount(0);
 });

@@ -62,7 +62,7 @@ it('withdraws the old ticker forecast and spot-update control after a same-date 
   serve();
   const { container } = render(<SymbolPage initialSymbol="TEST" initialData={symbol} calendarEvents={reference} />);
   expect(await screen.findByText('$100.00')).toBeTruthy();
-  expect(container.textContent).toContain('after the close');
+  expect(container.textContent).toContain('After close');
   expect(container.textContent).not.toContain('±9.1');
   expect(screen.queryByRole('tab', { name: 'Spot-updated' })).toBeNull();
 });

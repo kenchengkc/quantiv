@@ -1,7 +1,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
-import { expect, it } from 'vitest';
-import { buildTermRows, ExpirationTable } from './ExpirationTable';
+import { expect, it, vi } from 'vitest';
+import { buildTermRows, TermFan } from './ForecastPanels';
 
 it('keeps the premium and Greeks when an expiry lacks the stock close', () => {
   const quote = {
@@ -16,16 +16,18 @@ it('keeps the premium and Greeks when an expiry lacks the stock close', () => {
   ], quote.expiration);
   expect(rows[1]).toMatchObject({ straddle: 12.5, delta: 0.52, isEarnings: true, emPct: null });
 
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const container = document.createElement('div');
   const root = createRoot(container);
   try {
-    flushSync(() => root.render(<ExpirationTable rows={rows} spot={null} />));
-    const cells = () => [...container.querySelectorAll('tbody tr')].map((row) => [...row.children].map((cell) => cell.textContent));
-    expect(cells()[0]).toEqual(['Jan 8', '21', '41.0%', '\u00b18.0%', '\u2013', '$8.00']);
-    expect(cells()[1]).toEqual(['Jan 15', '28', '41.0%', '\u2013', '\u2013', '$12.50']);
-    flushSync(() => container.querySelector('button')!.click());
-    expect(cells()[1]).toEqual(['Jan 15', '28', '41.0%', '0.520', '\u2013', '\u2013', '\u2013']);
+    flushSync(() => root.render(<TermFan rows={rows} spot={null} />));
+    expect(container.textContent).toContain('Straddle premium at each expiry');
+    const labels = container.querySelector('#fan-area')?.closest('svg')?.textContent;
+    expect(labels).toContain('+$12.50');
+    expect(labels).toContain('-$12.50');
+    expect(labels).not.toContain('%');
   } finally {
     root.unmount();
+    vi.unstubAllGlobals();
   }
 });

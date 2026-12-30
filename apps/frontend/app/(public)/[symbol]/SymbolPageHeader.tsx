@@ -6,8 +6,9 @@ import { ChevronLeft } from 'lucide-react';
 import type { MetricKey } from '@/lib/metricGlossary';
 import { MetricHelp } from '@/components/MetricExplainer';
 import { TickerLogo } from '@/components/TickerLogo';
+import { displayForecastLabel, type DisplayForecastMethod } from '@/lib/displayForecast';
 import type { ProviderEnrichment } from './symbolPageTypes';
-import styles from './TickerPage.module.css';
+import { parseLocalDate } from './symbolPageUtils';
 
 export function SkeletonBlock({
   width = '100%',
@@ -275,6 +276,86 @@ export function Toast({
   );
 }
 
+export function KpiCard({
+  label,
+  value,
+  sub,
+  accent,
+  kicker,
+  metric,
+  helpAlign = 'right',
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  accent?: string;
+  kicker?: string;
+  metric: MetricKey;
+  helpAlign?: 'left' | 'right';
+}) {
+  return (
+    <div
+      className="qv-card"
+      style={{
+        padding: '16px 18px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+      }}
+    >
+      {kicker && (
+        <span
+          className="qv-pill"
+          style={{
+            alignSelf: 'flex-start',
+            fontSize: 9.5,
+            padding: '3px 8px',
+            background: 'transparent',
+            color: 'var(--ink-4)',
+            borderColor: 'var(--line)',
+          }}
+        >
+          {kicker}
+        </span>
+      )}
+      <div
+        className="qv-metric-label-row"
+        style={{
+          fontSize: 10,
+          letterSpacing: '0.16em',
+          textTransform: 'uppercase',
+          color: 'var(--ink-3)',
+          marginTop: kicker ? 2 : 0,
+        }}
+      >
+        <span>{label}</span>
+        <MetricHelp metric={metric} align={helpAlign} />
+      </div>
+      <div
+        className="serif tnum"
+        style={{
+          fontSize: 30,
+          fontWeight: 700,
+          lineHeight: 1,
+          letterSpacing: '-0.02em',
+          color: accent || 'var(--ink)',
+          marginTop: 4,
+        }}
+      >
+        {value}
+      </div>
+      {sub && (
+        <div
+          className="mono tnum"
+          style={{ fontSize: 12.5, color: 'var(--ink-4)', marginTop: 4 }}
+        >
+          {sub}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function compactNumber(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return '–';
   return new Intl.NumberFormat('en-US', {
@@ -395,7 +476,7 @@ export function ProviderSignalsPanel({
     .join(' · ');
 
   return (
-    <section className={styles.section}>
+    <div className="qv-card" style={{ marginTop: 22 }}>
       <div
         style={{
           display: 'flex',
@@ -406,6 +487,7 @@ export function ProviderSignalsPanel({
         }}
       >
         <div>
+          <span className="qv-pill">Market context</span>
           <h3
             className="serif"
             style={{
@@ -488,11 +570,23 @@ export function ProviderSignalsPanel({
           {sourceText}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
 type SparkBar = { t: string; c: number };
+
+function buildNeutralSparkPlaceholder(): { x: number; y: number }[] {
+  const n = 18;
+  const arr: { x: number; y: number }[] = [];
+  for (let i = 0; i < n; i++) {
+    arr.push({
+      x: i / (n - 1),
+      y: 0.5 + Math.sin(i * 0.85) * 0.045,
+    });
+  }
+  return arr;
+}
 
 function percentile(sorted: number[], q: number): number {
   if (sorted.length === 0) return 0;
@@ -504,36 +598,130 @@ function percentile(sorted: number[], q: number): number {
   return sorted[base] + rest * (next - sorted[base]);
 }
 
-function HeroSpark({ ticker, up, bars }: { ticker: string; up: boolean | null; bars: SparkBar[] }) {
-  const points = useMemo(() => {
-    const closes = bars.map((bar) => bar.c);
-    const sorted = [...closes].sort((a, b) => a - b);
-    const mid = closes.reduce((sum, value) => sum + value, 0) / closes.length;
-    let lo = sorted[0];
-    let hi = sorted[sorted.length - 1];
-    if (sorted.length >= 8) {
-      // A single stray print should not flatten the rest of the session.
-      const q10 = percentile(sorted, 0.1);
-      const q90 = percentile(sorted, 0.9);
-      if (q90 > q10) {
-        lo = q10 - (q90 - q10) * 0.32;
-        hi = q90 + (q90 - q10) * 0.32;
+function HeroSpark({
+  ticker,
+  up,
+  bars,
+  loading,
+}: {
+  ticker: string;
+  up: boolean | null;
+  bars: SparkBar[] | null;
+  loading: boolean;
+}) {
+  const pts = useMemo(() => {
+    if (bars && bars.length >= 2) {
+      const closes = bars.map((b) => b.c);
+      const sorted = [...closes].sort((a, b) => a - b);
+      const mid = closes.reduce((sum, value) => sum + value, 0) / closes.length;
+      let lo = sorted[0];
+      let hi = sorted[sorted.length - 1];
+      if (sorted.length >= 8) {
+        const q10 = percentile(sorted, 0.1);
+        const q90 = percentile(sorted, 0.9);
+        const innerSpan = q90 - q10;
+        if (innerSpan > 0) {
+          lo = q10 - innerSpan * 0.32;
+          hi = q90 + innerSpan * 0.32;
+        }
       }
+      const minSpan = Math.max(Math.abs(mid) * 0.0015, 0.01);
+      if (hi - lo < minSpan) {
+        const pad = (minSpan - (hi - lo)) / 2;
+        lo -= pad;
+        hi += pad;
+      }
+      const span = hi - lo || 1;
+      const n = bars.length;
+      return bars.map((b, i) => ({
+        x: n === 1 ? 0.5 : i / (n - 1),
+        y: Math.max(0.04, Math.min(0.96, 1 - (b.c - lo) / span)),
+      }));
     }
-    const missing = Math.max(Math.abs(mid) * 0.0015, 0.01) - (hi - lo);
-    if (missing > 0) {
-      lo -= missing / 2;
-      hi += missing / 2;
-    }
-    return closes
-      .map((close, i) => `${(i / (closes.length - 1)) * 100},${Math.max(0.04, Math.min(0.96, 1 - (close - lo) / (hi - lo))) * 36}`)
-      .join(' ');
+    return buildNeutralSparkPlaceholder();
   }, [bars]);
 
+  const d = pts
+    .map((p, i) => `${i ? 'L' : 'M'}${p.x * 100},${p.y * 36}`)
+    .join(' ');
+  const area =
+    'M 0 36 ' +
+    pts.map((p) => `L ${p.x * 100},${p.y * 36}`).join(' ') +
+    ' L 100 36 Z';
+  const isReal = !!bars && bars.length >= 2;
+  const stroke = isReal && up != null ? (up ? 'var(--up)' : 'var(--down)') : 'var(--ink-4)';
   return (
-    <svg viewBox="0 0 100 36" preserveAspectRatio="none" width="100%" height="36" role="img" aria-label={`${ticker} price during the latest session`}>
-      <polyline points={points} fill="none" stroke={up == null ? 'var(--ink-3)' : up ? 'var(--up)' : 'var(--down)'} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+    <svg
+      viewBox="0 0 100 36"
+      preserveAspectRatio="none"
+      width="100%"
+      height="36"
+      style={{
+        overflow: 'visible',
+        opacity: isReal ? 1 : loading ? 0.34 : 0.26,
+        transition: 'opacity 220ms ease',
+      }}
+      aria-label={
+        isReal ? `${ticker} 1D intraday chart` : `${ticker} placeholder chart`
+      }
+    >
+      <defs>
+        <linearGradient id={`spark-fill-${ticker}`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.32" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={area} fill={`url(#spark-fill-${ticker})`} />
+      <path
+        d={d}
+        stroke={stroke}
+        strokeWidth={isReal ? 1.15 : 0.9}
+        fill="none"
+        strokeDasharray={isReal ? undefined : '3 4'}
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
+  );
+}
+
+function BackToCalendarButton({
+  onClick,
+  label,
+}: {
+  onClick: () => void;
+  label: string;
+}) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocus={() => setHover(true)}
+      onBlur={() => setHover(false)}
+      style={{
+        alignSelf: 'flex-start',
+        marginTop: 'auto',
+        padding: '8px 16px',
+        border: `1px solid ${hover ? 'var(--line-2)' : 'var(--line)'}`,
+        borderRadius: 999,
+        fontSize: 12,
+        letterSpacing: '0.08em',
+        color: hover ? 'var(--ink)' : 'var(--ink-3)',
+        background: hover
+          ? 'color-mix(in oklab, var(--bg-3) 55%, transparent)'
+          : 'transparent',
+        display: 'inline-flex',
+        gap: 7,
+        alignItems: 'center',
+        cursor: 'pointer',
+        transition:
+          'background 160ms ease, color 160ms ease, border-color 160ms ease',
+      }}
+    >
+      <ChevronLeft size={14} /> {label}
+    </button>
   );
 }
 
@@ -553,30 +741,49 @@ export function usePrevAppLocation(): { label: string; path: string } {
   return loc;
 }
 
-export function TickerHeader({
-  name,
+export function DetailHero({
+  ticker,
   symbol,
   spot,
   change,
   changePct,
   quotePending,
+  emPct,
+  emMethod,
+  forecastSpot,
+  frozenLabel,
+  daysLeft,
+  earningsDate,
+  earningsTiming,
+  eventLabel,
   quoteLabel,
-  report,
   intradayBars,
+  intradayLoading,
+  intradaySessionDate,
+  intradayIsCurrentSession,
   onBack,
   backLabel,
   onToast,
 }: {
-  name: string;
+  ticker: string;
   symbol: string;
   spot: number | null;
   change: number | null;
   changePct: number | null;
   quotePending: boolean;
+  emPct: number | null;
+  emMethod: DisplayForecastMethod | null;
+  forecastSpot: number | null;
+  frozenLabel: string | null;
+  daysLeft: number | null;
+  earningsDate: string | null;
+  earningsTiming: string | null;
+  eventLabel: string;
   quoteLabel: string;
-  /** When the company reports, such as "Reports in 37 days, Thursday, February 4". */
-  report: string;
   intradayBars: SparkBar[] | null;
+  intradayLoading: boolean;
+  intradaySessionDate: string | null;
+  intradayIsCurrentSession: boolean | null;
   onBack: () => void;
   backLabel: string;
   onToast: (msg: string) => void;
@@ -585,56 +792,402 @@ export function TickerHeader({
   const flat = hasChange &&
     Math.round(change * 100) / 100 === 0 &&
     Math.round(changePct * 10000) / 10000 === 0;
-  const up = hasChange && !flat ? change > 0 : null;
-  const tone = up == null ? 'var(--ink-3)' : up ? 'var(--up)' : 'var(--down)';
-
+  const up = hasChange ? !flat && change >= 0 : null;
+  const sparkCaption = (() => {
+    if (intradayLoading) return 'IEX bars loading';
+    if (!intradayBars || intradayBars.length < 2) return 'IEX bars unavailable';
+    if (!intradaySessionDate) return 'IEX · latest session';
+    const d = parseLocalDate(intradaySessionDate);
+    const dateLabel = d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: '2-digit',
+    });
+    return intradayIsCurrentSession
+      ? 'IEX · today · 08:00-17:00 ET'
+      : `IEX · latest session · ${dateLabel}`;
+  })();
+  const hasForecast = emPct != null && Number.isFinite(emPct) && emPct > 0;
+  const lower = hasForecast && forecastSpot != null ? forecastSpot * (1 - emPct) : null;
+  const upper = hasForecast && forecastSpot != null ? forecastSpot * (1 + emPct) : null;
+  const forecastLabel = displayForecastLabel(emMethod);
+  const forecastSource =
+    emMethod === 'ml'
+      ? 'via ML forecast'
+      : emMethod === 'straddle_implied'
+        ? 'via straddle implied'
+      : emMethod === 'options_math' || emMethod === 'options_indicative'
+        ? 'via IV forecast'
+        : emMethod === 'historical'
+          ? 'historical median reference'
+          : emMethod === 'historical_prior'
+            ? 'historical prior reference'
+            : null;
+  const earningsLine = (() => {
+    if (!earningsDate) return null;
+    const d = parseLocalDate(earningsDate);
+    const dayLabel = d.toLocaleDateString('en-US', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    });
+    const timing = earningsTiming ? ` · ${earningsTiming}` : '';
+    return `${dayLabel}${timing}`;
+  })();
   return (
-    <header className={styles.header}>
-      <div>
-        <button type="button" className={styles.back} onClick={onBack}>
-          <ChevronLeft aria-hidden="true" size={16} /> {backLabel}
-        </button>
-        <div className={styles.identity}>
-          <TickerLogo
-            ticker={symbol}
-            size={48}
-            radius={8}
-            loading="eager"
-            fallbackStyle={{ fontSize: 16, fontWeight: 600, letterSpacing: 0 }}
-          />
-          <h1>
-            <span className="qv-detail-symbol">{symbol}</span>
-            <WatchlistButton key={symbol} ticker={symbol} onToast={onToast} />
-            {name !== symbol && <span className={styles.company}>{name}</span>}
-          </h1>
-        </div>
-        <p className={styles.report}>{report}</p>
-      </div>
-
+    <div
+      className="qv-card-hi qv-detail-hero"
+      style={{ padding: '26px 28px', marginTop: 18 }}
+    >
       <div
-        className={`${styles.quote} qv-detail-quote`}
-        aria-busy={quotePending}
-        aria-label={quotePending ? 'Loading live quote' : undefined}
+        className="qv-m-stack qv-detail-hero-grid"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1.1fr) minmax(0, 1fr)',
+          gap: 32,
+          alignItems: 'stretch',
+        }}
       >
-        {quotePending ? (
-          <>
-            <SkeletonBlock width={128} height={34} />
-            <SkeletonBlock width={110} height={16} />
-            <div className={styles.source}><SkeletonBlock width={156} height={14} /></div>
-          </>
-        ) : (
-          <>
-            <span className={`${styles.price} tnum`}>{spot == null ? 'No price' : `$${spot.toFixed(2)}`}</span>
-            <span className={`${styles.change} tnum`} style={{ color: tone }}>
-              {hasChange && `${up == null ? '' : up ? '+' : '\u2212'}${Math.abs(change).toFixed(2)} (${(Math.abs(changePct) * 100).toFixed(2)}%)`}
-            </span>
-            <span className={styles.source}>{quoteLabel}</span>
-            {intradayBars && (
-              <div className={styles.spark}><HeroSpark ticker={symbol} up={up} bars={intradayBars} /></div>
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 18,
+            minWidth: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <TickerLogo
+              ticker={symbol}
+              size={56}
+              radius={10}
+              loading="eager"
+              fallbackStyle={{
+                fontSize: Math.max(14, 56 * 0.32),
+                fontWeight: 700,
+                letterSpacing: 0,
+              }}
+            />
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 11,
+                  letterSpacing: '0.16em',
+                  textTransform: 'uppercase',
+                  color: 'var(--ink-3)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {ticker}
+              </div>
+              <div
+                className="serif qv-detail-symbol"
+                style={{
+                  fontSize: 46,
+                  fontWeight: 800,
+                  letterSpacing: '-0.03em',
+                  lineHeight: 0.92,
+                  color: 'var(--ink)',
+                  textTransform: 'uppercase',
+                  marginTop: 4,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                }}
+              >
+                {symbol}
+                <WatchlistButton key={symbol} ticker={symbol} onToast={onToast} />
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="qv-detail-quote"
+            aria-busy={quotePending}
+            aria-label={quotePending ? 'Loading live quote' : undefined}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'auto auto 1fr',
+              alignItems: 'baseline',
+              columnGap: 14,
+              minHeight: 44,
+            }}
+          >
+            {quotePending ? (
+              <>
+                <SkeletonBlock width={128} height={42} radius={7} />
+                <SkeletonBlock width={118} height={15} radius={5} />
+                <div style={{ justifySelf: 'end' }}>
+                  <SkeletonBlock width={156} height={12} radius={5} />
+                </div>
+              </>
+            ) : (
+              <>
+                <span
+                  className="serif tnum"
+                  style={{
+                    fontSize: 36,
+                    fontWeight: 700,
+                    letterSpacing: '-0.02em',
+                  }}
+                >
+                  {spot == null ? '—' : `$${spot.toFixed(2)}`}
+                </span>
+                <span
+                  className="mono tnum"
+                  style={{
+                    fontSize: 13,
+                    color: !hasChange || flat
+                      ? 'var(--ink-4)'
+                      : up
+                        ? 'var(--up)'
+                        : 'var(--down)',
+                  }}
+                >
+                  {hasChange
+                    ? `${flat ? '–' : up ? '▲' : '▼'} ${Math.abs(change).toFixed(2)} (${(Math.abs(changePct) * 100).toFixed(2)}%)`
+                    : '—'}
+                </span>
+                <span
+                  title={quoteLabel}
+                  style={{
+                    justifySelf: 'end',
+                    textAlign: 'right',
+                    fontSize: 10,
+                    color: 'var(--ink-4)',
+                    letterSpacing: '0.14em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {quoteLabel}
+                </span>
+              </>
             )}
-          </>
-        )}
+          </div>
+
+          <div style={{ minHeight: 0 }}>
+            <div style={{ height: 42 }}>
+              <HeroSpark
+                ticker={symbol}
+                up={up}
+                bars={intradayBars}
+                loading={intradayLoading}
+              />
+            </div>
+            <div
+              style={{
+                width: '100%',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 16,
+                marginTop: 12,
+                paddingTop: 8,
+                minHeight: 29,
+                borderTop:
+                  '1px solid color-mix(in oklab, var(--line) 70%, transparent)',
+                fontSize: 10,
+                color: 'var(--ink-4)',
+                letterSpacing: '0.08em',
+                textTransform: 'uppercase',
+              }}
+            >
+              {intradayLoading ? (
+                <>
+                  <SkeletonBlock width={214} height={12} radius={5} />
+                  <SkeletonBlock width={60} height={12} radius={5} />
+                </>
+              ) : (
+                <>
+                  <span
+                    style={{
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      minWidth: 0,
+                    }}
+                  >
+                    {sparkCaption}
+                  </span>
+                  <span
+                    className="mono tnum"
+                    style={{
+                      flexShrink: 0,
+                      color:
+                        changePct == null || flat
+                          ? 'var(--ink-4)'
+                          : changePct > 0
+                            ? 'var(--up)'
+                            : 'var(--down)',
+                    }}
+                  >
+                    {changePct == null
+                      ? '—'
+                      : `${changePct >= 0 ? '+' : ''}${(changePct * 100).toFixed(2)}%`}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <BackToCalendarButton onClick={onBack} label={backLabel} />
+        </div>
+
+        <div
+          className="qv-detail-hero-right"
+          style={{
+            borderLeft:
+              '1px solid color-mix(in oklab, var(--line) 60%, transparent)',
+            paddingLeft: 28,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            gap: 14,
+            minWidth: 0,
+          }}
+        >
+          <div>
+            <span className="qv-pill">
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: 999,
+                  background: 'var(--brand-blue-1)',
+                  boxShadow:
+                    '0 0 0 3px color-mix(in oklab, var(--brand-blue-1) 25%, transparent)',
+                }}
+              />
+              {eventLabel}
+            </span>
+            {daysLeft != null && (
+              <>
+                <div
+                  style={{
+                    marginTop: 14,
+                    fontSize: 11,
+                    color: 'var(--ink-3)',
+                    letterSpacing: '0.14em',
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  Reports in
+                </div>
+                <div
+                  className="serif tnum qv-detail-countdown"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                    gap: 8,
+                    fontSize: 56,
+                    fontWeight: 800,
+                    lineHeight: 1,
+                    letterSpacing: 0,
+                    marginTop: 4,
+                    background:
+                      'linear-gradient(180deg, var(--ink) 0%, color-mix(in oklab, var(--ink) 60%, var(--brand-blue-1)) 100%)',
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    backgroundClip: 'text',
+                  }}
+                >
+                  {daysLeft}
+                  <span
+                    style={{
+                      fontSize: 18,
+                      color: 'var(--ink-3)',
+                      fontWeight: 500,
+                      lineHeight: 1.1,
+                      marginBottom: 6,
+                      WebkitTextFillColor: 'var(--ink-3)',
+                    }}
+                  >
+                    {daysLeft === 1 ? 'day' : 'days'}
+                  </span>
+                </div>
+              </>
+            )}
+            {earningsLine && (
+              <div
+                className="mono tnum"
+                style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 8 }}
+              >
+                {earningsLine}
+              </div>
+            )}
+          </div>
+
+          <div
+            style={{
+              borderTop:
+                '1px solid color-mix(in oklab, var(--line) 60%, transparent)',
+              paddingTop: 18,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11,
+                color: 'var(--ink-3)',
+                letterSpacing: '0.14em',
+                textTransform: 'uppercase',
+              }}
+            >
+              Expected move{emMethod ? ` · ${forecastLabel}` : ''}
+            </div>
+            <div
+              className={earningsDate ? 'serif tnum qv-detail-em' : 'serif'}
+              style={{
+                fontSize: hasForecast ? 64 : 28,
+                fontWeight: 800,
+                lineHeight: 1.06,
+                letterSpacing: hasForecast ? '-0.04em' : '-0.02em',
+                marginTop: 12,
+                background:
+                  'linear-gradient(135deg, var(--brand-blue-1), var(--accent-hi))',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: hasForecast ? 'transparent' : 'var(--ink-3)',
+                backgroundClip: 'text',
+              }}
+            >
+              {hasForecast ? (
+                <>
+                  ±{(emPct * 100).toFixed(1)}
+                  <span
+                    style={{
+                      fontSize: 24,
+                      fontWeight: 600,
+                      color: 'var(--ink-3)',
+                      WebkitTextFillColor: 'var(--ink-3)',
+                      marginLeft: 4,
+                    }}
+                  >
+                    %
+                  </span>
+                </>
+              ) : (
+                'Unavailable'
+              )}
+            </div>
+            {hasForecast && (frozenLabel || lower != null) && (
+              <div
+                className="mono tnum"
+                style={{ fontSize: 11.5, color: 'var(--ink-3)', marginTop: 30 }}
+              >
+                {lower != null && upper != null && (
+                  <>
+                    <span style={{ color: 'var(--down)' }}>${lower.toFixed(2)}</span>
+                    {' · '}
+                    <span style={{ color: 'var(--up)' }}>${upper.toFixed(2)}</span>
+                    {' · '}
+                  </>
+                )}
+                <span style={{ whiteSpace: 'nowrap' }}>{frozenLabel ?? forecastSource}</span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-    </header>
+    </div>
   );
 }

@@ -1,5 +1,4 @@
 import type { PredictionMode, LivePredictionStatus } from './symbolPageTypes';
-import styles from './TickerPage.module.css';
 import { estimateQuantileExceedance } from '@/lib/forecastQuantiles';
 
 type Quantiles = {
@@ -82,8 +81,10 @@ function MoveRow({
       <div style={{ minWidth: 0 }}>
         <div
           style={{
-            color: 'var(--ink-2)',
-            fontSize: 14,
+            color: 'var(--ink-4)',
+            fontSize: 9,
+            letterSpacing: '0.11em',
+            textTransform: 'uppercase',
           }}
         >
           {label}
@@ -102,7 +103,7 @@ function MoveRow({
         {range && (
           <div
             className="mono tnum"
-            style={{ marginTop: 2, color: 'var(--ink-3)', fontSize: 12 }}
+            style={{ marginTop: 2, color: 'var(--ink-4)', fontSize: 10 }}
           >
             {range}
           </div>
@@ -111,7 +112,7 @@ function MoveRow({
           style={{
             marginTop: 3,
             color: 'var(--ink-4)',
-            fontSize: 12,
+            fontSize: 9.5,
             lineHeight: 1.3,
           }}
         >
@@ -288,8 +289,9 @@ export default function MoveComparisonChart({
 
   return (
     <section
-      className={styles.section}
+      className="qv-card"
       aria-labelledby="move-comparison-title"
+      style={{ marginTop: 22 }}
     >
       <div
         style={{
@@ -301,7 +303,19 @@ export default function MoveComparisonChart({
         }}
       >
         <div style={{ minWidth: 0 }}>
-          <h2 id="move-comparison-title" style={{ margin: 0 }}>Market, model and history</h2>
+          <span className="qv-pill">Earnings move</span>
+          <h3
+            id="move-comparison-title"
+            className="serif"
+            style={{
+              margin: '10px 0 0',
+              fontSize: 21,
+              fontWeight: 700,
+              letterSpacing: '-0.01em',
+            }}
+          >
+            Market vs model vs history
+          </h3>
           <div
             style={{
               marginTop: 4,
@@ -392,7 +406,7 @@ export default function MoveComparisonChart({
                         ? 'translateX(-100%)'
                         : 'translateX(-50%)',
                   color: 'var(--ink-4)',
-                  fontSize: 12,
+                  fontSize: 9,
                 }}
               >
                 {percent(maxMove * tick)}
@@ -459,38 +473,45 @@ export default function MoveComparisonChart({
           <span
             className="mono tnum"
             style={{
+              padding: '4px 8px',
+              borderRadius: 999,
               color: 'var(--brand-blue-1)',
-              fontSize: 14,
-              fontWeight: 600,
+              border:
+                '1px solid color-mix(in oklab, var(--brand-blue-1) 30%, var(--line))',
+              background:
+                'color-mix(in oklab, var(--brand-blue-1) 8%, transparent)',
+              fontSize: 10,
+              fontWeight: 650,
             }}
           >
-            Chance of beating the straddle {exceedanceValue}
+            Straddle exceedance {exceedanceValue}
           </span>
         ) : null}
         {comparison ? (
           <strong
             style={{
               color: 'var(--brand-blue-1)',
-              fontSize: 14,
-              fontWeight: 600,
+              fontSize: 11,
+              fontWeight: 650,
             }}
           >
             {comparison}
           </strong>
         ) : null}
         {ivRank != null ? (
-          <span style={{ color: 'var(--ink-4)', fontSize: 12 }}>
+          <span style={{ color: 'var(--ink-4)', fontSize: 10 }}>
             IV rank {Math.round(ivRank * 100)}%
           </span>
         ) : null}
         {modelQuantiles ? (
-          <span style={{ color: 'var(--ink-4)', fontSize: 12 }}>
+          <span style={{ color: 'var(--ink-4)', fontSize: 10 }}>
             Light band P10–P90 · dark band P25–P75 · line P50
           </span>
         ) : null}
         {exceedanceValue ? (
-          <span style={{ color: 'var(--ink-4)', fontSize: 12 }}>
-            Interpolated from the model&rsquo;s range, before spreads, fees and the drop in volatility after the report
+          <span style={{ color: 'var(--ink-4)', fontSize: 10 }}>
+            Quantile interpolation · before spreads, fees, and post-event IV
+            change
           </span>
         ) : null}
       </div>
@@ -503,7 +524,7 @@ export default function MoveComparisonChart({
               spotUpdateStatus === 'unavailable'
                 ? 'var(--flag)'
                 : 'var(--ink-4)',
-            fontSize: 12,
+            fontSize: 10,
             lineHeight: 1.4,
           }}
         >

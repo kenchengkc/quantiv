@@ -40,6 +40,10 @@ const reportDate = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 
+function filterPct(value: number) {
+  return `${Number((value * 100).toFixed(4))}%`;
+}
+
 export function ComparableHistoryLink({ context }: { context: ComparableResearchContext }) {
   const { earningsDate, currentImplied, minImplied, maxImplied, timing, summary } = context;
   const session = { amc: 'After close', bmo: 'Before open', all: 'All sessions' }[timing];
@@ -56,7 +60,7 @@ export function ComparableHistoryLink({ context }: { context: ComparableResearch
         style={{ display: 'flex', flexWrap: 'wrap', columnGap: 14, color: 'var(--ink-2)' }}
       >
         <span><time dateTime={earningsDate}>{reportDate.format(new Date(earningsDate))}</time> report · {pct(currentImplied, 1)} implied</span>
-        <span>{session} · <span style={{ whiteSpace: 'nowrap' }}>{pct(minImplied, 1)} to {pct(maxImplied, 1)} implied</span></span>
+        <span>{session} · <span style={{ whiteSpace: 'nowrap' }}>{filterPct(minImplied)}–{filterPct(maxImplied)} range</span></span>
       </div>
       {summary && summary.events > 0 && (
         <span

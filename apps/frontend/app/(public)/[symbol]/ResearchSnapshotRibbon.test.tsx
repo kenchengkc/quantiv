@@ -73,7 +73,7 @@ describe('ResearchSnapshotRibbon', () => {
     expect(container.textContent).toContain('Research snapshot');
     expect(container.textContent).toContain('Options snapshotAug 28');
     expect(container.textContent).toContain('Earnings eventSep 10after close');
-    expect(container.textContent).toContain('Forecast model14-day model');
+    expect(container.textContent).toContain('Forecast modelT-14 model');
     expect(container.textContent).toContain('Forecast checks24 controls0 exceptions');
     expect(container.textContent).toContain('End-of-day research');
     expect(container.textContent).not.toContain('sha256');

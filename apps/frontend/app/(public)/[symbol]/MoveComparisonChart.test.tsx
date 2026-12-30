@@ -52,16 +52,16 @@ describe('MoveComparisonChart', () => {
       />,
     );
 
-    expect(container.textContent).toContain('Market, model and history');
+    expect(container.textContent).toContain('Market vs model vs history');
     expect(container.textContent).toContain('Options-implied±7.2%$93–$107');
     expect(container.textContent).toContain('Nightly model±4.1%$96–$104');
     expect(container.textContent).toContain('Historical median±5.3%$95–$105');
     expect(container.textContent).toContain(
       'Options price 3.1 percentage points more movement than the model.',
     );
-    expect(container.textContent).toContain('Chance of beating the straddle ≈16%');
+    expect(container.textContent).toContain('Straddle exceedance ≈16%');
     expect(container.textContent).toContain(
-      'before spreads, fees and the drop in volatility after the report',
+      'Quantile interpolation · before spreads, fees, and post-event IV change',
     );
     expect(container.textContent).toContain('Light band P10–P90');
 
@@ -109,7 +109,7 @@ describe('MoveComparisonChart', () => {
       expect(container.querySelector('[role="img"][aria-label^="Nightly model: 3.1%"]')).toBeTruthy();
     }
     expect(container.textContent).not.toContain('P10–P90');
-    expect(container.textContent).not.toContain('Chance of beating the straddle');
+    expect(container.textContent).not.toContain('Straddle exceedance');
     expect(container.textContent).not.toContain('Unavailable');
   });
 });
