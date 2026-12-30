@@ -8,9 +8,19 @@ from twelvedata_basic import (
     TwelveDataConfig,
     TwelveDataUsageLedger,
     fetch_daily_closes,
+    load_twelvedata_config,
     parse_daily_closes_payload,
     plan_credit_use,
 )
+
+
+def test_provider_free_recovery_disables_twelvedata_even_with_a_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("PROVIDER_FREE_RECOVERY", "1")
+    monkeypatch.setenv("TWELVEDATA_API_KEY", "should-never-be-used")
+    monkeypatch.setenv("TWELVEDATA_REALIZED_FALLBACK", "1")
+    config = load_twelvedata_config(tmp_path)
+    assert config.api_key is None
+    assert not config.realized_fallback_enabled
 
 
 def test_reaction_close_dates_skip_weekends_and_holidays():

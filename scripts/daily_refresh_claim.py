@@ -14,7 +14,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 ET = ZoneInfo("America/New_York")
-RECOVERY_MARKER = "provider-free-recovery"
+RECOVERY_MODES = ("provider-free-recovery", "options-only-recovery", "calendar-only-recovery")
 NORMAL_EVENTS = {"schedule", "workflow_dispatch"}
 
 
@@ -29,24 +29,16 @@ def eastern_run_date(run: dict[str, Any]) -> str:
     return _parse_timestamp(str(run["created_at"])).astimezone(ET).date().isoformat()
 
 
-def is_provider_free_recovery(run: dict[str, Any]) -> bool:
-    title = str(run.get("display_title") or run.get("name") or "").lower()
-    return any(marker in title for marker in (RECOVERY_MARKER, "options-only-recovery", "calendar-only-recovery"))
-
-
 def normal_runs_for_date(runs: list[dict[str, Any]], claim_date: str) -> list[dict[str, Any]]:
     eligible = []
     for run in runs:
-        if run.get("event") not in NORMAL_EVENTS:
+        if run.get("head_branch", "main") != "main" or run.get("event") not in NORMAL_EVENTS:
             continue
-        if is_provider_free_recovery(run):
+        title = str(run.get("display_title") or run.get("name") or "").lower()
+        if any(mode in title for mode in RECOVERY_MODES):
             continue
-        try:
-            if eastern_run_date(run) != claim_date:
-                continue
-        except (KeyError, TypeError, ValueError):
-            continue
-        eligible.append(run)
+        if eastern_run_date(run) == claim_date:
+            eligible.append(run)
     return eligible
 
 
@@ -87,7 +79,7 @@ def evaluate_claim(
 
     owner_run_id = choose_owner_run_id(candidates, claim_date)
     if owner_run_id is None:
-        owner_run_id = run_id
+        raise RuntimeError("No eligible normal refresh on main for this claim")
 
     claimed = owner_run_id == run_id
     return {
@@ -114,6 +106,30 @@ def _github_json(url: str, token: str) -> dict[str, Any]:
     )
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
+
+
+def _workflow_runs(url: str, token: str, day: str) -> list[dict[str, Any]]:
+    # UTC midnight includes the entire Eastern day. Never infer ownership from a partial list.
+    runs = {}
+    total = None
+    page = 1
+    while True:
+        query = urllib.parse.urlencode({"branch": "main", "created": f">={day}T00:00:00Z",
+                                        "per_page": 100, "page": page})
+        listing = _github_json(f"{url}?{query}", token)
+        count, items = listing.get("total_count"), listing.get("workflow_runs")
+        if (type(count) is not int or not 0 <= count < 1000 or total not in (None, count)
+                or not isinstance(items, list) or len(items) != min(100, count - len(runs))):
+            raise RuntimeError("Incomplete or changing refresh run list")
+        total = count
+        for run in items:
+            if (not isinstance(run, dict) or type(run.get("id")) is not int
+                    or run["id"] in runs or not run.get("event")):
+                raise RuntimeError("Invalid or repeated entry in refresh run list")
+            runs[run["id"]] = run
+        if len(runs) == count:
+            return list(runs.values())
+        page += 1
 
 
 def _write_output(path: Path | None, result: dict[str, Any]) -> None:
@@ -146,13 +162,11 @@ def main() -> int:
         f"{args.api_url}/repos/{repo}/actions/runs/{int(args.run_id)}",
         token,
     )
-    listing = _github_json(
-        f"{args.api_url}/repos/{repo}/actions/workflows/{workflow}/runs?per_page=100",
-        token,
-    )
     result = evaluate_claim(
         current_run=current,
-        workflow_runs=list(listing.get("workflow_runs") or []),
+        workflow_runs=_workflow_runs(
+            f"{args.api_url}/repos/{repo}/actions/workflows/{workflow}/runs", token, eastern_run_date(current)
+        ),
     )
     _write_output(args.github_output, result)
     print(

@@ -105,11 +105,31 @@ def test_daily_claim_is_serialized_before_refresh_execution() -> None:
     refresh = workflow["jobs"]["refresh"]
     recovery = workflow["jobs"]["recovery"]
 
+    assert "github.ref == 'refs/heads/main'" in claim["if"]
     assert claim["concurrency"]["group"] == "daily-data-refresh-claim"
     assert claim["concurrency"]["cancel-in-progress"] is False
     assert refresh["needs"] == "claim"
     assert refresh["concurrency"]["group"] == "daily-data-refresh-execution"
     assert recovery["concurrency"]["group"] == "daily-data-refresh-execution"
+
+
+@pytest.mark.parametrize("remote_release", ["selected", "replaced", ""])
+def test_recovery_rechecks_r2_before_forecast_publication(tmp_path, remote_release):
+    workflow = yaml.safe_load((ROOT / ".github/workflows/data-refresh.yml").read_text())
+    steps = workflow["jobs"]["recovery"]["steps"]
+    names = [step["name"] for step in steps]
+    gate = names.index("Gate — recheck recovery release before publication")
+    assert names.index("Gate — validate recovered ML and IV forecasts") < gate
+    assert gate < names.index("Import recovered forecasts to Neon") < names.index("Push recovered forecasts to R2")
+    assert steps[gate]["env"]["EXPECTED_RELEASE_ID"] == "${{ inputs.recovery_release_id }}"
+    probe = tmp_path / "rclone"
+    probe.write_text('#!/bin/sh\n[ "$*" = "cat r2:test/control/current_data_release.json" ] || exit 1\n'
+                     'printf \'{"release_id":"%s"}\\n\' "$REMOTE_RELEASE"\n')
+    probe.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "R2_BUCKET": "test",
+           "EXPECTED_RELEASE_ID": "selected", "REMOTE_RELEASE": remote_release}
+    result = subprocess.run(["bash", "-c", steps[gate]["run"]], cwd=tmp_path, env=env)
+    assert (result.returncode == 0) == (remote_release == "selected")
 
 
 def test_native_schedule_is_backup_off_the_top_of_hour() -> None:

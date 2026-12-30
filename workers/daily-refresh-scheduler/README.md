@@ -56,11 +56,12 @@ or pull requests. Rotate it if it is ever pasted into a chat or log.
 
 ## Behavior
 
-- 02:00 ET: dispatch `data-refresh.yml` in `normal` mode unless a normal run
-  already exists for that Eastern date.
-- 02:10 ET: query the workflow runs again. If no normal run exists, dispatch
-  one. If a run exists but is still queued, log the condition and do not create
-  a duplicate.
+- At 02:00 ET, dispatch `data-refresh.yml` in `normal` mode unless a normal run
+  already exists on `main` for that Eastern date. All three recovery modes are
+  excluded. On Sundays both triggers opt into the bounded Finnhub sweep.
+- At 02:10 ET, check again. An existing queued or failed run blocks another
+  dispatch. Both triggers stop at 02:15 ET (03:15 on the spring transition),
+  including after the GitHub lookup. Incomplete listings fail the check.
 - GitHub's own delayed schedule is still allowed to arrive later. The workflow
   daily-claim step chooses the earliest normal run for the Eastern date and
   skips provider work in every later normal run.

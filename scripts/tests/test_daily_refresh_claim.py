@@ -1,3 +1,9 @@
+import sys
+import urllib.parse
+
+import pytest
+
+from scripts import daily_refresh_claim
 from scripts.daily_refresh_claim import evaluate_claim
 
 
@@ -77,3 +83,40 @@ def test_claim_date_uses_eastern_calendar_day():
     run = _run(100, "2026-09-28T03:30:00Z")
     result = evaluate_claim(current_run=run, workflow_runs=[run])
     assert result["claim_date"] == "2026-09-27"
+
+
+def test_off_branch_dispatch_cannot_own_main_refresh():
+    other = dict(_run(10, "2026-09-28T05:20:00Z"), head_branch="feature")
+    normal = dict(_run(20, "2026-09-28T06:00:00Z"), head_branch="main")
+    result = evaluate_claim(current_run=normal, workflow_runs=[other, normal])
+    assert result["claimed"] is True
+    with pytest.raises(RuntimeError, match="No eligible normal refresh"):
+        evaluate_claim(current_run=other, workflow_runs=[other])
+
+
+def test_claim_reads_every_page_and_refuses_incomplete_results(monkeypatch, tmp_path):
+    output = tmp_path / "output"
+    current = _run(101, "2026-09-28T06:10:02Z")
+    runs = [current] + [_run(i, "2026-09-28T06:00:02Z") for i in range(100, 0, -1)]
+    listing = runs.copy()
+
+    def github(url, token):
+        if url.endswith("/runs/101"):
+            return current
+        params = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        assert params["branch"] == ["main"]
+        assert params["created"] == [">=2026-09-28T00:00:00Z"]
+        page = int(params["page"][0])
+        return {"total_count": len(runs), "workflow_runs": listing[(page - 1) * 100:page * 100]}
+
+    monkeypatch.setattr(daily_refresh_claim, "_github_json", github)
+    monkeypatch.setenv("GITHUB_TOKEN", "test")
+    monkeypatch.setattr(sys, "argv", ["claim", "--repository", "owner/name", "--run-id", "101",
+                                     "--github-output", str(output)])
+    assert daily_refresh_claim.main() == 0
+    assert "claimed=false" in output.read_text() and "owner_run_id=1" in output.read_text()
+    output.unlink()
+    listing.pop()
+    with pytest.raises(RuntimeError, match="run list"):
+        daily_refresh_claim.main()
+    assert not output.exists()

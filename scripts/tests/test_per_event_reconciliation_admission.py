@@ -1,5 +1,6 @@
 """Exercise serving admission and activation holds through saved evidence."""
 
+import hashlib
 import json
 from datetime import date, datetime, timezone
 
@@ -35,7 +36,8 @@ def _candidate(data_dir, *, covered: int = 4, stale: bool = False):
                        "contracts": 100, "same_strike_pairs": 50,
                        "max_decision_group_rejection_rate": 0.5,
                        "errors": ["source session is stale"] if stale else []},
-        source_reconciliation={"status": "passed", "source_date": source_date},
+        source_reconciliation={"status": "passed", "source_date": source_date,
+                               "partition_sha256": hashlib.sha256(partition.read_bytes()).hexdigest()},
     )
     manifest_path = data_dir / "validation/data_reconciliation.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)

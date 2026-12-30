@@ -52,7 +52,7 @@ permissions:
 
 jobs:
   claim:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.refresh_mode != 'provider-free-recovery' && inputs.refresh_mode != 'options-only-recovery' && inputs.refresh_mode != 'calendar-only-recovery' }}
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.refresh_mode == 'normal')
     runs-on: ubuntu-latest
     concurrency:
       group: daily-data-refresh-claim
@@ -692,8 +692,13 @@ jobs:
           bash scripts/run_provider_free.sh             python scripts/calendar_reference.py project               --output-dir data/calendar_reference
 
       - name: Gate — verify exact recovery release
+        env:
+          EXPECTED_RELEASE_ID: ${{ inputs.recovery_release_id }}
+          EXPECTED_MANIFEST_ID: ${{ inputs.recovery_manifest_id }}
         run: |
-          bash scripts/run_provider_free.sh             python scripts/verify_refresh_recovery.py               --data-dir data               --expected-release-id "${{ inputs.recovery_release_id }}"               --expected-manifest-id "${{ inputs.recovery_manifest_id }}"
+          bash scripts/run_provider_free.sh python scripts/verify_refresh_recovery.py \
+            --data-dir data --expected-release-id "$EXPECTED_RELEASE_ID" \
+            --expected-manifest-id "$EXPECTED_MANIFEST_ID"
 
       - name: Reserve provider capacity for calendar recovery
         if: inputs.refresh_mode == 'calendar-only-recovery'
@@ -804,6 +809,18 @@ jobs:
             ${{ steps.model_publication.outputs.eligible_forecast_path }}
           if-no-files-found: ignore
           retention-days: 30
+
+      - name: Gate — recheck recovery release before publication
+        env:
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          EXPECTED_RELEASE_ID: ${{ inputs.recovery_release_id }}
+        run: |
+          set -euo pipefail
+          current=$(rclone cat "r2:${R2_BUCKET:-quantiv-data}/control/current_data_release.json" | jq -er .release_id)
+          if [[ "$current" != "$EXPECTED_RELEASE_ID" ]]; then
+            echo "::error::The promoted data release changed during recovery. Refusing publication."
+            exit 1
+          fi
 
       - name: Import recovered forecasts to Neon
         if: steps.model_publication.outputs.can_publish_ml == 'true'

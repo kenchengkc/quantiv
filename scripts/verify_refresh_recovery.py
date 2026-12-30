@@ -6,11 +6,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from data_release import verify_release
+from data_release import _canonical_id, _sha256_file, verify_release
+import options_snapshot_resilience as snapshots
 
 
 class RecoveryVerificationError(RuntimeError):
@@ -60,7 +61,10 @@ def verify_recovery(
     if promoted_at.tzinfo is None or promoted_at.utcoffset() is None:
         raise RecoveryVerificationError("data-release promoted_at must be timezone-aware")
 
-    reconciliation = _read_object(data_dir / "validation" / "data_reconciliation.json")
+    try:
+        reconciliation = snapshots._validated_manifest(data_dir / "validation/data_reconciliation.json", None)
+    except RuntimeError as exc:
+        raise RecoveryVerificationError(str(exc)) from exc
     options_status = _read_object(data_dir / "validation" / "options_snapshot_status.json")
 
     actual_manifest_id = str(reconciliation.get("manifest_id") or "")
@@ -70,66 +74,69 @@ def verify_recovery(
             f"restored {actual_manifest_id or '<missing>'}"
         )
 
-    if options_status.get("schema") != "quantiv.options-snapshot-status.v1":
-        raise RecoveryVerificationError("unsupported options snapshot status schema")
-    state = options_status.get("state")
-    if state not in {"accepted", "fallback"}:
-        raise RecoveryVerificationError(
-            f"options snapshot is not recoverable from saved data: state={state!r}"
-        )
+    core = {k: v for k, v in reconciliation.items() if k not in {"manifest_id", "generated_at"}}
+    if actual_manifest_id != f"sha256:{_canonical_id(core)}":
+        raise RecoveryVerificationError("reconciliation identity does not match its contents")
 
-    policy = options_status.get("policy")
-    if not isinstance(policy, dict) or policy.get("refresh_scoring_allowed") is not True:
-        raise RecoveryVerificationError(
-            "saved options snapshot does not permit independent scoring/publication"
-        )
-    if not options_status.get("active_source_date"):
-        raise RecoveryVerificationError("saved options snapshot has no active source date")
-
-    quality = reconciliation.get("quality")
-    exceptions = reconciliation.get("exceptions")
-    if not isinstance(quality, dict) or not isinstance(exceptions, list):
-        raise RecoveryVerificationError("reconciliation evidence is incomplete")
-    critical = [
-        item
-        for item in exceptions
-        if isinstance(item, dict) and item.get("severity") == "critical"
-    ]
-    if quality.get("critical_exceptions") != len(critical):
-        raise RecoveryVerificationError("reconciliation critical count is inconsistent")
-    if quality.get("decision_safe") != (len(critical) == 0):
-        raise RecoveryVerificationError("reconciliation decision contradicts exceptions")
-
-    if state == "accepted":
-        if quality.get("decision_safe") is not True or critical:
-            raise RecoveryVerificationError(
-                "accepted recovery snapshot must have zero critical reconciliation exceptions"
-            )
-        if options_status.get("critical_codes"):
-            raise RecoveryVerificationError(
-                "accepted recovery snapshot unexpectedly records critical option codes"
-            )
-        if options_status.get("candidate_manifest_id") != reconciliation.get("manifest_id"):
-            raise RecoveryVerificationError(
-                "accepted options status does not reference the restored reconciliation manifest"
-            )
-    else:
-        if policy.get("scoring_allowed") is not False:
-            raise RecoveryVerificationError(
-                "fallback recovery must keep strict options-candidate scoring disabled"
-            )
-        if policy.get("fallback_mode") != "last_published_snapshot":
-            raise RecoveryVerificationError("fallback recovery mode is not verified")
-
+    _verify_options(data_dir, reconciliation, options_status)
     return {
         "release_id": actual_release_id,
         "release_files": int(verified["files"]),
         "release_bytes": int(verified["bytes"]),
         "promoted_at": promoted_at.isoformat(),
-        "options_state": str(state),
+        "options_state": options_status["state"],
         "active_source_date": str(options_status["active_source_date"]),
         "reconciliation_manifest_id": str(reconciliation.get("manifest_id") or ""),
     }
+
+
+def _verify_options(data_dir: Path, report: dict[str, Any], status: dict[str, Any]) -> None:
+    if status.get("schema") != "quantiv.options-snapshot-status.v1":
+        raise RecoveryVerificationError("unsupported options snapshot status schema")
+    state = status.get("state")
+    if state not in {"accepted", "fallback"}:
+        raise RecoveryVerificationError(f"options snapshot is not recoverable from saved data: state={state!r}")
+
+    # Catch-up can start from an older release. Bind to its own latest partition.
+    active = snapshots._published_options_date(data_dir)
+    partitions = snapshots._option_partitions(data_dir)
+    if (not active or status.get("active_source_date") != active
+            or max(partitions, default=None) != active):
+        raise RecoveryVerificationError("active options date differs from the published partition")
+    try:
+        snapshots._require_source_date(report, active)
+    except RuntimeError as exc:
+        raise RecoveryVerificationError(str(exc)) from exc
+    if report["source_reconciliation"].get("partition_sha256") != _sha256_file(partitions[active]):
+        raise RecoveryVerificationError("reconciliation does not match the saved options partition")
+
+    accepted = state == "accepted"
+    policy = status.get("policy")
+    if (not isinstance(policy, dict) or policy.get("refresh_scoring_allowed") is not True
+            or policy.get("strict_options_candidate_accepted") is not accepted
+            or policy.get("scoring_allowed") is not accepted
+            or policy.get("fallback_mode") != (None if accepted else "last_published_snapshot")):
+        raise RecoveryVerificationError(f"inconsistent {state} options policy")
+
+    if accepted:
+        if (not report["quality"]["decision_safe"] or status.get("critical_codes") != []
+                or status.get("candidate_source_date") != active
+                or status.get("candidate_manifest_id") != report["manifest_id"]):
+            raise RecoveryVerificationError("accepted options decision contradicts the saved reconciliation")
+        decision = status.get("generated_at")
+    else:
+        # The candidate ID refers to the rejected source, not the verified fallback.
+        if (status.get("fallback_manifest_id") != report["manifest_id"]
+                or set(snapshots._critical_codes(report)) - snapshots.SOFT_FALLBACK_CRITICAL_CODES):
+            raise RecoveryVerificationError("fallback verification does not match the saved reconciliation")
+        decision = status.get("fallback_verified_at")
+    try:
+        generated = datetime.fromisoformat(str(report.get("generated_at")))
+        verified = datetime.fromisoformat(str(decision))
+        if not generated <= verified <= datetime.now(timezone.utc):
+            raise ValueError("decision outside the evidence interval")
+    except (TypeError, ValueError) as exc:
+        raise RecoveryVerificationError("invalid recovery evidence timestamps") from exc
 
 
 def main() -> int:

@@ -92,8 +92,8 @@ at 02:00 America/New_York and checks again at 02:10. The native GitHub
 `schedule` remains enabled at 02:17 Eastern as a backup because GitHub scheduled
 workflows can be delayed or dropped; the off-minute backup also avoids the
 platform's documented top-of-hour congestion window. A workflow-level daily claim selects the earliest normal
-run created for each Eastern calendar date; later externally dispatched or native
-scheduled runs skip before provider work begins. Actual refresh/recovery jobs use
+run on `main` for each Eastern calendar date. Later dispatched or scheduled
+runs skip before provider work begins. Actual refresh/recovery jobs use
 a separate execution lock so publication writes cannot overlap.
 
 The 09:35 cutoff is intentionally not moved to compensate for dispatch jitter.
@@ -116,8 +116,12 @@ The recovery mode:
   `research-history.json`) have a trusted baseline;
 - restores the saved reconciliation/options decision and the independently
   published calendar-reference release;
-- accepts only an `accepted` options snapshot with zero critical exceptions or
-  a previously verified fallback whose `refresh_scoring_allowed` flag is true;
+- matches the reconciliation ID, source dates and options file digest to the
+  restored release. An accepted snapshot requires zero critical exceptions.
+  A fallback requires its own verification against the restored data and
+  permission to refresh with strict candidate scoring disabled.
+- rechecks the R2 release ID before publishing recovered forecasts. If the
+  release changed, stop and inspect the newer release before retrying.
 - removes all market-data provider credentials from child commands;
 - disables TwelveData fallback even if a key exists in the runner environment;
 - preserves an existing source-level `research-history.json` only when its

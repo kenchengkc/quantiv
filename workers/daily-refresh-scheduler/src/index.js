@@ -1,5 +1,5 @@
 const EASTERN = "America/New_York";
-const RECOVERY_MARKER = "provider-free-recovery";
+const RECOVERY_MODES = ["provider-free-recovery", "options-only-recovery", "calendar-only-recovery"];
 
 function partsFor(date) {
   const formatter = new Intl.DateTimeFormat("en-US", {
@@ -83,61 +83,81 @@ async function githubRequest(env, url, init = {}) {
   return response;
 }
 
-export function isNormalRefreshRun(run, localDate) {
+export function isNormalRefreshRun(run, localDate, branch = "main") {
+  if (run.head_branch && run.head_branch !== branch) return false;
   if (!["schedule", "workflow_dispatch"].includes(run.event)) return false;
   const title = String(run.display_title || run.name || "").toLowerCase();
-  if (title.includes(RECOVERY_MARKER)) return false;
+  if (RECOVERY_MODES.some((mode) => title.includes(mode))) return false;
   if (!run.created_at) return false;
   return easternDate(new Date(run.created_at)) === localDate;
 }
 
 async function normalRunsForDate(env, localDate) {
-  const response = await githubRequest(
-    env,
-    workflowUrl(env, "/runs?per_page=30"),
-  );
-  const payload = await response.json();
-  return (payload.workflow_runs || []).filter((run) =>
-    isNormalRefreshRun(run, localDate),
-  );
+  const branch = env.GITHUB_REF || "main";
+  // UTC midnight includes the entire Eastern day. Filter each run in Eastern time.
+  const query = new URLSearchParams({ branch, created: `>=${localDate}T00:00:00Z`, per_page: "100" });
+  const runs = new Map();
+  let total;
+  for (let page = 1; ; page++) {
+    query.set("page", String(page));
+    const response = await githubRequest(env, workflowUrl(env, `/runs?${query}`), {
+      signal: AbortSignal.timeout(10_000),
+    });
+    const { total_count: count, workflow_runs: items } = await response.json();
+    if (!Number.isInteger(count) || count < 0 || count >= 1000 ||
+        (total !== undefined && total !== count) || !Array.isArray(items) ||
+        items.length !== Math.min(100, count - runs.size)) {
+      throw new Error("Incomplete or changing refresh run list");
+    }
+    total = count;
+    for (const run of items) {
+      if (!Number.isSafeInteger(run.id) || runs.has(run.id) ||
+          !Number.isFinite(Date.parse(run.created_at)) || !run.event) {
+        throw new Error("Invalid or repeated entry in refresh run list");
+      }
+      runs.set(run.id, run);
+    }
+    if (runs.size === count) break;
+  }
+  return [...runs.values()].filter((run) => isNormalRefreshRun(run, localDate, branch));
 }
 
-async function dispatchWorkflow(env, inputs, workflow) {
+async function dispatchWorkflow(env, inputs, { workflow, signal }) {
   await githubRequest(env, workflowUrl(env, "/dispatches", workflow), {
     method: "POST",
+    signal,
     body: JSON.stringify({ ref: env.GITHUB_REF || "main", inputs }),
   });
 }
 
-async function dispatchRefresh(env, reason) {
-  await dispatchWorkflow(env, { refresh_mode: "normal" });
-  console.log(`Dispatched Quantiv daily refresh: ${reason}`);
-}
-
-async function dispatchAtTwo(env, localDate) {
-  const runs = await normalRunsForDate(env, localDate);
-  if (runs.length > 0) {
-    console.log(
-      `Daily refresh already exists for ${localDate}; earliest run=${Math.min(...runs.map((run) => Number(run.id)))}`,
-    );
-    return;
-  }
-  await dispatchRefresh(env, `Cloudflare 02:00 ET trigger for ${localDate}`);
-}
-
 export function watchdogRunState(run) {
-  if (run.status === "queued") return "queued";
+  if (!["in_progress", "completed"].includes(run.status)) return "queued";
   if (run.status === "completed" && run.conclusion !== "success") return "failed";
   return "started";
 }
 
-async function watchdog(env, localDate) {
+async function morningRefresh(controller, env, scheduledAt, mode) {
+  controller.noRetry();
+  const localDate = easternDate(scheduledAt);
+  const { minute, weekday } = partsFor(scheduledAt);
+  // The primary trigger and watchdog share a deadline, including spring-forward Sunday.
+  const start = scheduledAt.getTime();
+  const deadline = start + (15 - Number(minute)) * 60_000;
+  const now = Date.now();
+  if (now < start || now >= deadline) return;
   const runs = await normalRunsForDate(env, localDate);
   if (runs.length === 0) {
-    await dispatchRefresh(
+    if (Date.now() >= deadline) return;
+    await dispatchWorkflow(
       env,
-      `02:10 ET watchdog found no workflow run for ${localDate}`,
+      { refresh_mode: "normal", run_sunday_finnhub_sweep: weekday === "Sun" },
+      { signal: AbortSignal.timeout(10_000) },
     );
+    console.log(`Dispatched daily refresh for ${localDate} via ${mode}`);
+    return;
+  }
+  if (mode === "dispatch") {
+    console.log(`Daily refresh already exists for ${localDate}`);
     return;
   }
 
@@ -172,16 +192,12 @@ export default {
     const mode = scheduledMode(scheduledAt);
 
     if (mode === "freeze") {
-      await dispatchWorkflow(env, { scheduled_session: localDate }, "event-forecast-freeze.yml");
+      await dispatchWorkflow(env, { scheduled_session: localDate }, { workflow: "event-forecast-freeze.yml" });
       console.log(`Dispatched event forecast freeze for ${localDate}`);
       return;
     }
-    if (mode === "dispatch") {
-      await dispatchAtTwo(env, localDate);
-      return;
-    }
-    if (mode === "watchdog") {
-      await watchdog(env, localDate);
+    if (mode === "dispatch" || mode === "watchdog") {
+      await morningRefresh(controller, env, scheduledAt, mode);
       return;
     }
     console.log(
