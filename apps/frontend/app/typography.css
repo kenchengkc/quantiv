@@ -265,12 +265,6 @@ body:has(.qv-screener-table-shell) .qv-screener-table-shell th.mono {
   letter-spacing: var(--qv-track-display) !important;
 }
 
-.qv-detail-countdown {
-  font-size: var(--qv-type-page-title) !important;
-  font-weight: var(--qv-weight-medium) !important;
-  line-height: var(--qv-leading-tight) !important;
-}
-
 .qv-detail-em {
   font-size: var(--qv-type-data-display) !important;
   font-weight: var(--qv-weight-medium) !important;
@@ -396,8 +390,7 @@ body :where(p, span, div, a, td, th, label, small, button, input, select, textar
   .qv-type-page-title,
   h1.qv-m-h1:not(.qv-week-heading),
   h1:not(.qv-week-heading):not(.qv-m-h-hero),
-  .qv-detail-symbol,
-  .qv-detail-countdown {
+  .qv-detail-symbol {
     font-size: var(--qv-type-section) !important;
   }
 

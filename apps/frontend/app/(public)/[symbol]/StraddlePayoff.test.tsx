@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildScenarioRows, scenarioInputs } from './ScenarioRiskPanel';
+import { scenarioInputs, straddlePayoff } from './StraddlePayoff';
 import { frozenForecastSpot } from './symbolPageUtils';
 
 describe('scenarioInputs', () => {
@@ -13,8 +13,8 @@ describe('scenarioInputs', () => {
   it('prices the reported event entirely from its saved snapshot', () => {
     const inputs = scenarioInputs(frozen, 240);
     expect(inputs).toEqual({ spot: 222.5, strike: 222.5, premium: 23.65, expectedMovePct: 0.106292 });
-    const rows = buildScenarioRows(inputs!.spot, inputs!.strike, inputs!.premium, inputs!.expectedMovePct);
-    expect(Math.abs(rows[3].pnlPerContract)).toBeLessThan(0.01);
+    const { spot, strike, premium, expectedMovePct } = inputs!;
+    expect(straddlePayoff(spot * (1 + expectedMovePct), strike, premium)).toBeCloseTo(0, 3);
   });
 
   it('does not substitute current prices for incomplete or late evidence', () => {
@@ -39,18 +39,11 @@ describe('scenarioInputs', () => {
   });
 });
 
-describe('buildScenarioRows', () => {
-  it('calculates contract P&L from intrinsic value less premium', () => {
-    const rows = buildScenarioRows(100, 100, 5, 0.1);
-
-    expect(rows).toHaveLength(5);
-    expect(rows[2].pnlPerShare).toBe(-5);
-    expect(rows[4].pnlPerContract).toBeCloseTo(1000, 8);
-    expect(rows[0].pnlPerContract).toBeCloseTo(1000, 8);
-  });
-
-  it('rejects incomplete or non-positive scenario inputs', () => {
-    expect(buildScenarioRows(100, 100, 5, 0)).toEqual([]);
-    expect(buildScenarioRows(0, 100, 5, 0.1)).toEqual([]);
+describe('straddlePayoff', () => {
+  it('loses the premium at the strike and breaks even one premium away', () => {
+    expect(straddlePayoff(100, 100, 5)).toBe(-5);
+    expect(straddlePayoff(95, 100, 5)).toBe(0);
+    expect(straddlePayoff(105, 100, 5)).toBe(0);
+    expect(straddlePayoff(115, 100, 5)).toBe(10);
   });
 });

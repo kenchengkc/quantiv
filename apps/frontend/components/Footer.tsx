@@ -26,11 +26,11 @@ export function Footer() {
         <Link href="/" aria-label="Quantiv home" style={{ display: 'inline-flex' }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/brand/QuantivBWBanner.webp"
+            src="/brand/QuantivColorBanner.webp"
             alt="Quantiv"
             loading="lazy"
             decoding="async"
-            style={{ height: 22, width: 'auto', display: 'block', opacity: 0.8 }}
+            style={{ height: 36, width: 'auto', display: 'block', marginLeft: -16 }}
           />
         </Link>
         <div

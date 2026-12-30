@@ -1408,41 +1408,6 @@ ul[data-wl-grid] > li {
     font-size: 72px !important;
   }
 
-  /* Ticker detail — hero card paddings tighten and the right column drops
-     its vertical divider since the two halves are now stacked. */
-  .qv-detail-hero {
-    padding: 18px 18px !important;
-  }
-  .qv-detail-hero-grid {
-    gap: 18px !important;
-  }
-  .qv-detail-quote {
-    grid-template-columns: auto 1fr !important;
-    row-gap: 4px;
-  }
-  .qv-detail-quote > :last-child {
-    grid-column: 1 / -1;
-    justify-self: start !important;
-    text-align: left !important;
-  }
-  .qv-detail-hero-right {
-    border-left: none !important;
-    padding-left: 0 !important;
-    border-top: 1px solid color-mix(in oklab, var(--line) 60%, transparent);
-    padding-top: 18px !important;
-  }
-  /* Hero ticker symbol (46 → 36), countdown (56 → 40), EM headline
-     (64 → 44). The spot price stays at 36 — already mobile-friendly. */
-  .qv-detail-symbol {
-    font-size: 36px !important;
-  }
-  .qv-detail-countdown {
-    font-size: 40px !important;
-  }
-  .qv-detail-em {
-    font-size: 44px !important;
-  }
-
   .qv-metric-help-popover {
     width: min(330px, calc(100vw - 32px));
   }

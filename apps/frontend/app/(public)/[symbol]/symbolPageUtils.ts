@@ -64,3 +64,8 @@ export function axisDate(iso: string | undefined | null) {
     day: 'numeric',
   });
 }
+
+/** Whole dollars read best on a chart. Stocks under $100 keep the cents. */
+export function dollars(price: number, reference: number): string {
+  return `$${price.toFixed(reference < 100 ? 2 : 0)}`;
+}

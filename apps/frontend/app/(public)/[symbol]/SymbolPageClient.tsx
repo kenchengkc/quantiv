@@ -16,7 +16,6 @@ import {
   type CalendarReference,
   type CalendarReferenceEvent,
 } from '@/lib/calendarReference';
-import { marketToday } from '@/lib/calendarWeek';
 import { etDateIso } from '@/lib/marketHours';
 import {
   displayForecastLabel,
@@ -30,15 +29,18 @@ import { listingExchangeLabel } from '@/lib/listingExchanges';
 import { useEnsureCompanyNames } from '@/lib/useCompanyNames';
 import { useEnsureListingExchanges } from '@/lib/useListingExchanges';
 import {
-  DetailHero,
-  KpiCard,
   ProviderSignalsPanel,
+  TickerHeader,
   Toast,
   usePrevAppLocation,
 } from './SymbolPageHeader';
-import { buildTermRows, TermFan } from './ForecastPanels';
-import { buildHistorySeries, GreeksPanel, HistoryBlock, medianAbsoluteHistoryMove, priorHistoricalForecastWindow } from './HistoryRiskPanels';
-import ScenarioRiskPanel, { scenarioInputs } from './ScenarioRiskPanel';
+import { MetricHelp } from '@/components/MetricExplainer';
+import EarningsHistoryChart from './EarningsHistoryChart';
+import { buildHistorySeries, medianAbsoluteHistoryMove, priorHistoricalForecastWindow } from './earningsHistory';
+import { buildTermRows, ExpirationTable } from './ExpirationTable';
+import MoveSummary from './MoveSummary';
+import StraddlePayoff, { scenarioInputs } from './StraddlePayoff';
+import styles from './TickerPage.module.css';
 import ResearchSnapshotRibbon from './ResearchSnapshotRibbon';
 import ResearchAvailability from './ResearchAvailability';
 import RESEARCH_NOTES from '../../../../../config/symbol_research_notes.json';
@@ -52,7 +54,7 @@ import type {
   PredictionMode,
   SymbolDetail,
 } from './symbolPageTypes';
-import { frozenForecastSpot, historicalMlForecast, optionObservationDate, parseLocalDate } from './symbolPageUtils';
+import { axisDate, frozenForecastSpot, historicalMlForecast, optionObservationDate, parseLocalDate } from './symbolPageUtils';
 
 const PREDICTION_INTERVAL_MS = 30_000;
 const EMPTY_LIVE_PREDICTION: LivePredictionState = {
@@ -92,42 +94,6 @@ function timingText(t?: string | null) {
 }
 
 type EarningsHistoryRow = NonNullable<SymbolDetail['earnings_history']>[number];
-
-function quarterNumber(q?: string | null): number | null {
-  const m = /^Q([1-4])$/i.exec((q ?? '').trim());
-  return m ? Number(m[1]) : null;
-}
-
-function fullYear(year?: number | string | null): number | null {
-  if (year == null) return null;
-  const n = typeof year === 'number' ? year : Number(year);
-  if (!Number.isFinite(n)) return null;
-  return n < 100 ? 2000 + n : n;
-}
-
-function quarterFromRow(row?: EarningsHistoryRow | null): { q: number; year: number } | null {
-  if (!row) return null;
-
-  const fiscalQ = quarterNumber(row.fiscal_q);
-  const fiscalYear = fullYear(row.fiscal_year);
-  if (fiscalQ && fiscalYear) return { q: fiscalQ, year: fiscalYear };
-
-  const m = /Q([1-4])\s*(\d{2,4})/i.exec(row.q ?? '');
-  if (!m) return null;
-  return { q: Number(m[1]), year: fullYear(m[2]) ?? 2000 + Number(m[2]) };
-}
-
-function incrementQuarter(q: { q: number; year: number }): {
-  q: number;
-  year: number;
-} {
-  if (q.q >= 4) return { q: 1, year: q.year + 1 };
-  return { q: q.q + 1, year: q.year };
-}
-
-function formatQuarterLabel(q: { q: number; year: number }): string {
-  return `Q${q.q} ${q.year}`;
-}
 
 function frozenHistoryForecastForEvent(row: EarningsHistoryRow | undefined, todayIso: string) {
   const eventIso = row?.date.slice(0, 10);
@@ -170,32 +136,6 @@ function frozenHistoryForecastForEvent(row: EarningsHistoryRow | undefined, toda
   };
 }
 
-function eventLabelFor(data: SymbolDetail, earningsDate: string | null): string {
-  if (!earningsDate) return 'Earnings date unconfirmed';
-  const history = data.earnings_history ?? [];
-  const eventDate = earningsDate.slice(0, 10);
-  const exact = history.find((row) => row.date.slice(0, 10) === eventDate);
-  const exactQuarter = quarterFromRow(exact);
-  if (exactQuarter) return `${formatQuarterLabel(exactQuarter)} Earnings`;
-
-  const today = marketToday().getTime();
-  const future = history
-    .filter((row) => parseLocalDate(row.date).getTime() >= today)
-    .sort((a, b) => parseLocalDate(a.date).getTime() - parseLocalDate(b.date).getTime())
-    .find((row) => quarterFromRow(row));
-  const futureQuarter = quarterFromRow(future);
-  if (futureQuarter) return `${formatQuarterLabel(futureQuarter)} Earnings`;
-
-  const latestBeforeEvent = history
-    .filter((row) => row.date.slice(0, 10) < eventDate)
-    .sort((a, b) => parseLocalDate(b.date).getTime() - parseLocalDate(a.date).getTime())
-    .find((row) => quarterFromRow(row));
-  const previousQuarter = quarterFromRow(latestBeforeEvent);
-  if (previousQuarter) return `${formatQuarterLabel(incrementQuarter(previousQuarter))} Earnings`;
-
-  return 'Upcoming earnings';
-}
-
 /** One-line summary of where the spot price came from. Distinguishes
  *  live regular-hours vs. last-close vs. extended-hours IEX so the hero
  *  is honest about what the user is looking at. */
@@ -214,31 +154,12 @@ function quoteSourceLabel(live: LivePrice | null, ticker: string, asOfDate: stri
   return 'Last quote · time unavailable';
 }
 
-function Reveal({
-  children,
-  as = 'section',
-  style,
-  className,
-}: {
-  children: ReactNode;
-  as?: 'section' | 'div';
-  delay?: number;
-  style?: CSSProperties;
-  className?: string;
-}) {
-  const cls = `reveal in${className ? ' ' + className : ''}`;
-  if (as === 'div') {
-    return (
-      <div className={cls} style={style}>
-        {children}
-      </div>
-    );
-  }
-  return (
-    <section className={cls} style={style}>
-      {children}
-    </section>
-  );
+function reportText(date: string, timing: string | null, daysLeft: number | null): string {
+  const day = parseLocalDate(date).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const session = timing ? `, ${timing.replace(/^\w+/, (word) => `${word.toLowerCase()} the`)}` : '';
+  if (daysLeft == null) return `Reported ${day}${session}`;
+  if (daysLeft === 0) return `Reports today${session}`;
+  return `Reports in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}, ${day}${session}`;
 }
 
 // ---------- Page ----------
@@ -660,7 +581,6 @@ export default function SymbolPage({
     publishedEvent ? (researchTiming ?? publishedEvent.timing) : em?.timing ?? data.next_earnings_timing,
   );
   const daysLeft = daysUntilEarnings(earningsDate, todayIso);
-  const eventLabel = eventLabelFor(data, earningsDate);
 
   const reportedEvent = data.earnings_history?.find((row) =>
     row.date.slice(0, 10) === earningsDate && matchedResearchTiming(data.symbol, row.date, row.timing, publishedEvent) !== null,
@@ -764,43 +684,118 @@ export default function SymbolPage({
       (em.straddle_pct != null || em.straddle_abs != null || em.atm_iv != null || em.iv_pct != null),
   );
 
+  const name = companyName(symbol);
+  const report = earningsDate ? reportText(earningsDate, earningsTiming, daysLeft) : 'Earnings date unconfirmed';
+  const nextReport = !frozen && earningsDate && displayForecastPct != null
+    ? { date: earningsDate, move: displayForecastPct } : null;
+  const ivRank = data.vol_regime?.iv_rank ?? null;
+
   return (
-    <div className="qv-m-pad qv-symbol-page-shell" style={{ maxWidth: 1100, margin: '0 auto', padding: '0 28px 80px' }}>
+    <div className={`qv-symbol-page-shell ${styles.shell}`}>
       {toast && <Toast key={toast.key} message={toast.msg} onDone={() => setToast(null)} />}
 
-      <Reveal as="div" style={{ marginTop: 8 }}>
-        <DetailHero
-          ticker={companyName(symbol)}
-          symbol={symbol}
-          spot={spot}
-          change={change}
-          changePct={changePct}
-          quotePending={quotePending}
-          emPct={displayForecastPct}
-          emMethod={displayForecastMethod}
-          forecastSpot={forecastSpot}
-          frozenLabel={frozen ? (asOf ? `Frozen · ${asOf}` : 'Frozen forecast') : null}
-          daysLeft={daysLeft}
-          earningsDate={earningsDate}
-          earningsTiming={earningsTiming}
-          eventLabel={eventLabel}
-          quoteLabel={spot == null ? 'Price unavailable' : quoteSourceLabel(liveForSymbol, symbol, data.spot_price_as_of ?? data.as_of_date)}
-          intradayBars={
-            !quotePending && intradayForSymbol?.bars && intradayForSymbol.bars.length >= 2
-              ? intradayForSymbol.bars
-              : null
-          }
-          intradayLoading={quotePending || intradayForSymbol === null}
-          intradaySessionDate={intradayForSymbol?.sessionDate ?? null}
-          intradayIsCurrentSession={intradayForSymbol?.isCurrentSession ?? null}
-          onBack={() => {
-            if (window.history.length > 1) router.back();
-            else router.push(prevLoc.path);
-          }}
-          backLabel={prevLoc.label}
-          onToast={showToast}
+      <TickerHeader
+        name={name}
+        symbol={symbol}
+        spot={spot}
+        change={change}
+        changePct={changePct}
+        quotePending={quotePending}
+        quoteLabel={spot == null ? 'Price unavailable' : quoteSourceLabel(liveForSymbol, symbol, data.spot_price_as_of ?? data.as_of_date)}
+        report={report}
+        intradayBars={!quotePending && intradayForSymbol?.bars && intradayForSymbol.bars.length >= 2 ? intradayForSymbol.bars : null}
+        onBack={() => {
+          if (window.history.length > 1) router.back();
+          else router.push(prevLoc.path);
+        }}
+        backLabel={prevLoc.label}
+        onToast={showToast}
+      />
+
+      <div className={styles.main}>
+        <MoveSummary
+          name={name}
+          method={displayForecastMethod}
+          movePct={displayForecastPct}
+          spot={forecastSpot}
+          expiration={em?.expiration ?? null}
+          frozenOn={frozen ? asOf ?? null : undefined}
+          history={historySeries}
         />
-      </Reveal>
+        {historySeries.length >= 2 && (
+          <EarningsHistoryChart
+            key={symbol}
+            history={historySeries}
+            next={nextReport}
+            symbol={symbol}
+            name={name}
+            relatedResearch={comparableHistory}
+          />
+        )}
+      </div>
+      {historySeries.length < 2 && comparableHistory && <div className={styles.section}>{comparableHistory}</div>}
+
+      {em && activePredictionPct != null && (
+        <MoveComparisonChart
+          spot={forecastSpot}
+          optionsMovePct={em.straddle_pct ?? null}
+          modelMovePct={activePredictionPct}
+          modelQuantiles={quantiles}
+          modelIsSpotUpdated={modelIsSpotUpdated}
+          historicalMovePct={historicalMedianMovePct}
+          historyCount={comparisonHistory.length}
+          ivRank={ivRank}
+          mode={predictionMode}
+          onModeChange={setPredictionMode}
+          spotUpdateDisabled={livePredictionRequest == null}
+          spotUpdateStatus={spotPending ? 'loading' : currentPrediction.status}
+          modelMeta={spotPending ? 'Updating for the latest price. Showing the nightly model while you wait.' : quantileMeta}
+          unavailableReason={liveUnavailableReason}
+        />
+      )}
+
+      {(termRows.length > 0 || scenario) && (
+        <div className={`${styles.section} ${styles.columns}`}>
+          {termRows.length > 0 && <ExpirationTable rows={termRows} spot={spot} />}
+          {scenario && em?.expiration && <StraddlePayoff spot={scenario.spot} strike={scenario.strike} premium={scenario.premium} expiration={axisDate(em.expiration)} />}
+        </div>
+      )}
+
+      {em && hasOptionsEvidence && em.dte != null && (
+        <section className={styles.section} aria-labelledby="options-title">
+          <div className={styles.sectionHead}><h2 id="options-title">Options at the {em.expiration ? `${axisDate(em.expiration)} expiration` : 'nearest expiration'}</h2></div>
+          <dl className={styles.stats}>
+            <div>
+              <dt>Implied volatility <MetricHelp metric="atmIv" align="left" /></dt>
+              <dd><b>{em.atm_iv != null ? `${(em.atm_iv * 100).toFixed(1)}%` : '\u2013'}</b><span>Annualized, {em.dte} days left</span></dd>
+            </div>
+            <div>
+              <dt>Move from IV <MetricHelp metric="ivExpectedMove" align="left" /></dt>
+              <dd><b>{em.iv_pct != null ? `\u00b1${(em.iv_pct * 100).toFixed(1)}%` : '\u2013'}</b><span>IV scaled to the expiration</span></dd>
+            </div>
+            <div>
+              <dt>Straddle price <MetricHelp metric="atmStraddle" /></dt>
+              <dd><b>{em.straddle_abs != null ? `$${em.straddle_abs.toFixed(2)}` : '\u2013'}</b><span>{em.atm_strike != null && `Call plus put at $${em.atm_strike.toFixed(2)}`}</span></dd>
+            </div>
+            {ivRank != null ? (
+              <div>
+                <dt>IV rank <MetricHelp metric="ivRank" /></dt>
+                <dd><b>{Math.round(ivRank * 100)}%</b><span>
+                  {data.vol_regime?.iv_year_low != null && data.vol_regime.iv_year_high != null &&
+                    `52-week range ${(data.vol_regime.iv_year_low * 100).toFixed(0)}% to ${(data.vol_regime.iv_year_high * 100).toFixed(0)}%`}
+                </span></dd>
+              </div>
+            ) : (
+              <div>
+                <dt>Put and call skew <MetricHelp metric="atmSkew" /></dt>
+                <dd><b>{em.skew_atm != null ? `${(em.skew_atm * 100).toFixed(2)} pts` : '\u2013'}</b><span>Volatility points</span></dd>
+              </div>
+            )}
+          </dl>
+        </section>
+      )}
+
+      {data.provider_enrichment && <ProviderSignalsPanel enrichment={data.provider_enrichment} />}
 
       <ResearchAvailability
         hasModel={earningsDate ? activePredictionPct != null : null}
@@ -812,164 +807,18 @@ export default function SymbolPage({
         note={(RESEARCH_NOTES as Record<string, { title: string; detail: string; source_url: string }>)[symbol]}
       />
 
-      {em && (
-        <Reveal>
-          <MoveComparisonChart
-            spot={forecastSpot}
-            optionsMovePct={em.straddle_pct ?? null}
-            modelMovePct={activePredictionPct}
-            modelQuantiles={quantiles}
-            modelIsSpotUpdated={modelIsSpotUpdated}
-            historicalMovePct={historicalMedianMovePct}
-            historyCount={comparisonHistory.length}
-            ivRank={data.vol_regime?.iv_rank ?? null}
-            mode={predictionMode}
-            onModeChange={setPredictionMode}
-            spotUpdateDisabled={livePredictionRequest == null}
-            spotUpdateStatus={spotPending ? 'loading' : currentPrediction.status}
-            modelMeta={spotPending ? 'Updating for the latest price. Showing the nightly model while you wait.' : quantileMeta}
-            unavailableReason={liveUnavailableReason}
-          />
-        </Reveal>
+      {em && (em.em_ml_pct != null || em.straddle_pct != null) && (
+        <ResearchSnapshotRibbon
+          evidence={initialEvidence}
+          optionsDate={optionObservationDate(em, data, reportedEvent)}
+          earningsDate={earningsDate}
+          earningsTiming={em.timing ?? data.next_earnings_timing}
+          modelSnapshotDate={em.ml_snapshot_date}
+          modelHorizon={em.model_horizon}
+        />
       )}
-
-      {historySeries.length >= 2 ? (
-        <Reveal>
-          <div style={{ marginTop: 18 }}>
-            <HistoryBlock
-              key={symbol}
-              history={historySeries}
-              symbol={symbol}
-              relatedResearch={comparableHistory}
-            />
-          </div>
-        </Reveal>
-      ) : comparableHistory ? (
-        <Reveal style={{ marginTop: 18 }}>{comparableHistory}</Reveal>
-      ) : null}
-
-      {data.provider_enrichment && (
-        <Reveal>
-          <ProviderSignalsPanel enrichment={data.provider_enrichment} />
-        </Reveal>
-      )}
-
-      {em && hasOptionsEvidence && em.atm_strike != null && em.dte != null && (
-        <Reveal delay={80}>
-          <div
-            className="qv-m-2col"
-            style={{
-              marginTop: 22,
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-              gap: 14,
-            }}
-          >
-            <KpiCard
-              label="ATM IV"
-              value={em.atm_iv != null ? `${(em.atm_iv * 100).toFixed(1)}%` : '–'}
-              sub={
-                em.term_slope != null
-                  ? `Term slope ${(em.term_slope * 100).toFixed(1)} vol pts / 30d`
-                  : `Front-month · ${em.dte} DTE`
-              }
-              accent="var(--brand-blue-1)"
-              metric="atmIv"
-              helpAlign="left"
-            />
-            <KpiCard
-              label="IV-based expected move"
-              value={em.iv_pct != null ? `±${(em.iv_pct * 100).toFixed(1)}%` : '–'}
-              sub={em.atm_iv != null ? `${(em.atm_iv * 100).toFixed(0)}% annualized IV · ${em.dte} DTE` : undefined}
-              metric="ivExpectedMove"
-              helpAlign="left"
-            />
-            <KpiCard
-              label="ATM Straddle"
-              value={em.straddle_abs != null ? `$${em.straddle_abs.toFixed(2)}` : '–'}
-              sub={`Call + put · strike $${em.atm_strike.toFixed(2)}`}
-              metric="atmStraddle"
-            />
-            <KpiCard
-              label={data.vol_regime?.iv_rank != null ? 'IV Rank' : 'ATM Skew'}
-              value={
-                data.vol_regime?.iv_rank != null
-                  ? `${Math.round(data.vol_regime.iv_rank * 100)}%`
-                  : em.skew_atm != null
-                    ? `${(em.skew_atm * 100).toFixed(2)}v`
-                    : '–'
-              }
-              sub={
-                data.vol_regime?.iv_rank != null
-                  ? data.vol_regime.iv_year_low != null && data.vol_regime.iv_year_high != null
-                    ? `52w ${(data.vol_regime.iv_year_low * 100).toFixed(0)}–${(data.vol_regime.iv_year_high * 100).toFixed(0)}%`
-                    : undefined
-                  : em.total_vega != null
-                    ? `Combined ATM vega ${em.total_vega.toFixed(3)}`
-                    : undefined
-              }
-              metric={data.vol_regime?.iv_rank != null ? 'ivRank' : 'atmSkew'}
-            />
-          </div>
-        </Reveal>
-      )}
-
-      {termRows.length > 0 && (
-        <Reveal delay={140}>
-          <div style={{ marginTop: 18 }}>
-            <TermFan rows={termRows} spot={spot} />
-          </div>
-        </Reveal>
-      )}
-
-      {scenario && (
-        <Reveal delay={195}>
-          <div style={{ marginTop: 18 }}>
-            <ScenarioRiskPanel {...scenario} modelMovePct={activePredictionPct} />
-          </div>
-        </Reveal>
-      )}
-
-      {termRows.length > 0 && (
-        <Reveal delay={240}>
-          <div style={{ marginTop: 18 }}>
-            <GreeksPanel rows={termRows} />
-          </div>
-        </Reveal>
-      )}
-
-      <Reveal style={{ marginTop: 22 }}>
-        {em && (em.em_ml_pct != null || em.straddle_pct != null) && (
-          <ResearchSnapshotRibbon
-            evidence={initialEvidence}
-            optionsDate={optionObservationDate(em, data, reportedEvent)}
-            earningsDate={earningsDate}
-            earningsTiming={em.timing ?? data.next_earnings_timing}
-            modelSnapshotDate={em.ml_snapshot_date}
-            modelHorizon={em.model_horizon}
-          />
-        )}
-        <SymbolResearchExport symbol={symbol} />
-      </Reveal>
-
-      <Reveal delay={280}>
-        <div
-          style={{
-            marginTop: 32,
-            padding: '18px 0 0',
-            borderTop: '1px solid var(--line)',
-            display: 'flex',
-            justifyContent: 'space-between',
-            fontSize: 11,
-            color: 'var(--ink-4)',
-            flexWrap: 'wrap',
-            gap: 10,
-          }}
-        >
-          <span className="mono">Research data · as of {data.as_of_date}</span>
-          <span>Method: {displayForecastLabel(displayForecastMethod)}</span>
-        </div>
-      </Reveal>
+      <SymbolResearchExport symbol={symbol} />
+      <p className={styles.sub}>End-of-day research from {data.as_of_date}. Estimate: {displayForecastLabel(displayForecastMethod)}.</p>
     </div>
   );
 }

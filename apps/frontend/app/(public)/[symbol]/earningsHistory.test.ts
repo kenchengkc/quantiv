@@ -6,7 +6,7 @@ import {
   medianAbsoluteHistoryMove,
   priorHistoricalForecastWindow,
   type HistoryPoint,
-} from './HistoryRiskPanels';
+} from './earningsHistory';
 
 describe('buildHistorySeries', () => {
   it('keeps up to twelve chronological events for the local event study', () => {

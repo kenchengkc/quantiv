@@ -112,9 +112,10 @@ test("a quote refresh moves the price but keeps the original forecast bounds", a
   } }));
   await page.goto(`/${symbol}`);
   const quote = page.locator(".qv-detail-quote");
-  const range = page.getByText("$79.07 · $118.93 · Frozen · 2026-12-11");
+  const range = page.getByText("That is $79.07 to $118.93 after the report.");
   await expect(quote).toContainText("$122.00");
   await expect(range).toBeVisible();
+  await expect(page.getByText("Saved on Fri, Dec 11, before the report.")).toBeVisible();
   price = 130;
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(quote).toContainText("$130.00");
@@ -164,7 +165,7 @@ test("a same-date change from before open to after close retires the ticker fore
 
   try {
     await page.goto(`/${symbol}`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(/· Before open$/)).toBeVisible();
+    await expect(page.getByText(/before the open$/)).toBeVisible();
     await expect(page.locator(".qv-detail-em")).toHaveText("±12.3%");
     await Promise.all([
       page.waitForResponse("**/api/ml/predict"),
@@ -175,7 +176,7 @@ test("a same-date change from before open to after close retires the ticker fore
     publishCorrection();
   }
 
-  await expect(page.getByText(/· After close$/)).toBeVisible();
+  await expect(page.getByText(/after the close$/)).toBeVisible();
   await expect(page.locator(".qv-detail-em")).toHaveText("Unavailable");
   await expect(page.getByRole("tablist", { name: "Forecast input mode" })).toHaveCount(0);
 
@@ -188,7 +189,7 @@ test("a same-date change from before open to after close retires the ticker fore
   expect(predictions).toBe(1);
 });
 
-test("ticker dashboard presents one market-model-history view before detail", async ({
+test("ticker dashboard leads with past reports, then the model comparison and option detail", async ({
   page,
 }) => {
   const symbol = forecastFixtureSymbol();
@@ -200,27 +201,26 @@ test("ticker dashboard presents one market-model-history view before detail", as
   await page.goto(`/${symbol}`, { waitUntil: "domcontentloaded" });
 
   const comparison = page.getByRole("heading", {
-    name: "Market vs model vs history",
+    name: "Market, model and history",
   });
-  const termTitle = /Implied range across expiries|Straddle premium at each expiry/;
+  const termTitle = /^Implied move by expiration/;
   const termStructure = page.getByRole("heading", { name: termTitle });
-  const history = page.getByRole("heading", { name: /Event study/ });
+  const historyTitle = /^(What options implied, and what|How far) /;
+  const history = page.getByRole("heading", { name: historyTitle });
 
   await expect(comparison).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText(/Straddle exceedance [≈≥≤]\d+%/)).toBeVisible();
+  await expect(page.getByText(/Chance of beating the straddle [≈≥≤]\d+%/)).toBeVisible();
   await expect(termStructure).toBeVisible();
   await expect(history).toBeVisible();
 
   const headingOrder = await page.locator("h2, h3").allTextContents();
-  const comparisonIndex = headingOrder.indexOf("Market vs model vs history");
+  const comparisonIndex = headingOrder.indexOf("Market, model and history");
   const termStructureIndex = headingOrder.findIndex((heading) => termTitle.test(heading));
-  const historyIndex = headingOrder.findIndex((heading) =>
-    heading.startsWith("Event study"),
-  );
+  const historyIndex = headingOrder.findIndex((heading) => historyTitle.test(heading));
 
-  expect(comparisonIndex).toBeGreaterThanOrEqual(0);
-  expect(historyIndex).toBeGreaterThan(comparisonIndex);
-  expect(termStructureIndex).toBeGreaterThan(historyIndex);
+  expect(historyIndex).toBeGreaterThanOrEqual(0);
+  expect(comparisonIndex).toBeGreaterThan(historyIndex);
+  expect(termStructureIndex).toBeGreaterThan(comparisonIndex);
   await expect(
     page.getByRole("region", {
       name: "Research snapshot and forecast validation",
@@ -235,6 +235,35 @@ test("ticker dashboard presents one market-model-history view before detail", as
   await expect(page.getByText("Decision evidence")).toHaveCount(0);
 });
 
+test("the summary counts reports inside the implied range from the published history", async ({ page }) => {
+  const symbols = path.resolve(__dirname, "..", "public", "symbols");
+  const aapl: SymbolDetail = JSON.parse(fs.readFileSync(path.join(symbols, "AAPL.json"), "utf8"));
+  const reports = (aapl.earnings_history ?? []).filter((row) => row.actual != null).slice(0, 12);
+  const priced = reports.filter((row) => row.implied != null);
+  const inside = priced.filter((row) => Math.abs(row.actual!) <= Math.abs(row.implied!)).length;
+
+  await page.goto("/AAPL");
+  const summary = page.getByRole("region", { name: "Expected move" });
+  await expect(summary).toContainText(`${inside} of ${priced.length === reports.length ? "its last " : ""}${priced.length}`);
+  await expect(page.getByRole("group", { name: "Earnings reports" }).getByRole("button")).toHaveCount(reports.length);
+
+  // Greeks share the expiration table instead of repeating it.
+  const table = page.getByRole("region", { name: "Implied move by expiration" });
+  await expect(table.getByRole("columnheader", { name: "Range" })).toBeVisible();
+  await page.getByRole("button", { name: "Show Greeks" }).click();
+  await expect(table.getByRole("columnheader", { name: "Theta" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Range" })).toHaveCount(0);
+});
+
+for (const width of [1440, 768, 390, 320]) {
+  test(`the ticker page has no sideways scroll at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/AAPL");
+    await expect(page.getByRole("heading", { name: /What options implied/ })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
 test.describe("Event study selection", () => {
   test.use({ hasTouch: true });
 
@@ -248,8 +277,10 @@ test.describe("Event study selection", () => {
     const detail = page.getByRole("status", { name: "Selected report" });
     await expect(plot).toBeVisible();
     await reports.first().tap();
-    const date = await reports.first().getAttribute("aria-label");
-    await expect(detail).toContainText(date!.slice(-10));
+    const label = await reports.first().getAttribute("aria-label");
+    const [year, month, day] = label!.slice(-10).split("-").map(Number);
+    const date = new Date(year, month - 1, day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    await expect(detail).toContainText(`${date} ${year}`);
     await expect(reports.first()).toHaveAttribute("aria-pressed", "true");
     expect(await detail.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     expect((await detail.boundingBox())!.y).toBeGreaterThanOrEqual(
@@ -259,7 +290,7 @@ test.describe("Event study selection", () => {
     await page.keyboard.press("Tab");
     await expect(reports.nth(1)).toBeFocused();
     await expect(reports.nth(1)).toHaveAttribute("aria-pressed", "true");
-    await expect(detail).not.toContainText(date!.slice(-10));
+    await expect(detail).not.toContainText(`${date} ${year}`);
   });
 });
 
