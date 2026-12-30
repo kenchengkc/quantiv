@@ -11,12 +11,13 @@ import { snapshotSpot } from '@/lib/snapshotSpot';
 import { useQuoteExpiry } from '@/lib/useQuoteExpiry';
 import {
   daysUntilEarnings,
-  localTodayIso,
   resolveTickerEvent,
   matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
 } from '@/lib/calendarReference';
+import { marketToday } from '@/lib/calendarWeek';
+import { etDateIso } from '@/lib/marketHours';
 import {
   displayForecastLabel,
   finiteDisplayForecast,
@@ -177,8 +178,7 @@ function eventLabelFor(data: SymbolDetail, earningsDate: string | null): string 
   const exactQuarter = quarterFromRow(exact);
   if (exactQuarter) return `${formatQuarterLabel(exactQuarter)} Earnings`;
 
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const today = marketToday().getTime();
   const future = history
     .filter((row) => parseLocalDate(row.date).getTime() >= today)
     .sort((a, b) => parseLocalDate(a.date).getTime() - parseLocalDate(b.date).getTime())
@@ -483,7 +483,7 @@ export default function SymbolPage({
     setPredictionMode('snapshot');
   }, [symbol]);
 
-  const todayIso = localTodayIso();
+  const todayIso = etDateIso();
   const { published: publishedEvent, earningsDate, researchTiming } =
     resolveTickerEvent(symbol, data, calendarEvents, todayIso);
   const calendarReady = initialCalendarEvents.length > 0 || calendarReadSettled;
