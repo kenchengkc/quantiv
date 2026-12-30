@@ -11,15 +11,13 @@ export const HOME_CALENDAR_WEEKS = [
 export function parseHomeSearchParams(sp: {
   offset?: string;
   filter?: string;
-}): { initialOffset: number; initialFilter: HomeCalendarFilter | null } {
+}): { initialOffset: number; initialFilter: HomeCalendarFilter } {
   const v = Number(sp.offset);
   const initialOffset = HOME_CALENDAR_WEEKS.some(week => week.offset === v) ? v : 0;
   const f = sp.filter;
-  // Null means the visitor has not chosen a group, so the calendar can pick one
-  // that has reports.
-  const initialFilter: HomeCalendarFilter | null =
+  const initialFilter: HomeCalendarFilter =
     f === 'popular' || f === 'sp500' || f === 'movers' || f === 'all'
       ? f
-      : null;
+      : 'popular';
   return { initialOffset, initialFilter };
 }

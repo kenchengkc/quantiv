@@ -14,12 +14,12 @@ import {
 } from '@/lib/displayForecast';
 import {
   daysUntilEarnings,
+  localTodayIso,
   resolveTickerEvent,
   matchedResearchTiming,
   type CalendarReference,
   type CalendarReferenceEvent,
 } from '@/lib/calendarReference';
-import { etDateIso } from '@/lib/marketHours';
 import { useEnsureCompanyNames } from '@/lib/useCompanyNames';
 import { useWatchlist } from '@/lib/watchlist';
 import { TickerLogo } from '@/components/TickerLogo';
@@ -546,7 +546,7 @@ export default function WatchlistPage() {
     };
   }, [tickers, hydrated]);
 
-  const todayIso = etDateIso();
+  const todayIso = localTodayIso();
   const reports = useMemo(() => Object.fromEntries(tickers.map((symbol) =>
     [symbol, resolveTickerEvent(symbol, summaries[symbol], calendarEvents, todayIso)] as const
   )), [calendarEvents, summaries, tickers, todayIso]);

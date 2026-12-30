@@ -1,6 +1,5 @@
 'use client';
 
-import { formatWeekLabel, marketToday, mondayOf } from '@/lib/calendarWeek';
 import { useFitNowrapText } from '@/lib/useFitNowrapText';
 
 function SkeletonRow({ delayMs }: { delayMs: number }) {
@@ -133,8 +132,18 @@ export function CalendarGridSkeleton({
   );
 }
 
+function mondayOf(d: Date) {
+  const out = new Date(d);
+  const day = out.getDay();
+  const delta = day === 0 ? -6 : 1 - day;
+  out.setDate(out.getDate() + delta);
+  out.setHours(0, 0, 0, 0);
+  return out;
+}
+
 export function getCurrentCalendarSkeletonDates(offset = 0) {
-  const today = marketToday();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
   const weekStart = mondayOf(today);
   weekStart.setDate(weekStart.getDate() + 7 * offset);
@@ -148,8 +157,20 @@ export function getCurrentCalendarSkeletonDates(offset = 0) {
   return { days, today };
 }
 
+function formatWindowLabel(days: Date[]) {
+  const start = days[0];
+  const end = days[4];
+  if (!start || !end) return 'Earnings Week';
+
+  const month = (d: Date) => d.toLocaleDateString('en-US', { month: 'long' });
+  const sameMonth = start.getMonth() === end.getMonth();
+  return sameMonth
+    ? `${month(start)} ${start.getDate()} - ${end.getDate()}, ${start.getFullYear()}`
+    : `${month(start)} ${start.getDate()} - ${month(end)} ${end.getDate()}, ${start.getFullYear()}`;
+}
+
 function EarningsGridHeaderFallback({ days }: { days: Date[] }) {
-  const windowLabel = formatWeekLabel(days[0], days[4]);
+  const windowLabel = formatWindowLabel(days);
   const headingRef = useFitNowrapText<HTMLHeadingElement>(windowLabel, 56, 32);
 
   return (

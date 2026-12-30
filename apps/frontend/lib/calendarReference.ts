@@ -1,6 +1,5 @@
 import EARNINGS_OVERRIDES from '../../../config/earnings_overrides.json';
 import { resolveDisplayForecastCompat } from './displayForecast';
-import { etDateIso } from './marketHours';
 
 export type CalendarReferenceEvent = {
   ticker: string;
@@ -159,7 +158,7 @@ export function mergeCalendarReference<
         const forecast = researchMatch as TEvent & LegacyForecastOverlay;
         const compatForecast = resolveDisplayForecastCompat(forecast);
         const useLegacyPrior = forecast.display_forecast_method == null
-          && event.earnings_date < etDateIso() && legacyHistoricalPrior != null;
+          && event.earnings_date < localTodayIso() && legacyHistoricalPrior != null;
         const displayCompat = compatForecast.pct != null
           ? compatForecast.method === 'ml' ? {}
             : { display_forecast_pct: compatForecast.pct, display_forecast_method: compatForecast.method }
@@ -184,7 +183,7 @@ export function mergeCalendarReference<
               display_forecast_pct: tickerHistoricalPct,
               display_forecast_method: 'historical' as const,
             }
-          : event.earnings_date < etDateIso() && legacyHistoricalPrior != null
+          : event.earnings_date < localTodayIso() && legacyHistoricalPrior != null
             ? {
                 display_forecast_pct: legacyHistoricalPrior,
                 display_forecast_method: 'historical_prior' as const,
@@ -220,6 +219,13 @@ export function mergeCalendarReference<
 
 export function calendarCacheKey(releaseId: string | null | undefined, weekStart: string): string {
   return `${releaseId || 'legacy'}:${weekStart}`;
+}
+
+export function localTodayIso(now = new Date()): string {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /** The calendar-reference event to display for a ticker. Upcoming dates win

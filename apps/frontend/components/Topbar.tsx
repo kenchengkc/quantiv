@@ -289,9 +289,8 @@ export function Topbar({ authenticated = false }: { authenticated?: boolean }) {
         month: 'short',
         hour: '2-digit',
         minute: '2-digit',
-        hourCycle: 'h23',
+        hour12: false,
         timeZone: 'America/New_York',
-        timeZoneName: 'short',
       })
     : '';
 
@@ -398,7 +397,7 @@ export function Topbar({ authenticated = false }: { authenticated?: boolean }) {
           }}
           aria-hidden={!time}
         >
-          {time || 'Mon, May 25, 00:00 EDT'}
+          {time || 'Mon, May 25, 00:00'} EDT
         </div>
         <NavSearch />
         <span className="kbd qv-m-hide">⌘K</span>
@@ -516,7 +515,7 @@ export function Topbar({ authenticated = false }: { authenticated?: boolean }) {
               className="mono tnum"
               style={{ fontSize: 11, color: 'var(--ink-4)' }}
             >
-              {time}
+              {time} EDT
             </span>
             {authenticated ? (
               <TopbarAuthControls mobile />

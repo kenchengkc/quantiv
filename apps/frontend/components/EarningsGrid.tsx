@@ -30,7 +30,6 @@ import {
   writeWeekCache,
   type LiveQuoteMap,
 } from '@/lib/earningsCalendarCache';
-import { formatWeekLabel, marketToday, mondayOf, parseLocalDate } from '@/lib/calendarWeek';
 import { HOME_CALENDAR_WEEKS, parseHomeSearchParams, type HomeCalendarFilter } from '@/lib/homeSearchParams';
 import { earningsQuoteRequestUrls } from '@/lib/earningsQuoteRequest';
 import {
@@ -84,15 +83,23 @@ export interface WeeklyData {
 
 type Filter = HomeCalendarFilter;
 
-function isPopular(event: EarningsEvent) {
-  return (POPULAR_WEIGHT[event.ticker] ?? 0) >= 76;
-}
-
 const MIN_OFFSET = HOME_CALENDAR_WEEKS[0].offset;
 const MAX_OFFSET = HOME_CALENDAR_WEEKS[HOME_CALENDAR_WEEKS.length - 1].offset;
 const MIN_GRID_LOADING_MS = 750;
 const LOGO_PRELOAD_TIMEOUT_MS = 1_500;
 
+function parseLocalDate(iso: string) {
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  return new Date(y, (m ?? 1) - 1, d ?? 1);
+}
+function mondayOf(d: Date) {
+  const out = new Date(d);
+  const day = out.getDay();
+  const delta = day === 0 ? -6 : 1 - day;
+  out.setDate(out.getDate() + delta);
+  out.setHours(0, 0, 0, 0);
+  return out;
+}
 function isoDay(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
@@ -849,19 +856,19 @@ function WeekHeader({
 
 export default function EarningsGrid({
   initialOffset = 0,
-  initialFilter = null,
+  initialFilter = 'popular',
   initialData = null,
   typicalRanges = {},
 }: {
   initialOffset?: number;
-  initialFilter?: Filter | null;
+  initialFilter?: Filter;
   initialData?: WeeklyData | null;
   typicalRanges?: CalendarTypicalRanges;
 }) {
   useEnsureCompanyNames();
 
   const [offset, setOffset] = useState(initialOffset);
-  const [chosenFilter, setChosenFilter] = useState<Filter | null>(initialFilter);
+  const [filter, setFilter] = useState<Filter>(initialFilter);
   const [urlStateReady, setUrlStateReady] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -873,7 +880,7 @@ export default function EarningsGrid({
         filter: params.get('filter') ?? undefined,
       });
       setOffset(next.initialOffset);
-      setChosenFilter(next.initialFilter);
+      setFilter(next.initialFilter);
       setUrlStateReady(true);
     };
 
@@ -886,15 +893,15 @@ export default function EarningsGrid({
     if (!urlStateReady) return;
     const next = new URLSearchParams();
     if (offset !== 0) next.set('offset', String(offset));
-    if (chosenFilter) next.set('filter', chosenFilter);
+    if (filter !== 'popular') next.set('filter', filter);
     const qs = next.toString();
     const url = qs ? `/?${qs}` : '/';
     if (`${window.location.pathname}${window.location.search}` !== url) {
       window.history.replaceState(window.history.state, '', url);
     }
-  }, [offset, chosenFilter, urlStateReady]);
+  }, [offset, filter, urlStateReady]);
   const initialWeekIso = (() => {
-    const d = mondayOf(marketToday());
+    const d = mondayOf(new Date());
     d.setDate(d.getDate() + 7 * initialOffset);
     return isoDay(d);
   })();
@@ -927,7 +934,7 @@ export default function EarningsGrid({
   );
   const [isPending, startTransition] = useTransition();
 
-  const thisMonday = useMemo(() => mondayOf(marketToday()), []);
+  const thisMonday = useMemo(() => mondayOf(new Date()), []);
   const weekStartIso = useMemo(() => {
     const d = new Date(thisMonday);
     d.setDate(d.getDate() + 7 * offset);
@@ -1186,10 +1193,18 @@ export default function EarningsGrid({
     const s = days[0];
     const e = days[4];
     if (!s || !e) return '';
-    return formatWeekLabel(s, e);
+    const m = (d: Date) => d.toLocaleDateString('en-US', { month: 'long' });
+    const sameMonth = s.getMonth() === e.getMonth();
+    return sameMonth
+      ? `${m(s)} ${s.getDate()} – ${e.getDate()}, ${s.getFullYear()}`
+      : `${m(s)} ${s.getDate()} – ${m(e)} ${e.getDate()}, ${s.getFullYear()}`;
   }, [days]);
 
-  const today = useMemo(() => marketToday(), []);
+  const today = useMemo(() => {
+    const t = new Date();
+    t.setHours(0, 0, 0, 0);
+    return t;
+  }, []);
 
   const dataWeekKey = data?.window?.start?.slice(0, 10) ?? null;
   const weekReady =
@@ -1201,14 +1216,10 @@ export default function EarningsGrid({
     return query ? events.filter((event) => event.ticker.startsWith(query)) : events;
   }, [data, query]);
 
-  // A quiet week can have reports but no popular names. Show them all unless the
-  // visitor asked for the popular group.
-  const filter: Filter = chosenFilter ?? (data?.events.some(isPopular) === false ? 'all' : 'popular');
-
   const filteredEvents = useMemo(() => {
     if (!data) return [] as EarningsEvent[];
     let list = weekMatches;
-    if (filter === 'popular') list = list.filter(isPopular);
+    if (filter === 'popular') list = list.filter((e) => (POPULAR_WEIGHT[e.ticker] ?? 0) >= 76);
     if (filter === 'sp500') list = list.filter((e) => SP500_SET.has(e.ticker));
     if (filter === 'movers') {
       list = list.filter((e) => (resolveDisplayForecastCompat(e).pct ?? 0) >= 0.10);
@@ -1264,7 +1275,7 @@ export default function EarningsGrid({
     (quotesReadyWeek === weekStartIso ||
       (hasWeekCache(weekCacheKey) && Object.keys(live).length > 0));
   const showSkeleton = !error && !contentReady;
-  const emptyView = contentReady && filteredEvents.length === 0 && (query !== '' || weekMatches.length > 0);
+  const emptySearch = contentReady && query !== '' && filteredEvents.length === 0;
 
   return (
     <>
@@ -1273,7 +1284,7 @@ export default function EarningsGrid({
         setOffset={setOffset}
         windowLabel={winLabel}
         filter={filter}
-        setFilter={(f) => startTransition(() => setChosenFilter(f))}
+        setFilter={(f) => startTransition(() => setFilter(f))}
         search={search}
         setSearch={setSearch}
         marketOpen={marketOpen}
@@ -1297,14 +1308,12 @@ export default function EarningsGrid({
       <div className="qv-calendar-shell" style={contentReady && query ? { minHeight: 0 } : undefined}>
         {showSkeleton && !error && <CalendarGridSkeleton days={days} today={today} />}
 
-        {emptyView && (
+        {emptySearch && (
           <div role="status" style={{ marginTop: 32, color: 'var(--ink-3)', fontSize: 13, textAlign: 'center' }}>
-            <p style={{ marginBottom: 12 }}>{!query ? 'No reports in this group this week.' : weekMatches.length ? 'No matches in this group.' : 'No matches this week.'}</p>
+            <p style={{ marginBottom: 12 }}>{weekMatches.length ? 'No matches in this group.' : 'No matches this week.'}</p>
             {weekMatches.length ? (
-              <button className="chip" style={{ color: 'var(--accent)' }} onClick={() => setChosenFilter('all')}>
-                {query
-                  ? `Show ${weekMatches.length === 1 ? weekMatches[0].ticker : 'matches'} in All`
-                  : `Show all ${weekMatches.length} ${weekMatches.length === 1 ? 'report' : 'reports'}`}
+              <button className="chip" style={{ color: 'var(--accent)' }} onClick={() => setFilter('all')}>
+                Show {weekMatches.length === 1 ? weekMatches[0].ticker : 'matches'} in All
               </button>
             ) : (
               <button className="chip" onClick={() => setSearch('')}>Clear filter</button>
@@ -1312,7 +1321,7 @@ export default function EarningsGrid({
           </div>
         )}
 
-        {contentReady && data && !emptyView && (
+        {contentReady && data && !emptySearch && (
           <div
             className="qv-m-stack qv-calendar-grid"
             style={{
@@ -1361,7 +1370,7 @@ export default function EarningsGrid({
         >
           {contentReady && data ? (
             <span className="mono">
-              {filteredEvents.length} {query ? 'shown' : filteredEvents.length === 1 ? 'report' : 'reports'} · calendar {data.metadata.calendar_reference_observed_at?.slice(0, 10) ?? 'retained'} · research as of {data.metadata.research_as_of_date ?? data.metadata.as_of_date}
+              {filteredEvents.length} {query ? 'shown' : 'reports'} · calendar {data.metadata.calendar_reference_observed_at?.slice(0, 10) ?? 'retained'} · research as of {data.metadata.research_as_of_date ?? data.metadata.as_of_date}
             </span>
           ) : (
             <span className="mono" style={{ color: 'var(--ink-3)' }}>

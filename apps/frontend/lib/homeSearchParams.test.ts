@@ -6,10 +6,6 @@ describe('calendar publication window', () => {
     expect(parseHomeSearchParams({ offset: '3', filter: 'all' }))
       .toEqual({ initialOffset: 3, initialFilter: 'all' });
   });
-  it('leaves the group open until the visitor picks one', () => {
-    expect(parseHomeSearchParams({}).initialFilter).toBeNull();
-    expect(parseHomeSearchParams({ filter: 'popular' }).initialFilter).toBe('popular');
-  });
   it('keeps unsupported weeks outside the published window', () => {
     expect(parseHomeSearchParams({ offset: '4' }).initialOffset).toBe(0);
     expect(parseHomeSearchParams({ offset: '1.5' }).initialOffset).toBe(0);
