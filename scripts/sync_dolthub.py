@@ -32,6 +32,7 @@ import json
 import os
 import sys
 import time
+from contextvars import ContextVar
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple, Optional
@@ -40,6 +41,8 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
+from urllib3.exceptions import InvalidHeader
+from urllib3.util import Retry
 
 # ---------------------------------------------------------------------------
 # DoltHub API config
@@ -221,28 +224,57 @@ def _content_digest(frame: pd.DataFrame) -> str:
 # ---------------------------------------------------------------------------
 # DoltHub query with retries
 # ---------------------------------------------------------------------------
+_cli_session: ContextVar[requests.Session | None] = ContextVar("dolthub_session", default=None)
+
+
 def query(sql: str, api_url: str = OPTIONS_API, retries: int = 3) -> list[dict]:
     """Run a SQL query against DoltHub. Returns list of row dicts."""
-    for attempt in range(retries):
+    session = _cli_session.get()
+    client = session or requests
+    repo = {OPTIONS_API: "options", EARNINGS_API: "earnings", STOCKS_API: "stocks"}.get(api_url, "other")
+    for attempt in range(1, retries + 1):
+        started = time.perf_counter()
+        wait = 0
+        rows = []
+        status = "Error"
         try:
-            resp = requests.get(api_url, params={"q": sql}, timeout=180)
+            resp = client.get(api_url, params={"q": sql}, timeout=180)
             resp.raise_for_status()
             body = resp.json()
             status = body.get("query_execution_status", "")
-            if status == "Success":
-                return body.get("rows", [])
-            if status == "RowLimit":
-                # Hit the 1000-row cap — return what we got
-                return body.get("rows", [])
-            msg = body.get("query_execution_message", status)
-            raise RuntimeError(f"DoltHub: {msg}")
+            if status not in ("Success", "RowLimit"):
+                msg = body.get("query_execution_message", status)
+                raise RuntimeError(f"DoltHub: {msg}")
+            rows = body.get("rows", [])
+            return rows
         except (requests.RequestException, RuntimeError) as exc:
-            if attempt < retries - 1:
-                wait = 2 ** (attempt + 1)
-                print(f"  ⚠ attempt {attempt+1} failed ({exc}), retry in {wait}s")
-                time.sleep(wait)
+            response = getattr(exc, "response", None)
+            if response is not None:
+                status = f"HTTP{response.status_code}"
+            elif isinstance(exc, RuntimeError) and "context deadline exceeded" in str(exc):
+                status = "QueryDeadline"
             else:
+                status = type(exc).__name__
+            if attempt == retries:
+                if session is not None:
+                    # Request exceptions can include the full URL and SQL.
+                    raise RuntimeError(f"DoltHub query failed ({status})") from None
                 raise
+            wait = 2 ** attempt
+            if response is not None and "Retry-After" in response.headers:
+                try:
+                    wait = max(wait, Retry().parse_retry_after(response.headers["Retry-After"]))
+                except InvalidHeader:
+                    pass  # Keep the existing exponential backoff.
+        finally:
+            if session is not None or wait:
+                elapsed_ms = (time.perf_counter() - started) * 1000
+                print(
+                    f"[dolthub] repo={repo} attempt={attempt} status={status} rows={len(rows)} "
+                    f"elapsed_ms={elapsed_ms:.1f} retry_s={wait:g}",
+                    flush=True,
+                )
+        time.sleep(wait)
     return []
 
 
@@ -560,7 +592,7 @@ def sync_dates(dates: list[date], root: Path, skip_existing: bool = True) -> int
                 )
             continue
 
-        print(f"  [{i+1}/{len(dates)}] {d} — fetching ...", end=" ", flush=True)
+        print(f"  [{i+1}/{len(dates)}] {d} — fetching ...", flush=True)
         prior_manifest = None
         manifest_path = _manifest_path(d)
         if manifest_path.exists():
@@ -694,7 +726,7 @@ def sync_earnings():
         if not rows:
             break
         all_rows.extend(rows)
-        print(f"  Fetched {len(all_rows):,} rows ...", end="\r", flush=True)
+        print(f"  Fetched {len(all_rows):,} rows ...", flush=True)
         if len(rows) < ROW_LIMIT:
             break
         offset += ROW_LIMIT
@@ -1521,7 +1553,15 @@ def main():
     )
 
     args = parser.parse_args()
+    with requests.Session() as session:
+        token = _cli_session.set(session)
+        try:
+            _run(args)
+        finally:
+            _cli_session.reset(token)
 
+
+def _run(args: argparse.Namespace) -> None:
     if args.earnings:
         sync_earnings()
         return
@@ -1551,4 +1591,17 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Audit hooks last for the process lifetime. Count connection attempts only in
+    # this standalone command, never when another pipeline imports the module.
+    connect_attempts = 0
+
+    def _count_connect(event, _args):
+        global connect_attempts
+        if event == "socket.connect":
+            connect_attempts += 1
+
+    sys.addaudithook(_count_connect)
+    try:
+        main()
+    finally:
+        print(f"[dolthub] socket_connect_attempts={connect_attempts}", flush=True)
