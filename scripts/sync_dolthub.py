@@ -34,7 +34,7 @@ import sys
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 import pandas as pd
 import pyarrow as pa
@@ -950,6 +950,11 @@ def _action_content_digest(frame: pd.DataFrame, columns: list[str]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+class _ActionRecheck(NamedTuple):
+    excluded: set[str]
+    pages_by_query: dict[str, list[dict]]
+
+
 def _fetch_action_table(
     table_name: str,
     value_columns: list[str],
@@ -959,21 +964,35 @@ def _fetch_action_table(
     *,
     source_pages: list[dict] | None = None,
     allow_invalid_values: bool = False,
+    recheck: _ActionRecheck | None = None,
 ) -> tuple[pd.DataFrame, list[dict[str, object]]]:
     """Exhaust every PK-ordered page for receipt-bound symbol batches."""
     from corporate_action_universe import action_query, invalid_action_values
     columns = ["act_symbol", "ex_date", *value_columns]
     all_rows: list[dict] = []
     evidence: list[dict[str, object]] = []
-    for batch_index in range(0, len(symbols), CORPORATE_ACTION_BATCH_SIZE):
-        batch = symbols[batch_index:batch_index + CORPORATE_ACTION_BATCH_SIZE]
+    reused = 0
+    for offset in range(0, len(symbols), CORPORATE_ACTION_BATCH_SIZE):
+        batch = symbols[offset:offset + CORPORATE_ACTION_BATCH_SIZE]
+        if recheck:
+            # Keep the original boundaries so exclusions cannot shift every later query.
+            batch = [symbol for symbol in batch if symbol not in recheck.excluded]
+            if not batch:
+                continue
+        batch_index = len(evidence)
         last_key: tuple[str, str] | None = None
         batch_rows = 0
         pages = 0
         page_rows = []
         while True:
             sql = action_query(table_name, columns, batch, start, end, ROW_LIMIT, last_key)
-            rows = query(sql, STOCKS_API)
+            # Replay exact same-run pages through the strict checks, including empty terminal pages.
+            cached = recheck.pages_by_query.get(sql) if recheck else None
+            if cached is None:
+                rows = query(sql, STOCKS_API)
+            else:
+                rows = cached
+                reused += 1
             if not isinstance(rows, list) or len(rows) > ROW_LIMIT:
                 raise RuntimeError(f"{table_name} returned an invalid page size")
             page_keys = []
@@ -991,20 +1010,21 @@ def _fetch_action_table(
             except (KeyError, TypeError, ValueError) as exc:
                 raise RuntimeError(f"{table_name} returned an invalid source page: {exc}") from exc
             if source_pages is not None:
-                source_pages.append({"batch": batch_index // CORPORATE_ACTION_BATCH_SIZE,
+                source_pages.append({"batch": batch_index,
                                      "page": pages, "query": sql, "rows": rows})
             pages += 1
             page_rows.append(len(rows))
             all_rows.extend(rows)
             batch_rows += len(rows)
+            if cached is None:
+                time.sleep(API_DELAY)
             if len(rows) < ROW_LIMIT:
                 break
             last = rows[-1]
             last_key = (str(last["act_symbol"]), str(last["ex_date"]))
-            time.sleep(API_DELAY)
         evidence.append(
             {
-                "batch": batch_index // CORPORATE_ACTION_BATCH_SIZE,
+                "batch": batch_index,
                 "symbols": len(batch),
                 "symbols_sha256": hashlib.sha256("\n".join(batch).encode()).hexdigest(),
                 "rows": batch_rows,
@@ -1015,11 +1035,13 @@ def _fetch_action_table(
             }
         )
         print(
-            f"  {table_name} batch {batch_index // CORPORATE_ACTION_BATCH_SIZE + 1}: "
+            f"  {table_name} batch {batch_index + 1}: "
             f"{len(batch)} symbols · {batch_rows:,} rows · {pages} page(s)",
             flush=True,
         )
-        time.sleep(API_DELAY)
+    if recheck:
+        fetched = sum(batch["pages"] for batch in evidence) - reused
+        print(f"  {table_name} recheck: {reused} pages reused, {fetched} pages fetched", flush=True)
     frame = pd.DataFrame(all_rows, columns=columns)
     if frame.empty:
         return frame, evidence
@@ -1186,12 +1208,20 @@ def sync_corporate_actions(
             "datasets": {"splits": {"pages": split_pages, "batches": split_batches},
                          "dividends": {"pages": dividend_pages, "batches": dividend_batches}},
         }, excluded)
-        symbols = [symbol for symbol in symbols if symbol not in set(excluded)]
-        if not symbols:
+        if len(excluded) == len(symbols):
             raise RuntimeError("all corporate-action issuers are quarantined")
-        print(f"  Quarantined {len(excluded):,} issuers with invalid provider actions; requerying valid coverage", flush=True)
-        splits, split_batches = _fetch_action_table("split", ["to_factor", "for_factor"], symbols, start, end)
-        dividends, dividend_batches = _fetch_action_table("dividend", ["amount"], symbols, start, end)
+        print(f"  Quarantined {len(excluded):,} issuers with invalid provider actions; rechecking coverage", flush=True)
+        recheck = _ActionRecheck(
+            set(excluded),
+            {page["query"]: page["rows"] for pages in (split_pages, dividend_pages) for page in pages},
+        )
+        splits, split_batches = _fetch_action_table(
+            "split", ["to_factor", "for_factor"], symbols, start, end, recheck=recheck,
+        )
+        dividends, dividend_batches = _fetch_action_table(
+            "dividend", ["amount"], symbols, start, end, recheck=recheck,
+        )
+        symbols = [symbol for symbol in symbols if symbol not in recheck.excluded]
     if not splits.empty and (
         (splits["to_factor"] <= 0).any() or (splits["for_factor"] <= 0).any()
     ):

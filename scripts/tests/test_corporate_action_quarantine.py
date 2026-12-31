@@ -48,6 +48,57 @@ def _quarantined_receipt(tmp_path, monkeypatch):
     return sync_dolthub.sync_corporate_actions("2019-01-01", "2026-10-11")
 
 
+def test_quarantine_requeries_only_changed_batches_and_replays_complete_pages(tmp_path, monkeypatch):
+    _sources(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_dolthub, "CORPORATE_ACTION_BATCH_SIZE", 2)
+    monkeypatch.setattr(sync_dolthub, "ROW_LIMIT", 2)
+    requests = []
+    delays = []
+    monkeypatch.setattr(sync_dolthub, "API_DELAY", 0.3)
+    monkeypatch.setattr(sync_dolthub.time, "sleep", delays.append)
+
+    def query(sql, *_args):
+        table = sql.split(" FROM ")[1].split()[0]
+        scope = sql.split(" IN (")[1].split(")")[0]
+        requests.append((table, scope))
+        if "AND (act_symbol, ex_date) >" in sql:
+            return []
+        if table == "split":
+            return [{"act_symbol": symbol, "ex_date": "2024-05-17", "to_factor": 0, "for_factor": 1}
+                    for symbol in ("AAPL", "AMWD") if f"'{symbol}'" in scope]
+        amounts = {"APLD": 3, "BNY": -1, "LEDGER": 1, "LEVI": 1}
+        return [{"act_symbol": symbol, "ex_date": "2024-05-17", "amount": amount}
+                for symbol, amount in amounts.items() if f"'{symbol}'" in scope]
+
+    monkeypatch.setattr(sync_dolthub, "query", query)
+    receipt = sync_dolthub.sync_corporate_actions("2019-01-01", "2026-10-11")
+    evidence = verify_historical_corporate_actions(tmp_path, _declared(tmp_path))
+    assert evidence["quarantined_symbols"] == ["AAPL", "AMWD", "BNY"]
+    assert evidence["covered_symbols"] == ["APLD", "LEDGER", "LEVI", "NA", "OLDONLY"]
+    # Four batches per table, three empty terminal pages, then only APLD needs both tables.
+    assert len(requests) == 13
+    assert requests[-2:] == [("split", "'APLD'"), ("dividend", "'APLD'")]
+    assert delays == [0.3] * len(requests)
+    dividends = receipt["datasets"]["dividends"]
+    assert [b["page_rows"] for b in dividends["batches"]] == [[1], [2, 0], [0]]
+    assert pd.read_parquet(tmp_path / dividends["partition"]).amount.tolist() == [3, 1, 1]
+
+
+def test_quarantine_recheck_rejects_new_invalid_action(tmp_path, monkeypatch):
+    _sources(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_dolthub, "CORPORATE_ACTION_BATCH_SIZE", 2)
+
+    def query(sql, *_args):
+        if " FROM dividend " in sql and "'AMWD'" in sql:
+            symbol = "AAPL" if "'AAPL'" in sql else "AMWD"
+            return [{"act_symbol": symbol, "ex_date": "2024-05-17", "amount": -1}]
+        return []
+
+    monkeypatch.setattr(sync_dolthub, "query", query)
+    with pytest.raises(RuntimeError, match="dividend returned an invalid source page"):
+        sync_dolthub.sync_corporate_actions("2019-01-01", "2026-10-11")
+
+
 def test_invalid_actions_exclude_entire_issuers_with_raw_evidence_and_other_coverage(tmp_path, monkeypatch):
     receipt = _quarantined_receipt(tmp_path, monkeypatch)
     evidence = verify_historical_corporate_actions(tmp_path, _declared(tmp_path))
