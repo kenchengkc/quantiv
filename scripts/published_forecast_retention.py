@@ -37,7 +37,8 @@ from sync_finnhub_earnings import normalize_timing  # noqa: E402
 
 
 LOG = logging.getLogger(__name__)
-NUMERIC_PROJECTION = ("em_ml_pct", "em_ml_abs", "p10", "p25", "p50", "p75", "p90")
+INTERVAL_FIELDS = ("p10", "p25", "p50", "p75", "p90")
+NUMERIC_PROJECTION = ("em_ml_pct", "em_ml_abs", *INTERVAL_FIELDS)
 
 
 def capture_deployed_publication(*, data_dir: Path, public_dir: Path, deployment_pointer: Path, fetcher=None) -> None:
@@ -174,9 +175,15 @@ def _check_public_projection(public: dict, row: dict) -> None:
             or str(public.get("display_forecast_as_of"))[:10] != str(row["snapshot_date"])[:10]
             or public.get("ml_status") not in {None, "available"}):
         raise ValueError("displayed ML headline differs from authenticated forecast")
+    calibrated = row.get("intervals_calibrated")
+    if public.get("intervals_calibrated") is not calibrated:
+        raise ValueError("published interval calibration differs from authenticated row")
     for key in NUMERIC_PROJECTION:
         value = float(row[key])
-        if not np.isfinite(value) or public.get(key) != round(value, 6):
+        # The screener deliberately emits null percentiles for uncalibrated intervals.
+        hidden = calibrated is False and key in INTERVAL_FIELDS
+        expected_value = None if hidden else round(value, 6)
+        if not np.isfinite(value) or key not in public or public[key] != expected_value:
             raise ValueError("published forecast output differs from authenticated row")
 
 

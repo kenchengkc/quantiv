@@ -83,6 +83,30 @@ def test_only_actually_displayed_rows_are_loaded_with_original_precision(proof):
     pd.testing.assert_frame_equal(actual.reset_index(drop=True), frame.iloc[:1].reset_index(drop=True))
 
 
+def test_uncalibrated_public_intervals_are_hidden_but_point_estimate_is_verified():
+    raw = dict(row(), intervals_calibrated=False)
+    public = dict(projected(raw), intervals_calibrated=False, p10=None, p25=None,
+                  p50=None, p75=None, p90=None)
+    retention._check_public_projection(public, raw)
+    for change in ({"p10": raw["p10"]}, {"intervals_calibrated": True},
+                   {"intervals_calibrated": 0}, {"em_ml_abs": None}, {"em_ml_pct": .99}):
+        with pytest.raises(ValueError):
+            retention._check_public_projection({**public, **change}, raw)
+    with pytest.raises(ValueError):
+        retention._check_public_projection(public, dict(raw, p50=float("nan")))
+    with pytest.raises(ValueError):
+        retention._check_public_projection(public, dict(raw, intervals_calibrated=True))
+
+
+def test_calibrated_public_forecast_cannot_hide_or_change_a_percentile():
+    raw = dict(row(), intervals_calibrated=True)
+    public = dict(projected(raw), intervals_calibrated=True)
+    retention._check_public_projection(public, raw)
+    for change in ({"p90": None}, {"p50": .99}, {"intervals_calibrated": False}):
+        with pytest.raises(ValueError):
+            retention._check_public_projection({**public, **change}, raw)
+
+
 @pytest.mark.parametrize("target", ["snapshot", "receipt", "manifest", "public"])
 def test_tampered_proof_is_rejected(proof, target):
     args, _, _, snapshot, receipt, _ = proof
