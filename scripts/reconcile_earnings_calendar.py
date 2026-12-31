@@ -58,6 +58,7 @@ DEFAULT_REPORT = REPO_ROOT / "data" / "validation" / "earnings_calendar_reconcil
 TICKER_NAMES_PATH = REPO_ROOT / "apps" / "frontend" / "public" / "ticker-names.json"
 MAX_NEW_ANNOUNCEMENT_SYMBOLS = 100
 SHARE_CLASSES_PATH = REPO_ROOT / "config" / "earnings_share_classes.json"
+REVIEWED_ANNOUNCEMENTS = REPO_ROOT / "config" / "earnings_announcements.json"
 COMPLETED_LOOKBACK_DAYS = 14
 EVENT_CORRECTION_DAYS = 35
 
@@ -405,21 +406,39 @@ def _cross_sentence_release_call_clock(text: str, *, report_day: date) -> int | 
     return None
 
 
-def _session_from_text(
-    text: str, *, report_day: date, allow_cross_sentence: bool = True,
-) -> str:
+def _session_from_text(text: str, *, report_day: date) -> dict[str, Any]:
     # Only release language may supply a session; a later call has a different
     # timestamp and can even occur on the following day.
+    text = re.sub(r"\bpress release and (?:related )?(?:slide )?presentation\b", "press release", text, flags=re.I)
     market = r"(?:the\s+)?(?:(?:u\.?s\.?|us)\s+)?(?:financial\s+|stock\s+)?(?:markets?|nyse|nasdaq(?:\s+global(?:\s+select)?\s+market)?|new york stock exchange)"
+    # A named trading venue must be a supported US market. Do not treat a
+    # boundary qualified by another location as an unqualified US session.
+    boundary_end = rf"(?=$|[,.!?;]| (?:and|at|on (?:{market}|{WEEKDAY_PREFIX}(?:{MONTH_PATTERN})))\b)"
     session_patterns = {
         "bmo": [rf"(?:before|prior to)\s+{market}\s+opens?",
                 rf"(?:before|prior to)\s+(?:the\s+)?opening(?:\s+of trading)?\s+(?:of|on)\s+{market}",
+                rf"(?:before|prior to) (?:the )?(?:opening bell|(?:open|start) of (?:regular )?trading){boundary_end}",
                 r"\bbefore\s+(?:the\s+)?market(?=\s+on\b|[.,;]|$)",
                 r"pre-market|premarket|(?:issued|released|release) that morning"],
-        "amc": [rf"(?:after|following)\s+{market}\s+closes?",
-                r"(?:after|following) (?:the )?close(?: of (?:regular )?(?:stock )?market trading)?",
+        "amc": [rf"(?:after|following)\s+{market}\s+(?:closes?\b|(?:has|have) closed{boundary_end})",
+                rf"(?:after|following) (?:(?:the )?closing bell|(?:regular )?trading closes){boundary_end}",
+                rf"(?:after|following) (?:the )?close\b(?! of (?!(?:regular )?(?:trading|{market})\b))",
                 r"post-market|postmarket"],
     }
+    collateral = r"replay|transcript|recording|registration|presentation|slides?|deck|question-and-answer|q&a"
+    unrelated = rf"\b(?:call|conference|webcast|interview|discuss|discussed|{collateral})\b"
+    release_object = rf"\b(?:results|earnings)\b(?!\s+(?:{unrelated}|materials\b))"
+    release_action = re.compile(
+        r"\b(?:(?:will|to)\s+(?:(?:also|publicly|electronically|formally)\s+){0,2}"
+        r"(?:post|release|issue|publish|report|announce)|"
+        r"posts|releases|issues|publishes|reports|announces)\b"
+        rf"[^.!?]{{0,120}}?{release_object}|"
+        r"\bearnings (?:press )?release (?:is scheduled for|will cross the wire)\b|"
+        rf"{release_object}"
+        r"[^.!?]{0,120}?\b(?:will be|to be|are|is)\s+(?:made\s+)?"
+        r"(?:released|issued|published|posted|reported|announced|available)\b",
+        re.I,
+    )
     found = set()
     for session, patterns in session_patterns.items():
         for match in re.finditer("|".join(patterns), text, flags=re.I):
@@ -427,65 +446,39 @@ def _session_from_text(
             suffix = re.split(r"[.!?;]\s+(?=[A-Z])", text[match.end():], maxsplit=1)[0].lower()
             if not _session_dates_match(prefix + suffix, report_day=report_day):
                 continue
+            if re.search(r"\b(?:not|never)\s*$", text[:match.start()], re.I):
+                continue
             # A conjunction before the session starts a new clause: "release
             # results and, after close, host a call" does not time the release.
             if re.search(r"\band\s*,?\s*$", text[:match.start()].lower()):
                 prefix = ""
             if re.match(r"[\s,]*(?:host|hold|conduct)\b", suffix):
                 continue
-            # Require an action, not the noun "earnings release" in a sentence
-            # describing its discussion. Support "Before market open ... will
-            # release" as well as the usual action-before-session wording.
-            action = r"\b(?:(?:will|to)\s+(?:\w+\s+){0,2}(?:post|release|issue|publish|report|announce)|issued|released|published|posted|reported|announced|reports|announces)\b"
-            releases = list(re.finditer(action, prefix))
-            calls = list(re.finditer(r"\b(?:call|conference|webcast|interview|discuss|discussed)\b", prefix))
-            before = releases and (not calls or releases[-1].start() > calls[-1].start())
-            following = re.search(action, suffix)
-            before_action = suffix[:following.start()] if following else ""
-            if following and re.match(
-                r"\s+(?:(?:its|the|a|copy|of)\s+){0,5}"
-                r"(?:financial results|results|(?:earnings\s+)?press release|earnings release)\b",
-                suffix[following.end():],
-            ):
-                # "After close and prior to the conference call, ... will issue
-                # the earnings release" explicitly times publication. Removing
-                # only the subordinate bound keeps call-hosting clauses excluded.
-                before_action = re.sub(
-                    r"\b(?:before|prior to)\s+the\s+(?:conference\s+)?call\b",
-                    "",
-                    before_action,
-                )
-            after = following and not calls and not re.search(
-                r"\b(?:call|conference|webcast|interview|discuss|discussed)\b", before_action)
+            # Publication can precede or follow the session phrase. A call
+            # or registration clause between the two breaks that association.
+            releases = list(release_action.finditer(prefix))
+            before = releases and not re.search(unrelated, prefix[releases[-1].start():])
+            following = release_action.search(suffix)
+            # "After close and prior to the conference call, ... will issue
+            # the earnings release" still explicitly times publication.
+            before_action = re.sub(
+                r"\b(?:before|prior to)\s+the\s+(?:conference\s+)?call\b", "",
+                suffix[:following.end()] if following else "",
+            )
+            after = following and not re.search(unrelated, prefix + before_action)
+            # A follow-up sentence can specify that both the release and
+            # supporting materials will be issued together that morning.
+            if re.fullmatch(r"(?:a |the )?press release(?: and supplemental materials)? will be issued that morning", prefix):
+                found.add("bmo")
             if before or after:
                 found.add(session)
-    if len(found) == 1:
-        return found.pop()
-    if len(found) > 1:
-        return "unknown"
 
-    lower = text.lower()
-    mentions_call = bool(re.search(r"\b(?:call|conference|webcast|interview)\b", lower))
     clock_clause = re.compile(
         r"\b(?:and|while|but)\s+(?=(?:(?:the\s+)?(?:company|management|it)\s+)?"
         r"(?:will\s+)?(?:hold|host|conduct)\b)",
         re.I,
     )
-    release_object = r"\b(?:results|earnings|press release|materials)\b"
-    release_clock_action = re.compile(
-        r"\b(?:(?:will|to)\s+(?:(?:also|publicly|electronically|formally)\s+){0,2}"
-        r"(?:post|release|issue|publish|report|announce)|"
-        r"posts|releases|issues|publishes|reports|announces)\b"
-        r"[^.!?]{0,120}?" + release_object + "|" + release_object +
-        r"[^.!?]{0,120}?\b(?:will be|to be|are|is)\s+(?:made\s+)?"
-        r"(?:released|issued|published|posted|reported|announced|available)\b",
-        re.I,
-    )
-    bounded_call_clock = (
-        _cross_sentence_release_call_clock(text, report_day=report_day)
-        if allow_cross_sentence else None
-    )
-    times: list[int] = []
+    bounded_call_clock = _cross_sentence_release_call_clock(text, report_day=report_day)
     for match in TIME_RE.finditer(text):
         # A call time alone is not the release time. An explicit release clock
         # in its own sentence remains useful when a later sentence mentions a call.
@@ -494,26 +487,25 @@ def _session_from_text(
         # clock. Split only call-hosting actions; publication of a replay or
         # transcript must retain the preceding call context.
         prefix = clock_clause.split(prefix)[-1]
-        if re.search(r"\b(?:replay|transcript|recording)\b", prefix):
+        if re.search(rf"\b(?:{collateral})\b", prefix):
             continue
-        release_clock = bool(release_clock_action.search(prefix))
         suffix = re.split(r"[.!?;]\s+(?=[A-Z])", text[match.end():], maxsplit=1)[0].lower()
         suffix = clock_clause.split(suffix, maxsplit=1)[0]
+        release_clock = bool(release_action.search(prefix) or (
+            prefix.strip() in {"", "at"} and release_action.search(suffix)
+        ))
         clause = prefix + " " + suffix
         if not _session_dates_match(clause, report_day=report_day):
             continue
         call_clock = bool(re.search(r"\b(?:call|conference|webcast|interview)\b", clause))
-        release_linked_to_call = bool(re.search(
-            r"(?:issued|released|published|available).{0,80}(?:before|prior to).{0,40}(?:call|conference)",
-            clause,
-        )) or (release_clock and bool(re.search(
+        release_linked_to_call = (release_clock and bool(re.search(
             r"\b(?:before|prior to)\s+(?:(?:the\s+)?company[’']s\s+|(?:the|its)\s+)?"
             r"(?:earnings\s+)?(?:conference\s+)?call\b",
             clause,
         ))) or match.start() == bounded_call_clock
         if call_clock and release_linked_to_call and _call_bound_spans_another_day(clause):
             continue
-        if mentions_call and not release_linked_to_call and (not release_clock or call_clock):
+        if not release_linked_to_call and (not release_clock or call_clock):
             continue
         zone = (match.group("zone") or "").lower()
         if not zone:
@@ -565,10 +557,15 @@ def _session_from_text(
         # sufficient only when the call itself is before the market opens.
         if call_clock and release_linked_to_call and minutes >= 9 * 60 + 30:
             continue
-        times.append(minutes)
-    sessions = {"bmo" if minutes < 9 * 60 + 30 else "amc"
-                for minutes in times if minutes < 9 * 60 + 30 or minutes >= 16 * 60}
-    return sessions.pop() if len(sessions) == 1 else "unknown"
+        if minutes < 9 * 60 + 30:
+            found.add("bmo")
+        elif minutes >= 16 * 60:
+            found.add("amc")
+        else:
+            found.add("dmh")
+    if "dmh" in found or len(found) > 1:
+        return {"timing": "unknown", "timing_conflict": True}
+    return {"timing": found.pop() if found else "unknown"}
 
 
 def _candidate_date(match: re.Match[str], published_on: date) -> date | None:
@@ -627,13 +624,13 @@ def extract_earnings_announcement(
     text: str,
     *,
     published_on: date,
-) -> dict[str, str] | None:
+) -> Announcement | None:
     cleaned = _clean_text(text)
     lower = cleaned.lower()
     if not any(term in lower for term in EARNINGS_TERMS):
         return None
 
-    candidates: list[tuple[int, date, int, int]] = []
+    candidates: list[tuple[int, date]] = []
     for match in DATE_RE.finditer(cleaned):
         if _is_announcement_logistics_date(cleaned, match):
             continue
@@ -668,29 +665,18 @@ def extract_earnings_announcement(
             # naming the actual future earnings date. Keep same-day events valid,
             # but do not let the dateline win a tie against a future event.
             score -= 2
-        candidates.append((score, candidate, start, end))
+        candidates.append((score, candidate))
 
     if not candidates:
         return None
     candidates.sort(key=lambda item: (-item[0], item[1]))
-    score, candidate, start, end = candidates[0]
+    score, candidate = candidates[0]
     if score < 6:
         return None
 
-    # Keep complete sentences for timing: a fixed-length excerpt can retain a
-    # session but cut off the different event date that disqualifies it.
-    boundaries = list(re.finditer(r"[.!?;]\s+(?=[A-Z])", cleaned[:start]))
-    start = boundaries[-1].end() if boundaries else 0
-    boundary = re.search(r"[.!?;]\s+(?=[A-Z])", cleaned[end:])
-    end = end + boundary.end() if boundary else len(cleaned)
-    context = cleaned[start:end]
-
-    # A cross-sentence bound needs the whole article to establish that its call
-    # clock is unique; a date excerpt may hide a later conflicting clock.
-    timing = _session_from_text(context, report_day=candidate, allow_cross_sentence=False)
-    if timing == "unknown" or len(TIME_RE.findall(cleaned)) > len(TIME_RE.findall(context)):
-        timing = _session_from_text(cleaned, report_day=candidate)
-    return {"date": candidate.isoformat(), "timing": timing}
+    # Check complete sentences throughout the article. A date excerpt can
+    # hide a conflicting release session or the date of a different event.
+    return {"date": candidate.isoformat(), **_session_from_text(cleaned, report_day=candidate)}
 
 
 def _distinct_votes(votes: list[Vote]) -> list[Vote]:
@@ -726,7 +712,7 @@ def _latest_announcement(rows: list[Announcement]) -> Announcement:
     explicit = [row for row in contemporaneous
                 if normalize_timing(row.get("timing")) != "unknown"]
     sessions = {normalize_timing(row.get("timing")) for row in explicit}
-    if len(sessions) > 1:
+    if len(sessions) > 1 or any(row.get("timing_conflict") for row in contemporaneous):
         return {**latest, "timing": "unknown", "timing_conflict": True}
     if explicit:
         return max(explicit, key=lambda row: str(row.get("provider") or ""))
@@ -771,7 +757,8 @@ def _completed_matches_anchor(
         return False
     if not as_of <= anchor_day or abs((anchor_day - event_day).days) > EVENT_CORRECTION_DAYS:
         return False
-    if str(anchor.get("confidence") or "").lower() in {"confirmed", "manual"}:
+    if (str(anchor.get("confidence") or "").lower() in {"confirmed", "manual"}
+            and "reviewed_announcement" not in anchor.get("confirmed_by", ())):
         return False
     if anchor.get("fiscal_identity_trusted"):
         return bool(evidence.get("fiscal_year") and evidence.get("fiscal_q")
@@ -805,7 +792,7 @@ def _announcement_decision(
     for row in valid:
         key = tuple(str(row.get(field) or "") for field in (
             "provider", "date", "published_on", "url", "title", "timing", "official", "direct",
-            "supersedes_date",
+            "supersedes_date", "timing_conflict",
         ))
         unique[key] = row
     valid = list(unique.values())
@@ -1264,7 +1251,7 @@ def fetch_fmp_calendar(
     return votes, {"status": "ok", "http_status": status, "rows": len(votes)}
 
 
-def _rescheduled_release(text: str, published_on: date) -> dict[str, str] | None:
+def _rescheduled_release(text: str, published_on: date) -> Announcement | None:
     # The body must move publication itself. A company can move only its call.
     directions: dict[str, set[date]] = {"from": set(), "to": set()}
     direction_prefix = re.compile(r"\s*,?\s*(from|to|for)\s+" + WEEKDAY_PREFIX, re.I)
@@ -1302,13 +1289,13 @@ def _rescheduled_release(text: str, published_on: date) -> dict[str, str] | None
     new_date = directions["to"].pop()
     if new_date < published_on:
         return None
-    parsed = {"date": new_date.isoformat(), "timing": _session_from_text(text, report_day=new_date)}
+    parsed = {"date": new_date.isoformat(), **_session_from_text(text, report_day=new_date)}
     if directions["from"]:
         parsed["supersedes_date"] = directions["from"].pop().isoformat()
     return parsed
 
 
-def _release_date_for_dated_call(body: str, published_on: date) -> dict[str, str] | None:
+def _release_date_for_dated_call(body: str, published_on: date) -> Announcement | None:
     # Summaries of a dated earnings-call headline may omit the actual release
     # schedule. Only a date attached to publication itself can supply it.
     release_action = re.compile(
@@ -1333,7 +1320,7 @@ def _release_date_for_dated_call(body: str, published_on: date) -> dict[str, str
     if len(days) != 1:
         return None
     report_day = days.pop()
-    return {"date": report_day.isoformat(), "timing": _session_from_text(body, report_day=report_day)}
+    return {"date": report_day.isoformat(), **_session_from_text(body, report_day=report_day)}
 
 
 def _announcement_from_article(
@@ -1764,39 +1751,30 @@ def load_share_class_groups(path: Path = SHARE_CLASSES_PATH) -> dict[str, tuple[
     return groups
 
 
+_CONFIRMATION_SOURCES = {
+    "override", "reviewed_announcement", "twelvedata_press_release", "finnhub_company_news",
+    "financialcontent_press_release", "prnewswire_press_release", "alphavantage_news",
+}
+
+
 def _row_vote(row: pd.Series | dict[str, Any], provider: str) -> Vote:
     source_parts = {
         part.strip()
         for part in str(row.get("source") or "").split("+")
         if part.strip()
     }
-    confidence = (
-        "confirmed"
-        if source_parts.intersection(
-            {
-                "override",
-                "twelvedata_press_release",
-                "finnhub_company_news",
-                "financialcontent_press_release",
-                "prnewswire_press_release",
-                "alphavantage_news",
-            }
-        )
-        else "projected"
-    )
+    confirmed_by = sorted(source_parts & _CONFIRMATION_SOURCES)
     return {
         "provider": provider,
         "date": str(row["date"])[:10],
         "timing": normalize_timing(row.get("timing")),
-        "confidence": confidence,
+        "confidence": "confirmed" if confirmed_by else "projected",
+        "confirmed_by": confirmed_by,
+        "review_superseded": "review_superseded" in source_parts,
         "has_actuals": _has_actuals(row),
         "fiscal_year": row.get("fiscal_year"),
         "fiscal_q": row.get("fiscal_q"),
-        "fiscal_identity_trusted": bool(source_parts.intersection({
-            "finnhub", "fmp", "alphavantage", "override",
-            "twelvedata_press_release", "finnhub_company_news",
-            "financialcontent_press_release", "prnewswire_press_release", "alphavantage_news",
-        })),
+        "fiscal_identity_trusted": bool(confirmed_by or source_parts & {"finnhub", "fmp", "alphavantage"}),
     }
 
 
@@ -1857,16 +1835,19 @@ def _closest_vote(
     )
 
 
-def _append_source(source: Any, *parts: str) -> str:
-    existing = [
-        item
-        for item in str(source or "").split("+")
-        if item and item.lower() != "nan"
-    ]
-    for part in parts:
-        if part and part not in existing:
-            existing.append(part)
-    return "+".join(existing) or "reconciled"
+def _reconciled_source(source: Any, decision: dict[str, Any], baseline: Vote | None) -> str:
+    # The row supplying estimates can have a different date or session. Only
+    # carry confirmation from the evidence selected for this event.
+    parts = [part.strip() for part in str(source or "").split("+")]
+    if decision["reason"] != "reported_actuals":
+        parts = [part for part in parts if part not in _CONFIRMATION_SOURCES]
+    parts.extend(["reconciled", *decision["date_sources"]])
+    if (baseline and baseline["date"] == decision["date"]
+            and ("baseline" in decision["date_sources"] or "baseline" in decision["timing_sources"])):
+        parts.extend(baseline["confirmed_by"])
+    if decision.get("review_superseded"):
+        parts.append("review_superseded")
+    return "+".join(dict.fromkeys(part for part in parts if part and part.lower() != "nan"))
 
 
 def _priority_symbols_for_alpha(
@@ -1891,6 +1872,28 @@ def _priority_symbols_for_alpha(
     return sorted(symbols, key=priority)[:max_symbols]
 
 
+def _review_superseded(
+    notice: Announcement, anchor: Vote, announcements: list[Announcement], start: date,
+) -> bool:
+    # A revision must survive a refresh with no news lookup or an empty feed.
+    if anchor["review_superseded"]:
+        return True
+    if anchor["confidence"] == "confirmed" and anchor["timing"] != "unknown":
+        if anchor["date"] != notice["date"] or anchor["timing"] != notice["timing"]:
+            return True
+    for row in announcements:
+        if not (row.get("official") or row.get("direct")) or row["date"] < start.isoformat():
+            continue
+        # A newer release or conflicting session must go through normal
+        # reconciliation without a competing manual vote.
+        if (row.get("timing_conflict") or row.get("supersedes_date")
+                or normalize_timing(row.get("timing")) not in ("unknown", notice["timing"])
+                or (row["date"] != notice["date"]
+                    and (row.get("published_on") or "") > notice.get("published_on", ""))):
+            return True
+    return False
+
+
 def reconcile_calendar(
     current_df: pd.DataFrame,
     baseline_df: pd.DataFrame,
@@ -1902,6 +1905,7 @@ def reconcile_calendar(
     allowed_symbols: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     share_classes = load_share_class_groups()
+    reviewed = json.loads(REVIEWED_ANNOUNCEMENTS.read_text(encoding="utf-8"))
     current_df = normalize_existing(current_df)
     baseline_df = normalize_existing(baseline_df)
 
@@ -1999,6 +2003,17 @@ def reconcile_calendar(
                 votes.append({**selected_by_peer[0],
                               "timing": sessions.pop() if len(sessions) == 1 else "unknown"})
 
+        notice = reviewed.get(symbol)
+        prior = baseline_vote or current_vote
+        superseded = False
+        if (notice and prior and prior["date"] in {notice["date"], notice.get("projected_date")}
+                and date.fromisoformat(notice["observed_on"]) <= start <= date.fromisoformat(notice["date"]) <= end
+                and not prior["has_actuals"] and not (current_vote and current_vote["has_actuals"])):
+            superseded = _review_superseded(notice, prior, announcements, start)
+            if not superseded and not any(
+                _completed_matches_anchor(row, prior, as_of=start) for row in reported_events
+            ):
+                announcements.append({**notice, "provider": "reviewed_announcement", "official": True, "direct": True})
         decision = choose_canonical_event(
             current=current_vote,
             baseline=baseline_vote,
@@ -2007,6 +2022,8 @@ def reconcile_calendar(
             as_of=start,
             reported_events=reported_events,
         )
+        if superseded:
+            decision["review_superseded"] = True
         decision["structured_votes"] = [
             {
                 "provider": vote["provider"],
@@ -2023,7 +2040,9 @@ def reconcile_calendar(
                     "date",
                     "timing",
                     "published_on",
+                    "observed_on",
                     "supersedes_date",
+                    "timing_conflict",
                     "official",
                     "direct",
                     "title",
@@ -2070,14 +2089,10 @@ def reconcile_calendar(
         if decision.get("fiscal_q"):
             replacement["fiscal_q"] = decision["fiscal_q"]
         replacement["date"] = chosen_date
-        if (recorded_row is None or not _has_actuals(recorded_row)
+        if (recorded_row is None or not _has_actuals(recorded_row) or chosen_date >= start
                 or decision["timing"] != "unknown"):
             replacement["timing"] = decision["timing"]
-        replacement["source"] = _append_source(
-            replacement.get("source"),
-            "reconciled",
-            *decision.get("date_sources", []),
-        )
+        replacement["source"] = _reconciled_source(replacement.get("source"), decision, baseline_vote)
 
         # The selected current row is the event identity being reconciled.
         # Always replace that anchor, even when an announcement moves the event
@@ -2162,6 +2177,8 @@ def _candidate_symbols(
         if preliminary_decisions is None:
             return True
         decision = preliminary_decisions.get(symbol) or {}
+        if "reviewed_announcement" in decision.get("date_sources", ()):
+            return True
         reason = str(decision.get("reason") or "")
         chosen = str(decision.get("date") or "")[:10]
         conflicts = bool(

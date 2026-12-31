@@ -127,4 +127,4 @@ def test_conflicting_explicit_release_clocks_keep_session_unknown(filler: str) -
         published_on=date(2026, 10, 13),
     )
 
-    assert parsed == {"date": "2026-11-03", "timing": "unknown"}
+    assert parsed == {"date": "2026-11-03", "timing": "unknown", "timing_conflict": True}

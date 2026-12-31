@@ -787,7 +787,7 @@ def test_pacific_morning_release_during_eastern_session_is_not_bmo() -> None:
     assert extract_earnings_announcement(
         "Example Company will release earnings October 20, 2026 at 8:00 a.m. Pacific Time.",
         published_on=date(2026, 9, 14),
-    ) == {"date": "2026-10-20", "timing": "unknown"}
+    ) == {"date": "2026-10-20", "timing": "unknown", "timing_conflict": True}
 
 
 @pytest.mark.parametrize("text", [
@@ -858,6 +858,44 @@ def _reconcile_november(rows, *, votes=None, announcements=None):
         current, current.copy(), start=date(2026, 11, 1), end=date(2026, 12, 31),
         structured_votes=votes or [], announcements_by_symbol=announcements or {},
     )
+
+
+def test_confirmed_session_survives_repeated_refreshes_with_raw_vendor_rows():
+    current = pd.DataFrame([{**_calendar_row("AAA", "2026-11-04"), "timing": "amc"}])
+    baseline = pd.DataFrame([{**_calendar_row(
+        "AAA", "2026-11-04", source="fmp+reconciled+prnewswire_press_release",
+    ), "timing": "bmo", "eps_estimate": 1.0}])
+
+    for day in (1, 2):
+        baseline, report = reconcile_calendar(
+            current, baseline, start=date(2026, 11, day), end=date(2026, 12, 31),
+            structured_votes=[], announcements_by_symbol={},
+        )
+        assert report["decisions"]["AAA"]["reason"] == "baseline_confirmed"
+        assert baseline["timing"].tolist() == ["bmo"]
+        assert baseline["eps_estimate"].tolist() == [3.0]
+    sources = baseline.iloc[0]["source"].split("+")
+    assert sources.count("prnewswire_press_release") == 1
+    assert "fmp" not in sources
+
+
+@pytest.mark.parametrize("day,sessions,expected", [
+    ("2026-11-05", ["unknown"], "unknown"),
+    ("2026-11-04", ["bmo", "amc"], "unknown"),
+    ("2026-11-04", ["amc"], "amc"),
+])
+def test_new_announcement_replaces_old_session_and_its_provenance(day, sessions, expected):
+    prior = {**_calendar_row("AAA", "2026-11-04", source="dolthub+prnewswire_press_release"),
+             "timing": "bmo"}
+    releases = [_announcement("twelvedata_press_release", day, session, official=True)
+                for session in sessions]
+    result, _ = _reconcile_november([prior], announcements={"AAA": releases})
+
+    assert result["date"].tolist() == [date.fromisoformat(day)]
+    assert result["timing"].tolist() == [expected]
+    sources = result.iloc[0]["source"].split("+")
+    assert "twelvedata_press_release" in sources
+    assert "prnewswire_press_release" not in sources
 
 
 def test_recent_completed_announcement_repairs_nearby_projected_event():
@@ -1027,3 +1065,100 @@ def test_conflicting_reported_provider_dates_cannot_rewrite_future_event():
              for provider, day in [("finnhub_calendar", "2026-10-28"), ("fmp_calendar", "2026-10-29")]]
     result, _ = _reconcile_november(rows, votes=votes)
     assert result[result.act_symbol.eq("GOOG")].iloc[0]["date"] == date(2026, 11, 4)
+
+
+@pytest.mark.parametrize("symbol,projected,release,timing,year,quarter", [
+    ("BOKF", "2027-01-19", "2027-01-15", "amc", 2026, "Q4"),
+    ("MS", "2027-01-21", "2027-01-14", "bmo", 2026, "Q4"),
+    ("GS", "2027-01-21", "2027-01-19", "bmo", 2026, "Q4"),
+    ("BNY", "2027-01-12", "2027-01-15", "bmo", 2026, "Q4"),
+    ("WDFC", "2027-01-14", "2027-01-11", "amc", 2027, "Q1"),
+    ("ACI", "2027-01-12", "2027-01-12", "amc", 2026, "Q3"),
+])
+def test_reviewed_release_survives_repeated_vendor_estimates(symbol, projected, release, timing, year, quarter):
+    vendor = pd.DataFrame([{**_calendar_row(symbol, projected, quarter="Q1"), "fiscal_year": 2027}])
+    baseline = vendor.copy()
+    for day in (1, 2):
+        baseline, _ = reconcile_calendar(
+            vendor, baseline, start=date(2027, 1, day), end=date(2027, 2, 28),
+            structured_votes=[], announcements_by_symbol={},
+        )
+        assert len(baseline) == 1
+        row = baseline.iloc[0]
+        assert (str(row.date), row.timing, row.fiscal_year, row.fiscal_q) == (release, timing, year, quarter)
+        assert "reviewed_announcement" in row.source
+        assert row.eps_estimate == 3.0
+
+
+@pytest.mark.parametrize("start,actual,sessions,expected", [
+    (date(2026, 12, 30), None, [], "unknown"),
+    (date(2027, 1, 4), 0.0, [], "unknown"),
+    (date(2027, 1, 4), None, ["unknown"], "unknown"),
+    (date(2027, 1, 4), None, ["bmo", "amc"], "unknown"),
+    (date(2027, 1, 4), None, ["amc"], "amc"),
+])
+def test_reviewed_release_respects_observation_date_actuals_and_issuer_revisions(start, actual, sessions, expected):
+    vendor = pd.DataFrame([_calendar_row("MS", "2027-01-21", actual=actual)])
+    announcements = [_announcement("finnhub_company_news", "2027-01-21", session, published_on="2027-01-04")
+                     for session in sessions]
+    out, _ = reconcile_calendar(
+        vendor, vendor, start=start, end=date(2027, 2, 28),
+        structured_votes=[], announcements_by_symbol={"MS": announcements},
+    )
+    assert out.date.tolist() == [date(2027, 1, 21)]
+    assert out.timing.tolist() == [expected]
+    if actual is not None:
+        assert out.eps_actual.tolist() == [actual]
+
+
+def test_date_only_confirmation_never_authenticates_a_raw_vendor_session():
+    raw = pd.DataFrame([{**_calendar_row("AAA", "2026-11-03", actual=2.35), "timing": "amc"}])
+    baseline = pd.DataFrame([_calendar_row("AAA", "2026-11-03", source="reconciled+prnewswire_press_release")])
+    for _ in range(2):
+        baseline, report = reconcile_calendar(
+            raw, baseline, start=date(2026, 11, 3), end=date(2026, 12, 31),
+            structured_votes=[], announcements_by_symbol={},
+        )
+        assert report["decisions"]["AAA"]["timing"] == "unknown"
+        assert baseline.eps_actual.tolist() == [2.35]
+        assert baseline.timing.tolist() == ["unknown"]
+
+
+@pytest.mark.parametrize("symbol,revision,sessions", [
+    ("MS", "2027-01-21", ["unknown"]),
+    ("JPM", "2027-01-14", ["bmo", "amc"]),
+])
+def test_reviewed_session_is_rechecked_and_does_not_return_after_revision(symbol, revision, sessions):
+    row = _calendar_row(symbol, date.fromisoformat(revision))
+    vendor = pd.DataFrame([row])
+    baseline, report = reconcile_calendar(
+        vendor, vendor, start=date(2027, 1, 3), end=date(2027, 2, 28),
+        structured_votes=[], announcements_by_symbol={},
+    )
+    assert baseline.timing.tolist() == ["bmo"]
+    assert _candidate_symbols(vendor, vendor, [], start=date(2027, 1, 3), end=date(2027, 2, 28),
+                              preliminary_decisions=report["decisions"]) == [symbol]
+    releases = [_announcement("twelvedata_press_release", revision, session, official=True,
+                              published_on="2027-01-04") for session in sessions]
+    for day, articles in ((4, releases), (5, [])):
+        baseline, _ = reconcile_calendar(
+            vendor, baseline, start=date(2027, 1, day), end=date(2027, 2, 28),
+            structured_votes=[], announcements_by_symbol={symbol: articles},
+        )
+        assert baseline.date.tolist() == [date.fromisoformat(revision)]
+        assert baseline.timing.tolist() == ["unknown"]
+
+
+@pytest.mark.parametrize("prior_review", [False, True])
+def test_reviewed_projection_cannot_recreate_an_already_reported_quarter(prior_review):
+    vendor = pd.DataFrame([_calendar_row("JPM", "2027-01-12", actual=0.0),
+                           _calendar_row("JPM", "2027-01-14")])
+    baseline = vendor.copy()
+    if prior_review:
+        baseline.loc[1, ["source", "timing"]] = ["reconciled+reviewed_announcement", "bmo"]
+    result, _ = reconcile_calendar(
+        vendor, baseline, start=date(2027, 1, 13), end=date(2027, 2, 28),
+        structured_votes=[], announcements_by_symbol={},
+    )
+    assert result.date.tolist() == [date(2027, 1, 12)]
+    assert result.eps_actual.tolist() == [0.0]

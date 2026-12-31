@@ -209,7 +209,7 @@ def test_ambiguous_or_nonrelease_cross_sentence_call_bound_stays_unknown(
         report_day=date(2026, 11, 3),
     )
 
-    assert session == "unknown"
+    assert session["timing"] == "unknown"
 
 
 @pytest.mark.parametrize("bound", [
@@ -258,4 +258,110 @@ def test_historical_release_session_does_not_time_future_event(timing: str) -> N
         "Example will report financial results on November 3, 2026. "
         f"Example reported results on February 2, 2026 {timing}.",
         report_day=date(2026, 11, 3),
-    ) == "unknown"
+    )["timing"] == "unknown"
+
+
+@pytest.mark.parametrize("phrase,expected", [
+    ("prior to the opening bell", "bmo"),
+    ("before the open of regular trading", "bmo"),
+    ("before the start of trading on the NYSE", "bmo"),
+    ("after the closing bell", "amc"),
+    ("following the closing bell", "amc"),
+    ("after trading closes", "amc"),
+    ("after the markets have closed", "amc"),
+    ("after the U.S. market has closed", "amc"),
+])
+def test_explicit_trading_boundary_times_results_independently_of_call(phrase, expected):
+    parsed = extract_earnings_announcement(
+        f"Example will release its earnings {phrase} on November 3, 2026. "
+        "The company will host a conference call at 8 a.m. ET on November 4, 2026.",
+        published_on=date(2026, 10, 23),
+    )
+
+    assert parsed == {"date": "2026-11-03", "timing": expected}
+
+
+@pytest.mark.parametrize("when", ["Prior to the opening bell", "At 7:00 a.m. ET"])
+def test_explicit_time_before_publication_statement(when):
+    parsed = extract_earnings_announcement(
+        f"{when} on November 3, 2026, Example will release its quarterly results.",
+        published_on=date(2026, 10, 23),
+    )
+    assert parsed == {"date": "2026-11-03", "timing": "bmo"}
+
+
+@pytest.mark.parametrize("detail", [
+    "Management will host a call after the closing bell.",
+    "Example will announce a conference call to discuss earnings after the closing bell.",
+    "After the closing bell, Example will announce an earnings call.",
+    "After the closing bell, Example will publish the earnings call transcript.",
+    "Example will post registration materials before the opening bell.",
+    "Example will issue registration instructions prior to the opening bell.",
+    "Investor registration begins at 8:00 a.m. ET.",
+    "Example will post registration details at 8:00 a.m. ET.",
+    "The dial-in link will be available before the conference call at 8:00 a.m. ET.",
+    "Example will release results and hold a Q&A session at 8:00 a.m. ET.",
+    "Example will issue a press release about dividends prior to the opening bell.",
+    "A press release announcing the dividend will be issued before the opening bell.",
+    "The earnings presentation will be available after the closing bell.",
+    "Example will post an earnings slide deck at 7 a.m. ET.",
+    "Example will release earnings with a Q&A session after the closing bell.",
+    "Example will release earnings with a question-and-answer session before the opening bell.",
+    "Example will issue fourth quarter earnings after the closing bell on February 2, 2027.",
+    "Example will announce earnings in the morning.",
+    "Example will announce earnings near the closing bell.",
+    "Example will release its earnings no earlier than the opening bell.",
+    "Example will not release earnings before the opening bell.",
+    "Example will issue results after the close of registration.",
+    "Example will release earnings before the start of trading in Tokyo.",
+])
+def test_nonrelease_or_ambiguous_timing_cannot_supply_a_session(detail):
+    parsed = extract_earnings_announcement(
+        "Example will report third quarter results on November 3, 2026. " + detail,
+        published_on=date(2026, 10, 23),
+    )
+
+    assert parsed == {"date": "2026-11-03", "timing": "unknown"}
+
+
+@pytest.mark.parametrize("phrase", ["after the closing bell", "at 5:00 p.m. ET", "at 11 a.m. ET"])
+@pytest.mark.parametrize("filler", ["", "Read the investor notice online. " * 12], ids=["near", "far"])
+def test_conflicting_release_phrase_or_clock_leaves_session_unknown(phrase, filler):
+    parsed = extract_earnings_announcement(
+        "Example will post earnings prior to the opening bell on November 3, 2026. "
+        + filler + f"Results will be released {phrase} on November 3, 2026.",
+        published_on=date(2026, 10, 23),
+    )
+
+    assert parsed == {"date": "2026-11-03", "timing": "unknown", "timing_conflict": True}
+
+
+@pytest.mark.parametrize("statement,expected", [
+    ("Its third-quarter earnings release is scheduled for 8:00 a.m. ET.", "bmo"),
+    ("The quarterly earnings press release will cross the wire at approximately 1:05 p.m. PST.", "amc"),
+    ("Example will issue its earnings release and supplemental materials at 6:20 a.m. ET.", "bmo"),
+    ("Example will release its financial results and supplemental materials before market open.", "bmo"),
+    ("Example will report earnings after the market has closed in London.", "unknown"),
+])
+def test_release_clock_is_distinct_from_foreign_market_hours(statement, expected):
+    parsed = extract_earnings_announcement(
+        "Example will announce its quarterly earnings on November 3, 2026. " + statement,
+        published_on=date(2026, 10, 23),
+    )
+    assert parsed["timing"] == expected
+
+
+@pytest.mark.parametrize("statement", [
+    "Results will be published at 11 a.m. ET.",
+    "Results will be published before the opening bell. Earnings will be issued after the closing bell.",
+])
+def test_conflicting_release_evidence_vetoes_earlier_confirmation(statement):
+    article = _announcement_from_article(
+        provider="twelvedata_press_release", title="Example to Report Third Quarter 2026 Results",
+        body="Example will report its quarterly earnings on November 3, 2026. " + statement,
+        published_on=date(2026, 10, 23), official=True, url=None,
+    )
+    prior = {"date": "2026-11-03", "timing": "bmo", "confidence": "confirmed"}
+    decision = choose_canonical_event(current=None, baseline=prior, structured_votes=[], announcements=[article])
+    assert decision["timing"] == "unknown"
+    assert not decision["timing_sources"]

@@ -23,7 +23,7 @@ def test_release_clock_boundaries_and_existing_twelve_hour_behavior(clock, expec
     assert _session_from_text(
         f"Example will release financial results on November 6, 2026 at {clock}.",
         report_day=DAY,
-    ) == expected
+    )["timing"] == expected
 
 
 @pytest.mark.parametrize("clock", [
@@ -35,7 +35,7 @@ def test_invalid_or_unqualified_clock_cannot_supply_a_session(clock):
     assert _session_from_text(
         f"Example will release financial results on November 6, 2026 at {clock}.",
         report_day=DAY,
-    ) == "unknown"
+    )["timing"] == "unknown"
 
 
 @pytest.mark.parametrize("bound,clock,expected", [
@@ -54,7 +54,7 @@ def test_twenty_four_hour_bounds_are_not_treated_as_exact_clocks(bound, clock, e
     assert _session_from_text(
         f"Example will release financial results on November 6, 2026 {bound} {clock}.",
         report_day=DAY,
-    ) == expected
+    )["timing"] == expected
 
 
 def test_dual_zone_release_clock_does_not_borrow_later_call_or_registration_clock():
@@ -78,7 +78,7 @@ def test_dual_zone_release_clock_does_not_borrow_later_call_or_registration_cloc
     "Example will release results on November 5, 2026 at 07:00 ET. Its earnings call is November 6, 2026 at 17:00 ET.",
 ])
 def test_call_or_different_event_clocks_do_not_supply_release_timing(text):
-    assert _session_from_text(text, report_day=DAY) == "unknown"
+    assert _session_from_text(text, report_day=DAY)["timing"] == "unknown"
 
 
 @pytest.mark.parametrize("start", ["November 5, 2026", "Thursday, November 5, 2026"])
@@ -86,4 +86,4 @@ def test_en_dash_date_range_is_not_mistaken_for_publication_dateline(start):
     assert _session_from_text(
         f"{start} – November 6, 2026: Example will release financial results at 07:00 ET.",
         report_day=DAY,
-    ) == "unknown"
+    )["timing"] == "unknown"
