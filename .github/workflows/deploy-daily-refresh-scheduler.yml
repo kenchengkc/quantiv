@@ -26,43 +26,32 @@ jobs:
         run: node --test src/index.test.mjs
 
       - name: Install pinned Wrangler
-        run: npm install --no-save --ignore-scripts wrangler@4.40.2
+        run: npm ci --ignore-scripts
 
-      - name: Bootstrap Worker without Cron Triggers
+      - name: Deploy Worker with dispatch secret and Cron Triggers
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          cat > wrangler.bootstrap.toml <<'EOF'
-          name = "quantiv-daily-refresh-scheduler"
-          main = "src/index.js"
-          compatibility_date = "2026-09-28"
-
-          [vars]
-          GITHUB_OWNER = "kenchengkc"
-          GITHUB_REPO = "quantiv"
-          GITHUB_WORKFLOW = "data-refresh.yml"
-          GITHUB_REF = "main"
-          EOF
-          npx wrangler deploy --config wrangler.bootstrap.toml
-
-      - name: Upload GitHub dispatch token as Worker secret
-        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/scheduler-deploy.jsonl
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN: ${{ secrets.DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "$DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN" ]; then
+          if [[ ! "$DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN" =~ [^[:space:]] ]]; then
             echo "Missing DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN" >&2
             exit 1
           fi
-          printf '%s' "$DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN" |
-            npx wrangler secret put GITHUB_TOKEN
+          jq -cn '{GITHUB_TOKEN: env.DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN}' |
+            env -u DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN ./node_modules/.bin/wrangler deploy --secrets-file /dev/stdin
 
-      - name: Deploy Worker and Cron Triggers
+      - name: Verify live dispatch secret and active version
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/wrangler secret list --format json |
+            jq -e 'any(.[]; .name == "GITHUB_TOKEN" and .type == "secret_text")' > /dev/null
+          version=$(jq -er 'select(.type == "deploy") | .version_id // empty' "$RUNNER_TEMP/scheduler-deploy.jsonl")
+          ./node_modules/.bin/wrangler deployments status --json |
+            jq -e --arg id "$version" 'any(.versions[]; .version_id == $id and .percentage == 100)' > /dev/null
+          echo "Verified GITHUB_TOKEN binding and active version $version at 100%."

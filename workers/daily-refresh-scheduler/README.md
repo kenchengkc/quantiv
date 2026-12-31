@@ -36,19 +36,20 @@ repository Actions secrets first:
 - `CLOUDFLARE_ACCOUNT_ID` — the target Cloudflare account ID.
 - `DAILY_REFRESH_SCHEDULER_GITHUB_TOKEN` — the rotated fine-grained GitHub token described above.
 
-The deployment workflow tests the scheduler, performs a trigger-free bootstrap
-deploy (needed when the Worker does not exist yet), uploads the GitHub token to
-Cloudflare as the Worker `GITHUB_TOKEN` secret, and then deploys the real Cron
-Triggers. The bootstrap config deliberately omits `triggers`, so an initial
-Worker cannot fire before its GitHub credential exists. Local deployment remains
-available when needed:
+The workflow tests the scheduler and installs the Wrangler version pinned in
+`package.json`. It passes the required `GITHUB_TOKEN` secret over standard input
+with `wrangler deploy --secrets-file /dev/stdin`, so the first deployment can
+include the Cron Triggers. It then checks the live secret binding and verifies
+that the newly deployed version serves all traffic.
+
+Use the workflow for the first deployment and after rotating the repository
+secret. To redeploy locally with Node 24 and the existing Cloudflare secret:
 
 ```bash
 cd workers/daily-refresh-scheduler
-npm install
-npx wrangler secret put GITHUB_TOKEN
+npm ci --ignore-scripts
 npm test
-npx wrangler deploy
+npm run deploy
 ```
 
 Do not place the token in `wrangler.toml`, source code, shell history, issues,
