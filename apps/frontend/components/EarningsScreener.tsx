@@ -85,7 +85,7 @@ export interface ScreenerEvent extends DisplayForecastFields, EarningsActuals {
   p90?: number | null;
   correction_factor?: number | null;
   // Screener-only extras emitted by tools/build_frontend_data.screener_extras
-  iv_rank?: number | null;            // 0..1, percentile of current IV in trailing year
+  iv_rank?: number | null;            // 0 at the 52-week low, 1 at the high
   hist_move_avg_4q?: number | null;   // |close pre→post| mean over last 4 prior earnings
   hist_move_med_4q?: number | null;   // canonical median over the same 4 prior earnings
   iv_crush_pct?: number | null;       // (front − back) / front
@@ -1225,7 +1225,7 @@ export default function EarningsScreener() {
               tone: 'var(--down)',
               kicker: 'Hist edge',
               label: 'Rich vs history',
-              desc: 'Implied move at least 20% above last-4Q realized. Often a sell candidate.',
+              desc: 'The implied move is at least 20% above the average for up to four recent earnings reports.',
             },
             {
               key: 'cheap',
@@ -1235,7 +1235,7 @@ export default function EarningsScreener() {
               tone: 'var(--up)',
               kicker: 'IV rank',
               label: 'Cheap implied vol',
-              desc: 'ATM IV in the bottom 30% of its 52-week range. Often a buy candidate.',
+              desc: 'At-the-money implied volatility is in the bottom 30% of its 52-week range.',
             },
             {
               key: 'big',
@@ -1514,7 +1514,7 @@ export default function EarningsScreener() {
               ['rich_vol',   'Rich vs hist',   'Implied move ≥ 20% above last-4Q realized average'],
               ['cheap_vol',  'Cheap IV',       'IV Rank ≤ 30%; options trading near 52-week lows'],
               ['big_movers', 'Big movers',     'Expected move ≥ 10%'],
-              ['confident',  'Tight bands',    'P90−P10 ≤ 8%; model is highly confident'],
+              ['confident',  'Tight bands',    'The model’s 80% prediction interval is at most 8 percentage points wide.'],
               ['crowded',    'Crowded flow',   'Short interest ≥ 3 days to cover or options put/call flow is materially imbalanced'],
             ] as [string, string, string][]).map(([key, label, tip]) => {
               const active = preset === key;
@@ -1746,11 +1746,11 @@ export default function EarningsScreener() {
             {th('flow', 'P/C flow', 'Current options put/call volume ratio from provider enrichment. Sort uses absolute imbalance from 1.0.')}
             {th('ml', 'ML EM', 'LightGBM median expected absolute one-day move on print.')}
             {th('edge', 'Edge (vs ML)', 'Straddle EM minus ML EM in percentage points.')}
-            {th('band', 'P90−P10', "Width of model's 80% prediction interval. Tighter = more confident.")}
+            {th('band', 'P90−P10', 'Width of the model’s 80% prediction interval in percentage points.')}
             {th('iv', 'ATM IV', 'Annualized front-month at-the-money implied volatility.')}
-            {th('iv_rank', 'IV Rank', "Percentile of today's ATM IV in its trailing 52-week range.")}
+            {th('iv_rank', 'IV Rank', "Current implied volatility on a scale from the 52-week low (0%) to the 52-week high (100%).")}
             {th('iv_crush', 'IV crush', '(Front IV − next-expiry IV) / front IV. Higher = more crush.')}
-            {th('skew', 'Skew', 'ATM call IV minus ATM put IV. Positive = calls richer than puts.')}
+            {th('skew', 'Skew', 'Average put IV minus average call IV near the money. A positive value means puts have higher implied volatility.')}
             <th
               className="mono"
               style={{

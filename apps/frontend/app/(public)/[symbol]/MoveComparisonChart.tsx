@@ -529,7 +529,7 @@ export default function MoveComparisonChart({
           }}
         >
           {spotUpdateStatus === 'unavailable' && unavailableReason
-            ? `Spot update unavailable; showing nightly model. ${unavailableReason}`
+            ? `${unavailableReason} You’re seeing the nightly forecast.`
             : modelMeta}
         </div>
       ) : null}

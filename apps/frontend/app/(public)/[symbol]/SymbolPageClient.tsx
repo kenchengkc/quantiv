@@ -75,12 +75,12 @@ function initialSymbolDetail(value: unknown, symbol: string): SymbolDetail | nul
 
 function livePredictionUnavailableMessage(status: number | null): string {
   if (status === 404) {
-    return 'No fresh feature snapshot is available for this event yet.';
+    return 'We don’t have updated model inputs for this earnings report yet.';
   }
   if (status === 400 || status === 422) {
-    return 'This snapshot cannot be re-scored from the latest stock price.';
+    return 'The model can’t use the latest price with these saved inputs.';
   }
-  return 'The spot-updated forecast is unavailable right now.';
+  return 'We couldn’t update the forecast with the latest price.';
 }
 
 function timingText(t?: string | null) {
