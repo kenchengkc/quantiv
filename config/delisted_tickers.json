@@ -116,6 +116,11 @@
       "delisted_on": "2026-11-02",
       "source": "https://www.sec.gov/Archives/edgar/data/55785/000110465926120990/tm2628636d1_ex99-1.htm"
     },
+    "LOCL": {
+      "reason": "Auto-detected: absent from NASDAQ/NYSE exchange directories for \u22653 consecutive days (likely M&A, bankruptcy, or going-private).",
+      "delisted_on": "2027-01-01",
+      "source": "auto: scripts/detect_delistings.py"
+    },
     "LXP": {
       "reason": "Brookfield and CPP Investments acquired LXP Industrial Trust for cash. The former NYSE common shares ceased trading.",
       "delisted_on": "2026-11-02",
