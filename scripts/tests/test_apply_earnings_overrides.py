@@ -73,6 +73,30 @@ def test_stem_reschedule_replaces_original_and_replay_dates(correct_row_present)
     assert apply_overrides(out, FIELDS, overrides)[0] == out
 
 
+def test_match_group_dividend_date_is_removed_without_moving_the_report():
+    from datetime import date
+
+    import pandas as pd
+
+    from reconcile_earnings_calendar import reconcile_calendar
+
+    overrides = json.loads((REPO_ROOT / "config/earnings_overrides.json").read_text())["overrides"]
+    report = _row("MTCH", "2026-11-02", "amc", "2026", "Q3", "finnhub")
+    dividend = _row("MTCH", "2027-01-06", "unknown", "2026", "Q3", "twelvedata_press_release")
+    next_event = _row("MTCH", "2027-02-02", "unknown", "2026", "Q4", "dolthub")
+    rows = pd.DataFrame([report, dividend, next_event])
+    reconciled, _ = reconcile_calendar(
+        rows, rows.copy(), start=date(2027, 1, 1), end=date(2027, 3, 2),
+        structured_votes=[{"provider": p, "symbol": "MTCH", "date": dividend["date"]}
+                          for p in ("finnhub_calendar", "fmp_calendar")],
+        announcements_by_symbol={},
+    )
+    out, _ = apply_overrides(reconciled.to_dict("records"), FIELDS, overrides)
+    assert [(str(r["date"]), r["timing"]) for r in out] == [
+        ("2026-11-02", "amc"), ("2027-02-02", "unknown"),
+    ]
+
+
 def test_add_appends_new_event():
     rows = [_row("AAA", "2026-01-01", "amc", "2026", "Q1", "finnhub")]
     out, _ = apply_overrides(rows, FIELDS, [{

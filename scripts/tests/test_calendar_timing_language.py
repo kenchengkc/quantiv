@@ -336,6 +336,37 @@ def test_conflicting_release_phrase_or_clock_leaves_session_unknown(phrase, fill
     assert parsed == {"date": "2026-11-03", "timing": "unknown", "timing_conflict": True}
 
 
+@pytest.mark.parametrize("details", [
+    "The dividend is payable on January 21, 2027 to shareholders of record as of January 6, 2027.",
+    "The dividend is payable January 21, 2027 to shareholders of record at the close of business on January 6, 2027.",
+    "The dividend will be paid on January 21, 2027 to stockholders of record on January 6, 2027.",
+    "Example will pay a $0.20 dividend on January 21, 2027.",
+    "Example will pay a quarterly dividend of $0.20 per share on January 21, 2027.",
+    "The company will pay its dividend on Thursday, January 21, 2027 to holders of record on January 6, 2027.",
+    "The record date is January 6, 2027 and the payment date is January 21, 2027.",
+])
+def test_dividend_dates_in_reported_results_are_not_future_earnings(details):
+    assert _announcement_from_article(
+        provider="twelvedata_press_release", title="Match Group Announces Third Quarter Results",
+        body=details, published_on=date(2026, 11, 2), official=True, url=None,
+    ) is None
+
+
+def test_dividend_dates_do_not_displace_a_separately_scheduled_release():
+    assert extract_earnings_announcement(
+        "The dividend is payable on January 21, 2027 to shareholders of record on January 6, 2027. "
+        "Example will report its fourth quarter results after market close on February 2, 2027.",
+        published_on=date(2026, 12, 15),
+    ) == {"date": "2027-02-02", "timing": "amc"}
+
+
+def test_joint_earnings_and_dividend_announcement_is_still_a_release():
+    assert extract_earnings_announcement(
+        "Example will announce earnings and its dividend on January 6, 2027 before market open.",
+        published_on=date(2026, 12, 15),
+    ) == {"date": "2027-01-06", "timing": "bmo"}
+
+
 @pytest.mark.parametrize("statement,expected", [
     ("Its third-quarter earnings release is scheduled for 8:00 a.m. ET.", "bmo"),
     ("The quarterly earnings press release will cross the wire at approximately 1:05 p.m. PST.", "amc"),

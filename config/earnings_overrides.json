@@ -2,6 +2,15 @@
   "_comment": "Manual earnings-calendar overrides re-applied after provider sync, before build. Schema + actions documented in scripts/apply_earnings_overrides.py. Prefer matching on fiscal_year + fiscal_q (stable identity) so an override still binds after a provider re-asserts a different date.",
   "overrides": [
     {
+      "symbol": "MTCH",
+      "match": {"date": "2027-01-06"},
+      "action": "remove",
+      "source_url": "https://ir.mtch.com/investor-relations/news-events/news-events/news-details/2026/Match-Group-Announces-Third-Quarter-Results/",
+      "published_on": "2026-11-02",
+      "observed_on": "2027-01-01",
+      "note": "Match Group reported Q3 on November 2. January 6 is the record date for the January 21 dividend."
+    },
+    {
       "symbol": "MSGK",
       "match": {"date": "2026-10-30"},
       "set": {"date": "2026-11-06", "timing": "bmo", "fiscal_year": 2027, "fiscal_q": "Q1"},

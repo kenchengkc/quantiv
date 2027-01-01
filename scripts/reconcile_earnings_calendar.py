@@ -38,6 +38,7 @@ import pandas as pd
 import requests
 
 import calendar_announcement_state as announcement_state
+from apply_earnings_overrides import DEFAULT_OVERRIDES
 from provider_probe import classify_error_text
 
 from sync_finnhub_earnings import (
@@ -586,7 +587,7 @@ def _candidate_date(match: re.Match[str], published_on: date) -> date | None:
 
 
 def _is_announcement_logistics_date(text: str, match: re.Match[str]) -> bool:
-    """Exclude call logistics from the candidates for an earnings release."""
+    """Exclude dividend dates and call logistics from earnings candidates."""
     prefix = re.split(r"[.!?;]\s+(?=[A-Z])", text[:match.start()])[-1]
     suffix = re.split(r"[.!?;]\s+(?=[A-Z])", text[match.end():], maxsplit=1)[0]
     # Coordinated clauses can put registration and release dates in the same
@@ -594,6 +595,15 @@ def _is_announcement_logistics_date(text: str, match: re.Match[str]) -> bool:
     clause_boundary = r";\s*|,\s*(?:and|while|but)\s+"
     prefix = re.split(clause_boundary, prefix, flags=re.I)[-1]
     suffix = re.split(clause_boundary, suffix, maxsplit=1, flags=re.I)[0]
+    # Reported results often include two future dates for a cash dividend.
+    # Bind these to their own dates so another clause can still schedule results.
+    if re.search(r"\b(?:payable|of record(?: (?:as of|at) (?:the )?close of business)?|"
+                 r"(?:record|payment|ex-dividend) date|dividend (?:will be |is )?paid|"
+                 r"pay(?:s)?\s+(?:[^.!?;]|\.(?=\d)){0,60}\bdividend"
+                 r"(?: of \$?\d+(?:\.\d+)?(?: per (?:common )?share)?)? on)"
+                 r"\s+(?:(?:is|will be)\s+)?(?:(?:on|as of|of)\s+)?"
+                 + WEEKDAY_PREFIX + "$", prefix, re.I):
+        return True
     if re.search(r"\b(?:replay|recording|archive)\b[^.!?;]{0,120}"
                  r"\b(?:until|through|expires?(?:\s+on)?)\s*"
                  + WEEKDAY_PREFIX + "$",
@@ -1917,7 +1927,22 @@ def reconcile_calendar(
     current_df = normalize_existing(current_df)
     baseline_df = normalize_existing(baseline_df)
 
-    provider_map = _provider_votes_by_symbol(structured_votes)
+    # A removed date must not win anchor selection and displace a real nearby
+    # report before the normal post-reconciliation override pass.
+    removed = set()
+    for rule in json.loads(DEFAULT_OVERRIDES.read_text(encoding="utf-8"))["overrides"]:
+        match = rule.get("match") or {}
+        if rule.get("action") != "remove" or set(match) != {"date"}:
+            continue
+        symbol, day = rule["symbol"].upper(), date.fromisoformat(match["date"])
+        if start <= day <= end and (allowed_symbols is None or symbol in allowed_symbols):
+            removed.add((symbol, day.isoformat()))
+            current_df = current_df.loc[~(current_df.act_symbol.eq(symbol) & current_df.date.eq(day))]
+            baseline_df = baseline_df.loc[~(baseline_df.act_symbol.eq(symbol) & baseline_df.date.eq(day))]
+
+    provider_map = _provider_votes_by_symbol([
+        vote for vote in structured_votes if (vote.get("symbol"), vote.get("date")) not in removed
+    ])
     symbols: set[str] = set(
         current_df.loc[
             current_df["date"].map(lambda value: start <= value <= end),
@@ -1961,7 +1986,8 @@ def reconcile_calendar(
     for symbol in sorted(symbols):
         peers = share_classes.get(symbol, (symbol,))
         announcements = [{**row, "evidence_symbol": peer}
-                         for peer in peers for row in announcements_by_symbol.get(peer, [])]
+                         for peer in peers for row in announcements_by_symbol.get(peer, [])
+                         if (symbol, row.get("date")) not in removed]
         reported_events = [row for peer in peers for row in reported_by_symbol.get(peer, [])]
         reported_events.extend({**vote, "timing": "unknown", "evidence_symbol": peer}
                                for peer in peers for vote in provider_map.get(peer, [])
