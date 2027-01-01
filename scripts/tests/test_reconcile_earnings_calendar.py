@@ -1162,3 +1162,55 @@ def test_reviewed_projection_cannot_recreate_an_already_reported_quarter(prior_r
     )
     assert result.date.tolist() == [date(2027, 1, 12)]
     assert result.eps_actual.tolist() == [0.0]
+
+
+def test_reviewed_notices_are_dated_and_match_their_source_window():
+    import json
+    from reconcile_earnings_calendar import REVIEWED_ANNOUNCEMENTS
+
+    notices = json.loads(REVIEWED_ANNOUNCEMENTS.read_text())
+    for symbol, notice in notices.items():
+        assert notice.get("published_on"), symbol
+        assert (date.fromisoformat(notice["published_on"]) <= date.fromisoformat(notice["observed_on"])
+                <= date.fromisoformat(notice["date"])), symbol
+        assert notice["timing"] in {"bmo", "amc"}
+        assert notice["url"].startswith("https://")
+
+
+@pytest.mark.parametrize("limit,expected", [
+    (0, []), (1, ["FAR1"]), (2, ["NEAR1", "FAR1"]),
+    (4, ["NEAR1", "NEAR2", "FAR1", "FAR2"]),
+    (8, ["NEAR1", "NEAR2", "NEAR3", "FAR1", "FAR2"]),
+])
+def test_imminent_gaps_share_the_press_release_budget_with_oldest_lookups(monkeypatch, limit, expected):
+    import reconcile_earnings_calendar as module
+
+    dates = {s: "2027-01-05" for s in ["NEAR1", "NEAR2", "NEAR3", "RESOLVED"]}
+    dates.update(FAR1="2027-01-24", FAR2="2027-01-25")
+    state = {}
+    for i, symbol in enumerate(("NEAR1", "NEAR2", "NEAR3"), 1):
+        state = module.announcement_state.update_state(
+            state, provider="twelvedata_press_releases", symbol=symbol, event_date=dates[symbol],
+            observed_at=f"2026-12-2{i}T07:00:00Z", status="ok",
+        )
+    calls, delays = [], []
+
+    def news(symbol, **kwargs):
+        rows = [_announcement("finnhub", dates[symbol], "amc")] if symbol == "RESOLVED" else []
+        return rows, {"status": "ok"}
+
+    def press(symbol, **kwargs):
+        calls.append(symbol)
+        return [], {"status": "ok"}
+
+    monkeypatch.setattr(module, "fetch_finnhub_announcements", news)
+    monkeypatch.setattr(module, "fetch_twelvedata_announcements", press)
+    monkeypatch.setattr(module.time, "sleep", delays.append)
+    module._collect_announcements(
+        list(dates), today=date(2027, 1, 1), finnhub_key=None, twelvedata_key="test",
+        alphavantage_key=None, finnhub_delay=0, twelvedata_delay=8, alphavantage_delay=0,
+        alpha_news_max=0, twelvedata_max_symbols=limit, candidate_dates=dates, lookup_state=state,
+        imminent_unconfirmed={"NEAR1", "NEAR2", "NEAR3", "RESOLVED"},
+    )
+    assert calls == expected
+    assert delays == [8] * (len(expected) - 1)

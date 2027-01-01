@@ -1905,7 +1905,15 @@ def reconcile_calendar(
     allowed_symbols: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     share_classes = load_share_class_groups()
-    reviewed = json.loads(REVIEWED_ANNOUNCEMENTS.read_text(encoding="utf-8"))
+    reviewed = {}
+    for symbol, notice in json.loads(REVIEWED_ANNOUNCEMENTS.read_text(encoding="utf-8")).items():
+        published = date.fromisoformat(notice["published_on"])
+        observed = date.fromisoformat(notice["observed_on"])
+        release = date.fromisoformat(notice["date"])
+        if not published <= observed <= release:
+            raise ValueError(f"Invalid issuer announcement dates for {symbol}")
+        if observed <= start <= release <= end:
+            reviewed[symbol] = notice
     current_df = normalize_existing(current_df)
     baseline_df = normalize_existing(baseline_df)
 
@@ -2007,7 +2015,6 @@ def reconcile_calendar(
         prior = baseline_vote or current_vote
         superseded = False
         if (notice and prior and prior["date"] in {notice["date"], notice.get("projected_date")}
-                and date.fromisoformat(notice["observed_on"]) <= start <= date.fromisoformat(notice["date"]) <= end
                 and not prior["has_actuals"] and not (current_vote and current_vote["has_actuals"])):
             superseded = _review_superseded(notice, prior, announcements, start)
             if not superseded and not any(
@@ -2242,6 +2249,7 @@ def _collect_announcements(
     public_max_symbols: int = 0,
     public_delay: float = 1.0,
     lookup_state: dict[str, Any] | None = None,
+    imminent_unconfirmed: set[str] | None = None,
 ) -> tuple[dict[str, list[Announcement]], dict[str, Any]]:
     evidence: dict[str, list[Announcement]] = defaultdict(list)
     status: dict[str, Any] = {
@@ -2313,7 +2321,12 @@ def _collect_announcements(
         if index + 1 < len(public_symbols):
             time.sleep(public_delay)
 
-    press_symbols = prioritized("twelvedata_press_releases")[:twelvedata_max_symbols]
+    # Reserve at most half for approaching reports. Both groups retain the
+    # normal oldest-attempt ordering and share the same call and delay limits.
+    queue = prioritized("twelvedata_press_releases")
+    urgent = [s for s in queue if imminent_unconfirmed and s in imminent_unconfirmed][:twelvedata_max_symbols // 2]
+    reserved = set(urgent)
+    press_symbols = (urgent + [s for s in queue if s not in reserved])[:twelvedata_max_symbols]
     for index, symbol in enumerate(press_symbols):
         rows, meta = fetch_twelvedata_announcements(
             symbol,
@@ -2459,6 +2472,11 @@ def main() -> int:
     candidate_dates = {symbol: decision["date"]
                        for symbol, decision in preliminary_report["decisions"].items()
                        if decision.get("date")}
+    imminent_unconfirmed = {
+        symbol for symbol, day in candidate_dates.items()
+        if today <= date.fromisoformat(day) <= today + timedelta(days=7)
+        and preliminary_report["decisions"][symbol]["timing"] == "unknown"
+    }
     if args.symbols:
         requested = set(args.symbols)
         symbols = [symbol for symbol in symbols if symbol in requested]
@@ -2496,6 +2514,7 @@ def main() -> int:
         public_max_symbols=args.public_max_symbols,
         public_delay=args.public_delay,
         lookup_state=lookup_state,
+        imminent_unconfirmed=imminent_unconfirmed,
     )
 
     reconciled, reconciliation = reconcile_calendar(

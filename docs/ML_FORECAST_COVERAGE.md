@@ -8,7 +8,9 @@ Live scoring selects the newest available verified price session from the latest
 
 Calendar reconciliation supplements truncated company-news summaries with complete issuer press releases from FinancialContent and PRNewswire. Only matching issuer announcements with a publication date and explicit release-session evidence can establish timing; a conference-call time alone cannot. The sanitized decision report retains source URLs, dates and sessions, never article bodies. Confirmed timing survives subsequent runs only for the same event date.
 
-Unresolved public and TwelveData lookups retain their last attempt in verified runtime state, keyed by provider, ticker and exact event date. Bounded lookup queues prefer never-checked and oldest-checked events, so the same unsuccessful tickers cannot repeatedly consume the full budget. Lookup progress is saved before downstream forecast and frontend work. Source failures leave freshness, monitoring, rollback and fallback selection unchanged.
+When a news summary omits a release time, a dated issuer notice in `config/earnings_announcements.json` can supply it for a matching event. Record both publication and observation dates. Use `projected_date` only to correct a specific calendar estimate. For example, BOK Financial scheduled results after the January 15 close and a call on January 19. A later correction or conflicting session takes precedence, even if the next refresh finds no news.
+
+Public and Twelve Data lookups retain their last attempt by provider, ticker and event date. Up to half the Twelve Data budget goes first to unresolved events due within seven days, including today. Remaining slots rotate across the full queue. Both groups prioritize unvisited events, then the oldest attempts. The request limit and delay apply to the combined queue. Lookup progress is saved before downstream forecast and frontend work.
 
 ## Verified optionless inputs and outcomes
 
