@@ -208,6 +208,7 @@ jobs:
           python scripts/reconcile_earnings_calendar.py \
             --days-ahead 60 \
             --announcement-days-ahead 35 \
+            --discover-releases \
             --alpha-news-max 20 \
             --report data/validation/earnings_calendar_reconciliation.json
 
@@ -465,6 +466,19 @@ jobs:
 
       - name: Gate — validate frontend publication contracts
         run: python tools/validate_public_contracts.py
+
+      - name: Report daily ML forecast coverage
+        if: steps.options_gate.outputs.can_refresh == 'true'
+        run: python scripts/forecast_coverage.py
+
+      - name: Upload daily forecast coverage
+        if: steps.options_gate.outputs.can_refresh == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: forecast-coverage
+          path: data/validation/forecast_coverage.json
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Finnhub profile/logo sweep
         if: inputs.finnhub_profile_refresh != 'skip'

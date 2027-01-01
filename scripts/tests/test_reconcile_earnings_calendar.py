@@ -1214,3 +1214,108 @@ def test_imminent_gaps_share_the_press_release_budget_with_oldest_lookups(monkey
     )
     assert calls == expected
     assert delays == [8] * (len(expected) - 1)
+
+
+@pytest.mark.parametrize("source", ["sec_filing", "issuer_press_release"])
+def test_new_discovery_is_measured_once_and_confirmation_survives_refresh(source):
+    raw = pd.DataFrame([_calendar_row("AAA", "2026-11-18")])
+    release = _announcement(source, "2026-11-12", "bmo", official=True, published_on="2026-10-29")
+    baseline, report = reconcile_calendar(
+        raw, raw, start=date(2026, 11, 1), end=date(2026, 12, 31),
+        structured_votes=[], announcements_by_symbol={}, discoveries_by_symbol={"AAA": [release]},
+    )
+    assert report["decisions"]["AAA"]["discovery"] == {
+        "prior_date": "2026-11-18", "prior_timing": "unknown", "sources": [source],
+    }
+    assert baseline.iloc[0]["date"] == date(2026, 11, 12)
+    assert source in baseline.iloc[0]["source"].split("+")
+    for day in [2, 3]:
+        baseline, report = reconcile_calendar(
+            raw, baseline, start=date(2026, 11, day), end=date(2026, 12, 31),
+            structured_votes=[], announcements_by_symbol={}, discoveries_by_symbol={"AAA": [release]},
+        )
+        assert baseline.iloc[0]["timing"] == "bmo"
+        assert "discovery" not in report["decisions"]["AAA"]
+
+
+@pytest.mark.parametrize("case", ["already_known", "conflict", "disagree", "newer", "revised",
+                                  "actual", "next_period", "outside", "retracted", "old_period"])
+def test_discovery_cannot_bypass_existing_calendar_checks(case):
+    raw = pd.DataFrame([_calendar_row("AAA", "2026-11-08", actual=2.8 if case == "actual" else None)])
+    evidence = []
+    release = _announcement("sec_filing", "2026-11-12", "bmo", official=True, published_on="2026-10-29")
+    extra = [release]
+    if case == "already_known":
+        evidence.append({**release, "provider": "prnewswire_press_release", "timing": "amc"})
+    if case == "conflict":
+        extra.append({**release, "provider": "issuer_press_release", "timing": "amc"})
+    if case == "disagree":
+        extra.append({**release, "provider": "issuer_press_release", "date": "2026-11-10"})
+    if case in {"newer", "revised"}:
+        evidence.append({**release, "official": False, "provider": "finnhub_company_news",
+                         "timing": "unknown", "published_on": "2026-10-30",
+                         "date": "2026-11-13" if case == "revised" else "2026-11-12"})
+    if case == "retracted":
+        evidence.append({**release, "provider": "finnhub_company_news", "timing": "unknown",
+                         "timing_conflict": True, "official": False})
+    if case == "next_period":
+        release["date"] = "2026-12-22"
+    if case == "outside":
+        release["date"] = "2026-10-26"
+    if case == "old_period":
+        raw.loc[0, "source"] = "fmp"
+        release.update(fiscal_year=2026, fiscal_q="Q3")
+    def assess(extra):
+        return reconcile_calendar(
+            raw, raw, start=date(2026, 11, 1), end=date(2026, 12, 31), structured_votes=[],
+            announcements_by_symbol={"AAA": evidence}, discoveries_by_symbol={"AAA": extra},
+        )
+    original, _ = assess([])
+    after, report = assess(extra)
+    pd.testing.assert_frame_equal(original.drop(columns=["source"]), after.drop(columns=["source"]))
+    assert "sec_filing" not in after.iloc[0]["source"].split("+")
+    assert "discovery" not in report["decisions"]["AAA"]
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_missing_feed_cannot_make_an_old_filing_current_again(conflict):
+    raw = pd.DataFrame([_calendar_row("AAA", "2026-11-08")])
+    stale = _announcement("sec_filing", "2026-11-08", "bmo", official=True, published_on="2026-10-18")
+    change = _announcement("finnhub_company_news", "2026-11-08" if conflict else "2026-11-12",
+                           published_on="2026-10-31")
+    if conflict:
+        change["timing_conflict"] = True
+    else:
+        change["supersedes_date"] = stale["date"]
+    baseline = raw
+    for day in (1, 2, 3):
+        baseline, report = reconcile_calendar(
+            raw, baseline, start=date(2026, 11, day), end=date(2026, 12, 31), structured_votes=[],
+            announcements_by_symbol={"AAA": [change]} if day == 1 else {},
+            discoveries_by_symbol={"AAA": [stale]},
+        )
+        assert baseline.iloc[0]["timing"] == "unknown"
+        assert baseline.iloc[0]["date"].isoformat() == change["date"]
+        assert "discovery" not in report["decisions"]["AAA"]
+
+
+@pytest.mark.parametrize("case", ["same_day", "vendor_actual", "out_of_range", "other_period"])
+def test_discoveries_respect_evidence_outside_the_selected_anchor(case):
+    row = _calendar_row("AAA", "2026-11-08")
+    actual = _calendar_row("AAA", "2026-11-01", actual=0.0)
+    release = _announcement("sec_filing", "2026-11-08", "bmo", official=True, published_on="2026-10-18")
+    release.update(fiscal_q="Q4", fiscal_year=2026)
+    extra = [release]
+    known = []
+    if case == "out_of_range":
+        extra.append({**release, "date": "2026-12-21", "published_on": "2026-10-30"})
+    if case == "other_period":
+        known.append({**release, "timing": "unknown", "fiscal_q": "Q1", "fiscal_year": 2027})
+    vote = {"symbol": "AAA", "has_actuals": True, **_vote("finnhub_calendar", "2026-11-01")}
+    _, report = reconcile_calendar(
+        pd.DataFrame([row, actual] if case == "same_day" else [row]), pd.DataFrame([row]),
+        start=date(2026, 11, 1), end=date(2026, 12, 31),
+        structured_votes=[vote] if case == "vendor_actual" else [],
+        announcements_by_symbol={"AAA": known}, discoveries_by_symbol={"AAA": extra},
+    )
+    assert report["decisions"]["AAA"]["timing"] == "unknown"

@@ -266,7 +266,7 @@ def extract_fiscal_identity(text: str) -> dict[str, Any]:
         ),
         (
             re.compile(
-                r"\b(first|second|third|fourth)\s+quarter"
+                r"\b(first|second|third|fourth)\s+quarter(?:\s+and\s+(?:full\s+)?year)?"
                 r"(?:\s+(?:of\s+)?)?(?:fiscal(?:\s+year)?\s*)?(20\d{2})\b",
                 re.IGNORECASE,
             ),
@@ -1764,6 +1764,7 @@ def load_share_class_groups(path: Path = SHARE_CLASSES_PATH) -> dict[str, tuple[
 _CONFIRMATION_SOURCES = {
     "override", "reviewed_announcement", "twelvedata_press_release", "finnhub_company_news",
     "financialcontent_press_release", "prnewswire_press_release", "alphavantage_news",
+    "sec_filing", "issuer_press_release",
 }
 
 
@@ -1781,6 +1782,8 @@ def _row_vote(row: pd.Series | dict[str, Any], provider: str) -> Vote:
         "confidence": "confirmed" if confirmed_by else "projected",
         "confirmed_by": confirmed_by,
         "review_superseded": "review_superseded" in source_parts,
+        "discovery_since": max((part.removeprefix("discovery_since_") for part in source_parts
+                                if part.startswith("discovery_since_")), default=""),
         "has_actuals": _has_actuals(row),
         "fiscal_year": row.get("fiscal_year"),
         "fiscal_q": row.get("fiscal_q"),
@@ -1848,7 +1851,10 @@ def _closest_vote(
 def _reconciled_source(source: Any, decision: dict[str, Any], baseline: Vote | None) -> str:
     # The row supplying estimates can have a different date or session. Only
     # carry confirmation from the evidence selected for this event.
-    parts = [part.strip() for part in str(source or "").split("+")]
+    parts = [part.strip() for part in str(source or "").split("+")
+             if not part.strip().startswith("discovery_since_")]
+    if decision.get("discovery_since") and decision["timing"] == "unknown":
+        parts.append("discovery_since_" + decision["discovery_since"])
     if decision["reason"] != "reported_actuals":
         parts = [part for part in parts if part not in _CONFIRMATION_SOURCES]
     parts.extend(["reconciled", *decision["date_sources"]])
@@ -1904,6 +1910,56 @@ def _review_superseded(
     return False
 
 
+def _discovery_since(
+    notices: list[Announcement], *, prior: Vote | None, start: date,
+) -> str:
+    """Remember corrections even after a release disappears from a feed."""
+    since = prior.get("discovery_since", "") if prior else ""
+    dated = [row for row in notices if (row.get("official") or row.get("direct"))
+             and row.get("published_on") and (row.get("timing_conflict") or row["date"] >= start.isoformat())]
+    if not dated:
+        return since
+    newest = max(row["published_on"] for row in dated)
+    latest = [row for row in dated if row["published_on"] == newest]
+    sessions = {normalize_timing(row.get("timing")) for row in latest} - {"unknown"}
+    if (len({row["date"] for row in latest}) > 1 or len(sessions) > 1
+            or any(row.get("timing_conflict") for row in latest)):
+        # Dates lack time precision. Only a later notice can break a tie.
+        newest = (date.fromisoformat(newest) + timedelta(days=1)).isoformat()
+    return max(since, newest)
+
+
+def _discovery_candidates(
+    rows: list[Announcement], decision: dict[str, Any], *, start: date, end: date,
+    current: Vote | None, baseline: Vote | None, reported: list[Vote],
+) -> list[Announcement]:
+    """Only fill unresolved sessions for a nearby, still pending event."""
+    if not rows or not decision["date"] or decision["timing"] != "unknown":
+        return []
+    projected = date.fromisoformat(decision["date"])
+    anchors = [vote for vote in (baseline, current) if vote]
+    if (not start <= projected <= end or decision["reason"] == "reported_actuals"
+            or any(vote["has_actuals"] for vote in anchors)):
+        return []
+    trusted = [decision, *(vote for vote in anchors if vote["fiscal_identity_trusted"])]
+    candidates = []
+    for row in rows:
+        if row.get("timing_conflict") or not row.get("date"):
+            continue
+        day = date.fromisoformat(row["date"])
+        if (row["published_on"] < decision["discovery_since"] or not start <= day <= end
+                or abs((day - projected).days) > EVENT_CORRECTION_DAYS):
+            continue
+        if any(abs((date.fromisoformat(vote["date"]) - day).days) <= EVENT_CORRECTION_DAYS
+               for vote in reported):
+            continue
+        if any(vote.get(field) and row.get(field) and str(vote[field]) != str(row[field])
+               for vote in trusted for field in ("fiscal_year", "fiscal_q")):
+            continue
+        candidates.append(row)
+    return candidates
+
+
 def reconcile_calendar(
     current_df: pd.DataFrame,
     baseline_df: pd.DataFrame,
@@ -1912,6 +1968,7 @@ def reconcile_calendar(
     end: date,
     structured_votes: list[Vote],
     announcements_by_symbol: dict[str, list[Announcement]],
+    discoveries_by_symbol: dict[str, list[Announcement]] | None = None,
     allowed_symbols: set[str] | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     share_classes = load_share_class_groups()
@@ -1967,7 +2024,7 @@ def reconcile_calendar(
     decisions: dict[str, Any] = {}
 
     recent_rows = current_df.loc[current_df["date"].map(
-        lambda value: start - timedelta(days=COMPLETED_LOOKBACK_DAYS) <= value < start
+        lambda value: start - timedelta(days=COMPLETED_LOOKBACK_DAYS) <= value <= start
     )]
     reported_by_symbol: dict[str, list[Vote]] = defaultdict(list)
     for _, row in recent_rows.iterrows():
@@ -2047,14 +2104,28 @@ def reconcile_calendar(
                 _completed_matches_anchor(row, prior, as_of=start) for row in reported_events
             ):
                 announcements.append({**notice, "provider": "reviewed_announcement", "official": True, "direct": True})
-        decision = choose_canonical_event(
-            current=current_vote,
-            baseline=baseline_vote,
-            structured_votes=votes,
-            announcements=announcements,
-            as_of=start,
-            reported_events=reported_events,
+        inputs = dict(current=current_vote, baseline=baseline_vote, structured_votes=votes,
+                      as_of=start, reported_events=reported_events)
+        decision = choose_canonical_event(**inputs, announcements=announcements)
+        discovered = [{**row, "evidence_symbol": peer}
+                      for peer in peers for row in (discoveries_by_symbol or {}).get(peer, [])
+                      if (symbol, row["date"]) not in removed]
+        if decision["timing"] == "unknown":
+            decision["discovery_since"] = _discovery_since(
+                announcements + discovered, prior=prior, start=start,
+            )
+        candidates = _discovery_candidates(
+            discovered, decision, start=start, end=end, current=current_vote, baseline=baseline_vote,
+            reported=reported_events,
         )
+        if candidates:
+            revised = choose_canonical_event(**inputs, announcements=announcements + candidates)
+            sources = sorted({row["provider"] for row in candidates
+                              if (row["date"], row["timing"]) == (revised["date"], revised["timing"])})
+            if sources and revised["timing"] in {"bmo", "amc"} and set(revised["timing_sources"]) & set(sources):
+                revised["discovery"] = {"prior_date": decision["date"], "prior_timing": decision["timing"],
+                                        "sources": sources}
+                decision = revised
         if superseded:
             decision["review_superseded"] = True
         decision["structured_votes"] = [
@@ -2074,6 +2145,8 @@ def reconcile_calendar(
                     "timing",
                     "published_on",
                     "observed_on",
+                    "filed_on",
+                    "accepted_at",
                     "supersedes_date",
                     "timing_conflict",
                     "official",
@@ -2085,7 +2158,7 @@ def reconcile_calendar(
                     "evidence_symbol",
                 )
             }
-            for row in announcements
+            for row in announcements + discovered
         ]
         decision["reported_evidence"] = reported_events
         decisions[symbol] = decision
@@ -2383,6 +2456,57 @@ def _collect_announcements(
     return dict(evidence), status
 
 
+def _discover_releases(
+    symbols: list[str], *, today: date, end: date, company_names: dict[str, str],
+    decisions: dict[str, dict[str, Any]], announcements: dict[str, list[Announcement]],
+    lookup_state: announcement_state.State,
+) -> tuple[dict[str, list[Announcement]], dict, dict]:
+    from earnings_issuer import fetch_issuer_announcements
+    from earnings_sec import fetch_sec_announcements
+    from earnings_transport import BoundedFetch
+
+    dates = {}
+    leads = {}
+    for symbol in symbols:
+        decision = decisions.get(symbol, {})
+        day = decision.get("date")
+        if (not day or not today.isoformat() <= day <= end.isoformat()
+                or decision["timing"] != "unknown"):
+            continue
+        existing = announcements.get(symbol, [])
+        best, _ = _announcement_decision(existing, as_of=today, anchor=decision)
+        if best and best["timing"] != "unknown":
+            continue
+        dates[symbol] = day
+        upcoming = [row["date"] for row in existing if row.get("date", "") >= today.isoformat()]
+        if upcoming:
+            leads[symbol] = min(upcoming)
+
+    # Reserve some space for imminent gaps and partial notices. Rotate
+    # the remaining budget so a busy week cannot starve later events.
+    ordered = announcement_state.prioritize_symbols(
+        sorted(dates, key=dates.get), provider="sec_filing", state=lookup_state, candidate_dates=dates,
+    )
+    urgent = [s for s in ordered if dates[s] <= (today + timedelta(days=7)).isoformat()][:10]
+    leads_first = announcement_state.prioritize_symbols(
+        sorted(leads, key=leads.get), provider="sec_filing", state=lookup_state, candidate_dates=dates,
+    )[:10]
+    queue = list(dict.fromkeys([*leads_first, *urgent, *ordered]))
+    with BoundedFetch("issuer_press_release") as wire:
+        releases, wire_status = fetch_issuer_announcements(
+            queue, today=today, company_names=company_names, fetch=wire,
+        )
+    with BoundedFetch("sec_filing") as sec:
+        filings, attempts = fetch_sec_announcements(queue, now=datetime.now(timezone.utc), fetch=sec)
+    evidence = defaultdict(list)
+    for row in releases + filings:
+        evidence[row["symbol"]].append({"observed_on": today.isoformat(), **row})
+    return dict(evidence), attempts, {
+        "candidates": len(queue), "issuer_press_release": {**wire_status, **wire.stats},
+        "sec_filing": {**sec.stats, "attempted_symbols": len(attempts), "evidence": len(filings)},
+    }
+
+
 def _write_report(path: Path, report: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
@@ -2404,6 +2528,7 @@ def main() -> int:
     parser.add_argument("--public-max-symbols", type=int, default=2000)
     parser.add_argument("--public-delay", type=float, default=1.0)
     parser.add_argument("--symbols", nargs="+", help="Limit announcement lookups to these tickers")
+    parser.add_argument("--discover-releases", action="store_true", help="Check issuer feeds and SEC exhibits")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2543,6 +2668,13 @@ def main() -> int:
         imminent_unconfirmed=imminent_unconfirmed,
     )
 
+    discoveries, discovery_status = {}, {}
+    if args.discover_releases:
+        discoveries, announcement_status["sec_filing"], discovery_status = _discover_releases(
+            symbols, today=today, end=announcement_end, company_names=company_names,
+            decisions=preliminary_report["decisions"], announcements=announcements, lookup_state=lookup_state,
+        )
+
     reconciled, reconciliation = reconcile_calendar(
         current_df,
         baseline_df,
@@ -2550,6 +2682,7 @@ def main() -> int:
         end=end,
         structured_votes=provider_votes,
         announcements_by_symbol=announcements,
+        discoveries_by_symbol=discoveries,
         allowed_symbols=allowed_symbols,
     )
 
@@ -2564,6 +2697,7 @@ def main() -> int:
         },
         "provider_status": provider_status,
         "announcement_status": announcement_status,
+        "discovery_status": discovery_status,
         **reconciliation,
     }
     _write_report(args.report, report)
@@ -2591,8 +2725,8 @@ def main() -> int:
 
     write_outputs(reconciled, data_dir)
     observed_at = datetime.now(timezone.utc).isoformat()
-    for provider in ("public_press_releases", "twelvedata_press_releases"):
-        for symbol, meta in announcement_status[provider].items():
+    for provider in ("public_press_releases", "twelvedata_press_releases", "sec_filing"):
+        for symbol, meta in announcement_status.get(provider, {}).items():
             if not candidate_dates.get(symbol) or meta.get("status") == "missing_key":
                 continue
             lookup_state = announcement_state.update_state(

@@ -69,3 +69,17 @@ def test_targeted_recovery_passes_validated_tickers_as_distinct_arguments(tmp_pa
         else:
             assert result.returncode == 2
             assert not log.exists()
+
+
+def test_only_daily_refresh_discovers_releases_and_reports_after_validation():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/data-refresh.yml").read_text())["jobs"]
+    steps = jobs["refresh"]["steps"]
+    daily = next(s for s in steps if "reconcile_earnings_calendar.py" in s.get("run", ""))
+    assert "--discover-releases" in daily["run"]
+    assert all("--discover-releases" not in s.get("run", "") for s in jobs["recovery"]["steps"])
+    validation = next(s for s in steps if "validate_public_contracts.py" in s.get("run", ""))
+    report = next(s for s in steps if "forecast_coverage.py" in s.get("run", ""))
+    upload = next(s for s in steps if s.get("with", {}).get("name") == "forecast-coverage")
+    assert steps.index(validation) < steps.index(report) < steps.index(upload)
+    assert upload["with"]["path"] == "data/validation/forecast_coverage.json"
+    assert not report.get("env") and "can_refresh" in report["if"]

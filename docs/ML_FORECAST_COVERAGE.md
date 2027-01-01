@@ -12,6 +12,16 @@ When a news summary omits a release time, a dated issuer notice in `config/earni
 
 Public and Twelve Data lookups retain their last attempt by provider, ticker and event date. Up to half the Twelve Data budget goes first to unresolved events due within seven days, including today. Remaining slots rotate across the full queue. Both groups prioritize unvisited events, then the oldest attempts. The request limit and delay apply to the combined queue. Lookup progress is saved before downstream forecast and frontend work.
 
+## Daily discovery and coverage
+
+The normal refresh runs `scripts/reconcile_earnings_calendar.py --discover-releases` after loading the current calendar. For unresolved events in the next 35 days, it checks full issuer releases linked from GlobeNewswire and recent SEC 8-K and 6-K press release exhibits. A filing date or conference call alone cannot establish a session. The release must identify the issuer and specify the earnings date and session together. Unresolved corrections carry a publication cutoff in the calendar source so an old exhibit cannot restore a superseded schedule.
+
+The two feeds and their articles share a limit of 32 requests, at least one second apart. SEC lookups share 120 requests across the ticker index, submissions, filings and exhibits, at least half a second apart. Up to ten partial announcements and ten imminent gaps go first, then unvisited and least recently checked events. Each source stops on HTTP 403, HTTP 429, a retry instruction or three consecutive failures. The reconciliation artifact records request counts, failures, elapsed time and stop reasons under `discovery_status`. Recovery jobs do not run these lookups.
+
+After a scored refresh passes public contract validation, `python scripts/forecast_coverage.py` writes the job summary and the 30-day `forecast-coverage` artifact. The denominator includes every upcoming event on the corrected public calendar, including those without a screener row. The report checks displayed ML against signed eligibility and the prediction ledger. It distinguishes later scores on the same snapshot because the ledger retains the first score.
+
+A discovery counts when the same run would otherwise leave the session unknown and the new date and session match the public calendar. The report shows how many of these events display ML and lists the remaining gaps by date and reason. Both sources can confirm one event. Use the unique count when measuring the combined effect. Overall coverage also changes as events enter and leave the calendar.
+
 ## Verified optionless inputs and outcomes
 
 Corporate-action ingestion v2 includes the options universe, price-backed historical earnings, upcoming earnings, and forecast-ledger events. Exact source snapshots and symbol membership are retained in the immutable data release, with exhaustive split/dividend query receipts. Historical retired symbols stop at their recorded retirement boundaries. Existing v1 receipts retain their original, narrower coverage; upgrading code alone does not expand a receipt's verified symbols.

@@ -19,7 +19,7 @@ SCHEMA = "quantiv.calendar-announcement-state.v1"
 RETENTION_DAYS = 120
 PROVIDERS = {
     "finnhub_company_news", "twelvedata_press_releases", "alphavantage_news",
-    "public_press_releases",
+    "public_press_releases", "sec_filing",
 }
 STATUSES = {"ok", "partial", "error", "missing_key", "empty", "blocked", "rate_limited"}
 State = dict[str, dict[str, str]]

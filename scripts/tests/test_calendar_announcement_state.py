@@ -142,3 +142,32 @@ def test_runtime_release_restores_attempt_history_for_next_runner(tmp_path):
     runtime_state.materialize_release(tmp_path / "target", tmp_path / "release")
     restored = state.load_state(tmp_path / "target/calendar_announcement_state.json", today=TODAY)
     assert restored == history
+
+
+def test_discovery_rotates_sec_attempts_and_skips_already_resolved_events(monkeypatch):
+    import earnings_issuer
+    import earnings_sec
+    from reconcile_earnings_calendar import _discover_releases
+
+    queue = []
+    decisions = {
+        symbol: {"date": "2026-11-04", "timing": "unknown"}
+        for symbol in ("GAP", "LATER", "LEAD", "KNOWN", "FRESH", "SOON")
+    }
+    decisions["KNOWN"]["timing"] = "bmo"
+    decisions["SOON"]["date"] = "2026-10-28"
+    release = {"date": "2026-11-04", "timing": "amc", "direct": True, "published_on": "2026-10-24"}
+    def sec(symbols, **kwargs):
+        queue.extend(symbols)
+        return [{**release, "symbol": "LEAD", "provider": "sec_filing"}], {"LEAD": {"status": "ok"}}
+    monkeypatch.setattr(earnings_sec, "fetch_sec_announcements", sec)
+    monkeypatch.setattr(earnings_issuer, "fetch_issuer_announcements", lambda *a, **kw: ([], {}))
+    prior = attempted({}, "GAP", day="2026-11-04", provider="sec_filing")
+    found, attempts, status = _discover_releases(
+        list(decisions), today=TODAY, end=date(2026, 11, 10), decisions=decisions, company_names={},
+        announcements={"FRESH": [release], "LEAD": [{**release, "timing": "unknown"}]}, lookup_state=prior,
+    )
+    assert queue == ["LEAD", "SOON", "LATER", "GAP"]
+    assert list(found) == list(attempts) == ["LEAD"]
+    assert found["LEAD"][0]["observed_on"] == TODAY.isoformat()
+    assert status["sec_filing"]["evidence"] == 1 and status["candidates"] == 4
