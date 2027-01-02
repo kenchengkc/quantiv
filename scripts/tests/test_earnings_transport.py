@@ -126,3 +126,23 @@ def test_redirect_body_is_never_buffered_by_the_session(monkeypatch):
     with transport.BoundedFetch("sec_filing") as fetch:
         assert fetch(SEC) is None
     assert fetch.stats["failures"] == 1
+
+
+@pytest.mark.parametrize("response, requests_sent, items, code", [
+    ((403, {}, b"private denial"), 1, [None, None], 1),
+    ((200, {}, b"<html>private denial</html>"), 2, [None, 1], 1),
+    ((200, {}, b"<rss><channel/></rss>"), 2, [0, 1], 0),
+])
+def test_issuer_feed_check_uses_production_client_without_article_fetches(http, capsys, response,
+                                                                        requests_sent, items, code):
+    import json
+    import earnings_issuer
+
+    http.replies.extend([response, (200, {}, b"<rss><channel><item/></channel></rss>")])
+    assert earnings_issuer.check_feeds() == code
+    result = json.loads(capsys.readouterr().out)
+    assert [req.url for _, req in http.calls] == list(earnings_issuer.ISSUER_FEEDS[:requests_sent])
+    assert result["requests"] == requests_sent and result["feed_items"] == items
+    assert "private" not in json.dumps(result)
+    if code and requests_sent == 1:
+        assert result["stop_reason"] == "HTTP 403"

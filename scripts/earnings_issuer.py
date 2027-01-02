@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import json
 import re
 from typing import Any, NamedTuple
 from xml.etree import ElementTree
@@ -43,6 +44,17 @@ def _feed_items(payload: bytes | None) -> list[ElementTree.Element] | None:
     if root.tag != "rss" or len(root.findall("channel")) != 1:
         return None
     return root.findall("channel/item")
+
+
+def _read_feeds(fetch: Callable[[str], bytes | None]) -> tuple[list[ElementTree.Element], list[int | None]]:
+    items = []
+    counts = []
+    for url in ISSUER_FEEDS:
+        feed = _feed_items(fetch(url))
+        counts.append(len(feed) if feed is not None else None)
+        if feed:
+            items.extend(feed)
+    return items, counts
 
 
 def _listing(item: ElementTree.Element, names: dict[str, str], today: date) -> _Listing | None:
@@ -174,16 +186,12 @@ def fetch_issuer_announcements(
     now = datetime.now(timezone.utc)
     names = {symbol: company_names[symbol] for symbol in symbols if company_names.get(symbol)}
     candidates: dict[str, _Listing] = {}
-    failures = 0
-    for url in ISSUER_FEEDS if names else ():
-        items = _feed_items(fetch(url))
-        if items is None:
-            failures += 1
-            continue
-        for item in items:
-            listing = _listing(item, names, today)
-            if listing and listing.published <= now:
-                candidates[listing.url] = listing
+    items, counts = _read_feeds(fetch) if names else ([], [])
+    failures = counts.count(None)
+    for item in items:
+        listing = _listing(item, names, today)
+        if listing and listing.published <= now:
+            candidates[listing.url] = listing
     evidence = []
     articles = 0
     for listing in sorted(candidates.values(), key=lambda row: row.published, reverse=True):
@@ -200,5 +208,19 @@ def fetch_issuer_announcements(
         if event:
             evidence.append(event)
     status = "error" if failures == len(ISSUER_FEEDS) + len(candidates) else "partial" if failures else "ok"
-    return evidence, {"status": status, "candidates": len(candidates), "articles": articles,
-                      "evidence": len(evidence)}
+    return evidence, {"status": status, "feed_items": counts, "candidates": len(candidates),
+                      "articles": articles, "evidence": len(evidence)}
+
+
+def check_feeds() -> int:
+    """Check the two public feeds on the runner without fetching articles or secrets."""
+    from earnings_transport import BoundedFetch
+
+    with BoundedFetch("issuer_press_release") as fetch:
+        _, counts = _read_feeds(fetch)
+    print(json.dumps({"feed_items": counts, **fetch.stats}))
+    return int(None in counts)
+
+
+if __name__ == "__main__":
+    raise SystemExit(check_feeds())

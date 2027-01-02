@@ -182,3 +182,29 @@ def test_conflict_supplies_only_a_veto_with_its_publication_date(statement):
     assert len(rows) == 1
     assert rows[0]["published_on"] == "2026-12-31" and rows[0]["date"] is None
     assert rows[0]["timing_conflict"] and rows[0]["timing"] == "unknown"
+
+
+def test_feed_counts_distinguish_empty_listings_from_failed_lookups():
+    _, meta, _ = _discover(_page(), b"<rss><channel/></rss>", b"invalid")
+    assert meta["feed_items"] == [0, None]
+    assert meta["status"] == "partial"
+    _, meta, _ = _discover(_page())
+    assert meta["feed_items"] == [1, 1]
+    assert meta["candidates"] == 1 and meta["articles"] == 1
+
+
+def test_issuer_feed_benchmark_requires_no_credentials_or_vendor_calls():
+    from pathlib import Path
+    import yaml
+
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] /
+                               ".github/workflows/earnings-provider-benchmark.yml").read_text())
+    steps = workflow["jobs"]["benchmark"]["steps"]
+    probe = next(s for s in steps if "python scripts/earnings_issuer.py" in s.get("run", ""))
+    assert probe["if"] == "inputs.mode == 'issuer-feeds'" and "env" not in probe
+    assert "provider_market_hours.py --run-shell" in probe["shell"]
+    admit = next(s for s in steps if "--admit" in s.get("run", ""))
+    assert "issuer-feeds" in admit["if"] and steps.index(admit) < steps.index(probe)
+    for step in steps:
+        if "secrets." in str(step):
+            assert step["if"] in {"inputs.mode == 'providers'", "inputs.mode == 'reporting-gaps'"}

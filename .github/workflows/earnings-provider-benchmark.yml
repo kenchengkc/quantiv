@@ -5,7 +5,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [providers, reporting-gaps]
+        options: [providers, reporting-gaps, issuer-feeds]
         default: providers
 
 permissions:
@@ -37,9 +37,10 @@ jobs:
         run: |
           pytest scripts/tests/test_benchmark_earnings_providers.py -q
           pytest scripts/tests/test_benchmark_earnings_announcements.py -q
+          pytest scripts/tests/test_earnings_issuer.py scripts/tests/test_earnings_transport.py -q
 
       - name: Call structured earnings APIs
-        if: inputs.mode != 'reporting-gaps'
+        if: inputs.mode == 'providers'
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
@@ -60,7 +61,7 @@ jobs:
           cat /tmp/earnings-benchmark/structured/summary.md
 
       - name: Call announcement and news APIs
-        if: inputs.mode != 'reporting-gaps'
+        if: inputs.mode == 'providers'
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
@@ -77,8 +78,15 @@ jobs:
           cat /tmp/earnings-benchmark/announcements/summary.md
 
       - name: Reserve provider capacity for reporting audit
-        if: inputs.mode == 'reporting-gaps'
+        if: inputs.mode == 'reporting-gaps' || inputs.mode == 'issuer-feeds'
         run: python scripts/provider_market_hours.py --admit
+
+      - name: Check GlobeNewswire RSS access
+        shell: python3 scripts/provider_market_hours.py --run-shell {0}
+        if: inputs.mode == 'issuer-feeds'
+        run: |
+          mkdir -p /tmp/earnings-benchmark
+          python scripts/earnings_issuer.py | tee /tmp/earnings-benchmark/issuer-feeds.json
 
       - name: Materialize issuer names for the reporting audit
         if: inputs.mode == 'reporting-gaps'
