@@ -215,3 +215,51 @@ def test_duplicate_publication_cannot_hide_a_conflicting_session(inputs, tmp_pat
     write(path, payload)
     with pytest.raises(ValueError, match="Duplicate screener event"):
         forecast_coverage.main(inputs)
+
+
+def test_source_budget_and_denial_are_visible_even_without_any_discoveries(inputs, tmp_path):
+    path = tmp_path / "reconciliation.json"
+    data = json.loads(path.read_text())
+    data["discovery_status"] = {
+        "candidates": 752,
+        "issuer_press_release": {"requests": 1, "limit": 32, "failures": 1, "stop_reason": "HTTP 403",
+                                 "status": "error", "response": "private"},
+        "sec_filing": {"requests": 120, "limit": 120, "failures": 0, "stop_reason": "request_limit"},
+    }
+    write(path, data)
+    forecast_coverage.main(inputs)
+    report = json.loads((tmp_path / "coverage.json").read_text())
+    assert report["discovery_status"]["issuer_press_release"]["stop_reason"] == "HTTP 403"
+    assert "private" not in json.dumps(report)
+    assert "| GlobeNewswire | 1/32 | 1 | HTTP 403 |" in (tmp_path / "summary.md").read_text()
+    assert "| SEC | 120/120 | 0 | Request limit reached |" in (tmp_path / "summary.md").read_text()
+
+    data["window"]["start"] = "2027-01-03"
+    write(path, data)
+    forecast_coverage.main(inputs)
+    assert not json.loads((tmp_path / "coverage.json").read_text()).get("discovery_status")
+
+
+def test_zero_matches_are_distinct_from_failed_requests(inputs, tmp_path):
+    path = tmp_path / "reconciliation.json"
+    data = json.loads(path.read_text())
+    data["discovery_status"] = {
+        "issuer_press_release": {"requests": 2, "limit": 32, "failures": 0, "stop_reason": None, "status": "ok"},
+        "sec_filing": {"requests": 3, "limit": 120, "failures": 1, "stop_reason": "::error::untrusted"},
+    }
+    write(path, data)
+    forecast_coverage.main(inputs)
+    summary = (tmp_path / "summary.md").read_text()
+    assert "| GlobeNewswire | 2/32 | 0 | Completed |" in summary
+    assert "untrusted" not in summary
+
+
+def test_invalid_index_with_http_success_is_not_a_completed_lookup(inputs, tmp_path):
+    path = tmp_path / "reconciliation.json"
+    data = json.loads(path.read_text())
+    data["discovery_status"] = {
+        "sec_filing": {"requests": 1, "limit": 120, "failures": 0, "stop_reason": None, "status": "error"},
+    }
+    write(path, data)
+    forecast_coverage.main(inputs)
+    assert "| SEC | 1/120 | 0 | Source unavailable |" in (tmp_path / "summary.md").read_text()

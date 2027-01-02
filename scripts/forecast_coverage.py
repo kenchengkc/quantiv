@@ -28,6 +28,12 @@ from ml.model_bundle import verify_monitor_receipt  # noqa: E402
 
 
 VALIDATION = REPO_ROOT / "data/validation"
+DISCOVERY_SOURCES = {"issuer_press_release": "GlobeNewswire", "sec_filing": "SEC"}
+STOP_REASONS = {
+    "HTTP 403": "HTTP 403", "HTTP 429": "HTTP 429", "Retry-After": "Retry requested",
+    "request_limit": "Request limit reached", "time_limit": "Time limit reached",
+    "consecutive_failures": "Repeated failures",
+}
 GAPS = {
     "unknown_session": "Session unconfirmed",
     "unsupported_session": "Unsupported session",
@@ -110,8 +116,22 @@ def build_report(public_dir: Path, monitoring: Path, reconciliation: Path, as_of
     held = {row["event_key"]: row["reasons"] for row in policy["held_events"]}
     reconciliation_data = json.loads(reconciliation.read_text()) if reconciliation.is_file() else {}
     run_day = datetime.fromisoformat(monitor["monitored_at"]).astimezone(MARKET_TZ).date()
-    decisions = (reconciliation_data.get("decisions", {})
-                 if reconciliation_data.get("window", {}).get("start") == run_day.isoformat() else {})
+    if reconciliation_data.get("window", {}).get("start") != run_day.isoformat():
+        reconciliation_data = {}
+    decisions = reconciliation_data.get("decisions", {})
+    discovery_status = {}
+    for source, stats in reconciliation_data.get("discovery_status", {}).items():
+        if source not in DISCOVERY_SOURCES or not isinstance(stats, dict):
+            continue
+        numbers = {key: stats.get(key) for key in ("requests", "limit", "failures")}
+        if all(type(n) is int and n >= 0 for n in numbers.values()):
+            reason = stats.get("stop_reason")
+            if reason is not None and (not isinstance(reason, str) or reason not in STOP_REASONS):
+                reason = "unknown"
+            discovery_status[source] = {
+                **numbers, "stop_reason": reason,
+                "status": stats.get("status") if stats.get("status") in ("ok", "partial", "error") else None,
+            }
 
     displayed = {}
     for row in screener["events"]:
@@ -185,7 +205,7 @@ def build_report(public_dir: Path, monitoring: Path, reconciliation: Path, as_of
         "champion_bundle_id": monitor["champion_bundle_id"],
         "counts": {"upcoming": len(events), "published_ml": counts["published_ml"],
                    **{key: counts[key] for key in GAPS}},
-        "events": events, "outside_calendar": outside,
+        "events": events, "outside_calendar": outside, "discovery_status": discovery_status,
     }
 
 
@@ -201,6 +221,25 @@ def summary(report: dict) -> str:
     rescored = sum(row["ledger_match"] == "same_snapshot_rescore" for row in report["events"])
     if rescored:
         lines.append(f"Later scores on the same snapshot account for **{rescored}** of those forecasts.")
+
+    if report.get("discovery_status"):
+        lines.extend(["", "| Source | Requests | Failed | Result |", "|---|---:|---:|---|"])
+        for source, stats in report["discovery_status"].items():
+            if stats["stop_reason"]:
+                result = STOP_REASONS.get(stats["stop_reason"], "Stopped")
+                if stats["status"] == "partial" and stats["stop_reason"] in {"request_limit", "time_limit"}:
+                    result += " (partial results)"
+            elif not stats["requests"]:
+                result = "No lookups"
+            elif stats["status"] == "error":
+                result = "Source unavailable"
+            elif stats["failures"] or stats["status"] == "partial":
+                result = "Partial results"
+            else:
+                result = "Completed"
+            lines.append(f"| {DISCOVERY_SOURCES[source]} | {stats['requests']}/{stats['limit']} "
+                         f"| {stats['failures']} | {result} |")
+        lines.append("")
 
     discoveries = [row for row in report["events"] if row.get("discovery")]
     if discoveries:

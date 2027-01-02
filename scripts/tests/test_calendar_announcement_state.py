@@ -171,3 +171,22 @@ def test_discovery_rotates_sec_attempts_and_skips_already_resolved_events(monkey
     assert list(found) == list(attempts) == ["LEAD"]
     assert found["LEAD"][0]["observed_on"] == TODAY.isoformat()
     assert status["sec_filing"]["evidence"] == 1 and status["candidates"] == 4
+
+
+@pytest.mark.parametrize("attempts, expected", [
+    ({}, "error"),
+    ({"ABC": {"status": "error"}}, "partial"),
+    ({"ABC": {"status": "partial"}}, "partial"),
+    ({"ABC": {"status": "empty"}}, "ok"),
+])
+def test_discovery_distinguishes_unusable_sec_data_from_a_valid_search(monkeypatch, attempts, expected):
+    import earnings_sec
+    from reconcile_earnings_calendar import _discover_releases
+
+    monkeypatch.setattr(earnings_sec, "fetch_sec_announcements", lambda *args, **kw: ([], attempts))
+    _, _, status = _discover_releases(
+        ["ABC"], today=TODAY, end=date(2026, 11, 10), company_names={},
+        decisions={"ABC": {"date": "2026-11-04", "timing": "unknown"}},
+        announcements={}, lookup_state={},
+    )
+    assert status["sec_filing"]["status"] == expected

@@ -54,8 +54,7 @@ def test_budget_includes_initial_lookups_and_never_sends_credentials(http, provi
     assert [at for at, _ in http.calls] == [index * spacing for index in range(limit)]
     assert fetch.stats == {"requests": limit, "limit": limit, "failures": 0,
                            "stop_reason": "request_limit", "elapsed_seconds": (limit - 1) * spacing}
-    if provider == "sec_filing":
-        assert http.calls[0][1].headers["User-Agent"] == "Quantiv earnings calendar (ken@quantiv.app)"
+    assert http.calls[0][1].headers["User-Agent"] == "Quantiv earnings calendar (ken@quantiv.app)"
 
 
 @pytest.mark.parametrize("provider,url,seconds", [

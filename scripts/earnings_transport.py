@@ -28,8 +28,7 @@ class BoundedFetch:
         self._hosts, self._limit, self._spacing, seconds = PROVIDERS[provider]
         self._session = _DirectSession()
         self._session.trust_env = False  # Ignore ambient proxies and .netrc credentials.
-        if provider == "sec_filing":
-            self._session.headers["User-Agent"] = "Quantiv earnings calendar (ken@quantiv.app)"
+        self._session.headers["User-Agent"] = "Quantiv earnings calendar (ken@quantiv.app)"
         self._start = self._next = time.monotonic()
         self._deadline = self._start + seconds
         self._end = None

@@ -2498,12 +2498,17 @@ def _discover_releases(
         )
     with BoundedFetch("sec_filing") as sec:
         filings, attempts = fetch_sec_announcements(queue, now=datetime.now(timezone.utc), fetch=sec)
+    sec_status = "ok"
+    if queue and not attempts:
+        sec_status = "error"
+    elif any(attempt["status"] in {"error", "partial"} for attempt in attempts.values()):
+        sec_status = "partial"
     evidence = defaultdict(list)
     for row in releases + filings:
         evidence[row["symbol"]].append({"observed_on": today.isoformat(), **row})
     return dict(evidence), attempts, {
         "candidates": len(queue), "issuer_press_release": {**wire_status, **wire.stats},
-        "sec_filing": {**sec.stats, "attempted_symbols": len(attempts), "evidence": len(filings)},
+        "sec_filing": {**sec.stats, "status": sec_status, "attempted_symbols": len(attempts), "evidence": len(filings)},
     }
 
 
