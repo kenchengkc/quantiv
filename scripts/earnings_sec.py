@@ -64,7 +64,7 @@ def _exhibits(primary: bytes) -> list[str]:
 def _release(payload: bytes, *, symbol: str, name: str, url: str,
              filed: date, accepted: str, today: date) -> dict | None:
     from reconcile_earnings_calendar import (
-        DATE_RE, _candidate_date, _clean_text, headline_mentions_company,
+        DATE_RE, _candidate_date, _clean_text, headline_mentions_company, is_direct_earnings_announcement_title,
     )
 
     if not re.match(rb"\s*<DOCUMENT>\s*<TYPE>EX-99(?:\.\d+)?\s", payload, re.I):
@@ -81,13 +81,33 @@ def _release(payload: bytes, *, symbol: str, name: str, url: str,
     if not published or not filed - timedelta(days=14) <= published <= filed:
         return None
     title = re.sub(r"^Exhibit\s+99(?:\.\d+)?\s+", "", text[:match.start()].strip(), flags=re.I)
-    body = re.split(r"^\s*[-–—]+\s+", text[match.end():], maxsplit=1)
+    separator = re.match(r"\s*(\(GLOBE NEWSWIRE\))?\s*[-–—]+\s+", text[match.end():])
     tickers = {ticker.upper() for ticker in ISSUER_TICKER.findall(text)}
-    if (len(body) != 2 or (tickers and tickers != {symbol})
-            or not headline_mentions_company(title, symbol, name) or not _schedules_release(title)):
+    if not separator or (tickers and tickers != {symbol}):
+        return None
+    body = text[match.end() + separator.end():]
+    contacts = re.search(r"\bcontacts?\b", title, re.I)
+    if (contacts or separator[1]) and not ISSUER_TICKER.search(body):
+        return None
+    if contacts:
+        # The contact table can name the issuer even when the headline does not.
+        headlines = []
+        for block in re.split(r"</(?:div|p|td|h[1-6])\s*>", parts[1], flags=re.I):
+            line = _clean_text(block)
+            if DATE_RE.search(line):
+                break
+            if is_direct_earnings_announcement_title(line):
+                headlines.append(line)
+        if len(headlines) != 1 or headlines[0] not in title:
+            return None
+        title = headlines[0]
+        if (not title.casefold().startswith(name.partition(" ")[0].casefold())
+                or re.search(r"\bcontacts?\b|@|(?:\d[\s().-]*){7}", title, re.I)):
+            return None
+    if not headline_mentions_company(title, symbol, name) or not _schedules_release(title):
         return None
     event = verified_schedule(
-        provider="sec_filing", symbol=symbol, title=title, body=body[1], published=published, today=today, url=url,
+        provider="sec_filing", symbol=symbol, title=title, body=body, published=published, today=today, url=url,
     )
     if event:
         return {**event, "observed_on": today.isoformat(), "filed_on": filed.isoformat(), "accepted_at": accepted}

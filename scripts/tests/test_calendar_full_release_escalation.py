@@ -2,6 +2,8 @@
 
 from datetime import date
 
+import pytest
+
 import reconcile_earnings_calendar as calendar
 
 
@@ -43,13 +45,17 @@ def test_full_release_confirmation_survives_the_next_run_baseline():
     assert (decision["date"], decision["timing"]) == ("2026-11-05", "amc")
 
 
-def test_public_source_rate_limit_stops_requests_but_keeps_other_sources(monkeypatch):
+@pytest.mark.parametrize("response", [
+    {"status": "rate_limited", "http_status": 429},
+    {"status": "rate_limited", "http_status": 503, "stop_reason": "Retry-After"},
+])
+def test_public_source_rate_limit_stops_requests_but_keeps_other_sources(monkeypatch, response):
     calls = []
     monkeypatch.setattr(calendar, "fetch_finnhub_announcements", lambda *a, **kw: (
         [], {"status": "ok", "requests": 1},
     ))
     monkeypatch.setattr(calendar, "fetch_public_announcements", lambda symbol, **kw: (
-        calls.append(symbol) or [], {"status": "rate_limited", "http_status": 429},
+        calls.append(symbol) or [], response,
     ))
     monkeypatch.setattr(calendar, "fetch_twelvedata_announcements", lambda symbol, **kw: (
         calls.append(f"paid:{symbol}") or [], {"status": "ok"},

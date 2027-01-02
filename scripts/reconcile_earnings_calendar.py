@@ -1649,6 +1649,14 @@ def fetch_twelvedata_announcements(
     }
 
 
+def _public_stop_reason(meta: dict) -> str | None:
+    if meta.get("stop_reason") == "Retry-After":
+        return "Retry-After"
+    if meta.get("http_status") in {403, 429}:
+        return f"HTTP {meta['http_status']}"
+    return None
+
+
 def fetch_public_announcements(
     symbol: str, *, today: date, company_name: str | None = None,
 ) -> tuple[list[Announcement], dict[str, Any]]:
@@ -1658,7 +1666,7 @@ def fetch_public_announcements(
 
     rows, meta = fetch(symbol, today=today, company_name=company_name)
     chosen, _ = _announcement_decision(rows, as_of=today)
-    if meta.get("http_status") in {403, 429} or chosen and normalize_timing(chosen.get("timing")) in {"bmo", "amc"}:
+    if _public_stop_reason(meta) or chosen and normalize_timing(chosen.get("timing")) in {"bmo", "amc"}:
         return rows, meta
 
     from earnings_prnewswire import fetch_prnewswire_announcements
@@ -2411,8 +2419,8 @@ def _collect_announcements(
         )
         evidence[symbol].extend(rows)
         status["public_press_releases"][symbol] = meta
-        if meta.get("http_status") in {403, 429}:
-            print(f"public announcement lookups stopped: HTTP {meta['http_status']}", flush=True)
+        if reason := _public_stop_reason(meta):
+            print(f"public announcement lookups stopped: {reason}", flush=True)
             break
         if (index + 1) % 50 == 0 or index + 1 == len(public_symbols):
             print(f"public announcement lookups={index + 1}/{len(public_symbols)}; "
@@ -2459,10 +2467,12 @@ def _collect_announcements(
 def _discover_releases(
     symbols: list[str], *, today: date, end: date, company_names: dict[str, str],
     decisions: dict[str, dict[str, Any]], announcements: dict[str, list[Announcement]],
-    lookup_state: announcement_state.State,
+    lookup_state: announcement_state.State, issuer_source: str = "globenewswire",
+    public_attempts: dict[str, dict] | None = None,
 ) -> tuple[dict[str, list[Announcement]], dict, dict]:
     from earnings_issuer import fetch_issuer_announcements
     from earnings_sec import fetch_sec_announcements
+    from earnings_syndication import fetch_syndicated_announcements
     from earnings_transport import BoundedFetch
 
     dates = {}
@@ -2492,10 +2502,26 @@ def _discover_releases(
         sorted(leads, key=leads.get), provider="sec_filing", state=lookup_state, candidate_dates=dates,
     )[:10]
     queue = list(dict.fromkeys([*leads_first, *urgent, *ordered]))
-    with BoundedFetch("issuer_press_release") as wire:
-        releases, wire_status = fetch_issuer_announcements(
-            queue, today=today, company_names=company_names, fetch=wire,
-        )
+    # Select one channel for the entire refresh. A refusal must never
+    # cause the same request to be retried through a different channel.
+    syndicated = issuer_source == "financialcontent"
+    with BoundedFetch("financialcontent" if syndicated else "issuer_press_release") as wire:
+        if syndicated:
+            attempts_by_ticker = [attempt.get("sources", {}).get("financialcontent", attempt)
+                                  for attempt in (public_attempts or {}).values()]
+            blocked = next(filter(None, map(_public_stop_reason, attempts_by_ticker)), None)
+            if blocked:
+                releases, wire_status = [], {"status": "error", "stop_reason": blocked}
+            else:
+                seen = {url for meta in attempts_by_ticker for url in meta.get("article_urls", [])}
+                seen.update(row["url"] for rows in announcements.values() for row in rows if row.get("url"))
+                releases, wire_status = fetch_syndicated_announcements(
+                    queue, today=today, company_names=company_names, fetch=wire, seen_urls=seen,
+                )
+        else:
+            releases, wire_status = fetch_issuer_announcements(
+                queue, today=today, company_names=company_names, fetch=wire,
+            )
     with BoundedFetch("sec_filing") as sec:
         filings, attempts = fetch_sec_announcements(queue, now=datetime.now(timezone.utc), fetch=sec)
     sec_status = "ok"
@@ -2507,7 +2533,7 @@ def _discover_releases(
     for row in releases + filings:
         evidence[row["symbol"]].append({"observed_on": today.isoformat(), **row})
     return dict(evidence), attempts, {
-        "candidates": len(queue), "issuer_press_release": {**wire_status, **wire.stats},
+        "candidates": len(queue), "issuer_press_release": {**wire.stats, **wire_status, "channel": issuer_source},
         "sec_filing": {**sec.stats, "status": sec_status, "attempted_symbols": len(attempts), "evidence": len(filings)},
     }
 
@@ -2533,7 +2559,8 @@ def main() -> int:
     parser.add_argument("--public-max-symbols", type=int, default=2000)
     parser.add_argument("--public-delay", type=float, default=1.0)
     parser.add_argument("--symbols", nargs="+", help="Limit announcement lookups to these tickers")
-    parser.add_argument("--discover-releases", action="store_true", help="Check issuer feeds and SEC exhibits")
+    parser.add_argument("--discover-releases", nargs="?", const="globenewswire",
+                        choices=("globenewswire", "financialcontent"), help="Issuer channel to check alongside SEC exhibits")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
@@ -2678,6 +2705,7 @@ def main() -> int:
         discoveries, announcement_status["sec_filing"], discovery_status = _discover_releases(
             symbols, today=today, end=announcement_end, company_names=company_names,
             decisions=preliminary_report["decisions"], announcements=announcements, lookup_state=lookup_state,
+            issuer_source=args.discover_releases, public_attempts=announcement_status["public_press_releases"],
         )
 
     reconciled, reconciliation = reconcile_calendar(

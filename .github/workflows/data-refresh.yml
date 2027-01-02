@@ -208,7 +208,7 @@ jobs:
           python scripts/reconcile_earnings_calendar.py \
             --days-ahead 60 \
             --announcement-days-ahead 35 \
-            --discover-releases \
+            --discover-releases financialcontent \
             --alpha-news-max 20 \
             --report data/validation/earnings_calendar_reconciliation.json
 

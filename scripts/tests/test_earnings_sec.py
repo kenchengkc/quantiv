@@ -21,19 +21,22 @@ CALL = "The call will be held at 10:00 a.m. ET on January 22, 2027."
 
 def run(*, statement=SCHEDULE, title=TITLE, filed="2026-12-31", accepted="2026-12-31T17:50:13Z",
         symbol=SYMBOL, cik="0000001234", mapping=None, form="8-K", items="8.01,9.01", exhibit="release.htm",
-        doc_type="EX-99.1", primary="report.htm", body=None, unavailable=None, published="December 30, 2026"):
+        doc_type="EX-99.1", primary="report.htm", body=None, unavailable=None, published="December 30, 2026",
+        intro=None):
     recent = dict(form=form, items=items, filingDate=filed, acceptanceDateTime=accepted,
                   primaryDocument=primary, accessionNumber="0000001234-26-000005")
     data = {"cik": cik, "name": NAME, "tickers": [symbol],
             "filings": {"recent": {k: [v] for k, v in recent.items()}}}
     if body is None:
         body = f'Item 8.01. {CALL} <a href="{exhibit}">Press release</a>'
+    if intro is None:
+        intro = f"<h2>{title}</h2>"
     pages = {
         TICKERS: json.dumps(mapping if mapping is not None else {"0": {"ticker": SYMBOL, "cik_str": 1234}}),
         FILINGS: json.dumps(data),
         BASE + "report.htm": f"<html><body>{body}</body></html>",
         BASE + "release.htm": (f"<DOCUMENT>\n<TYPE>{doc_type}\n<SEQUENCE>2\n<TEXT>\n"
-                               f"<html><body><h2>{title}</h2><p>Boston, Mass., {published} – "
+                               f"<html><body>{intro}<p>Boston, Mass., {published} – "
                                f"{statement} {CALL}</p></body></html></TEXT></DOCUMENT>"),
     }
     calls = []
@@ -57,6 +60,42 @@ def test_exhibit_uses_dated_release_not_the_filing_or_next_day_call():
     assert row["fiscal_q"] == "Q4" and row["fiscal_year"] == 2026
     assert status[SYMBOL]["status"] == "ok"
     assert CALL not in json.dumps([rows, status])
+
+
+CONTACTS = ("<div><table><tr><td>Contacts:</td></tr><tr><td>Abacus Systems</td></tr>"
+            "<tr><td>Example Contact</td><td>555-010-1234</td></tr></table></div>")
+
+
+def test_contact_table_cannot_supply_identity_or_leak_into_the_exhibit_headline():
+    rows, attempts, _ = run(intro=CONTACTS + f"<div><font>{TITLE}</font></div>")
+    assert rows[0]["title"] == TITLE
+    assert "555-010-1234" not in json.dumps([rows, attempts])
+
+
+@pytest.mark.parametrize("intro", [
+    CONTACTS + f"<div>{TITLE.replace(NAME, 'Another Company')}</div>",
+    CONTACTS + f"<h2>{TITLE}</h2><div>{TITLE}</div>",
+    f"<div>Contacts: Example Contact 555-010-1234 {TITLE}</div>",
+    CONTACTS + f"<div>{TITLE} 555-010-1234</div>",
+    CONTACTS + f"<div>{TITLE} contact@example.org</div>",
+])
+def test_ambiguous_contact_prefaces_do_not_confirm_an_exhibit(intro):
+    assert not run(intro=intro)[0]
+
+
+def test_contact_ticker_cannot_stand_in_for_the_issuer_in_the_release():
+    intro = CONTACTS.replace(NAME, "Abacus Systems (NYSE: ABC)") + f"<h2>{TITLE}</h2>"
+    assert not run(intro=intro, statement=SCHEDULE.replace(" (NYSE: ABC)", ""))[0]
+
+
+def test_globe_newswire_dateline_requires_an_explicit_date_and_matching_ticker():
+    published = "December 30, 2026 (GLOBE NEWSWIRE)"
+    rows, _, _ = run(published=published)
+    assert rows[0]["published_on"] == "2026-12-30"
+    assert not run(published=published, statement=SCHEDULE.replace("ABC", "DEF"))[0]
+    assert not run(published=published, statement=SCHEDULE.replace(" (NYSE: ABC)", ""))[0]
+    assert not run(published="December 30 (GLOBE NEWSWIRE)")[0]
+    assert not run(published="December 30, 2026 (Other)")[0]
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -152,3 +191,11 @@ def test_newer_withdrawal_blocks_an_older_release_across_both_sources():
             )
             assert baseline.iloc[0]["timing"] == "unknown"
             assert "discovery" not in report["decisions"][SYMBOL]
+
+
+def test_sec_copy_of_wire_release_uses_same_explicit_us_market_boundary():
+    statement = ("Abacus Systems (NYSE: ABC) will report its fourth quarter results after the U.S. "
+                 "trading session market close on Thursday, January 21, 2027.")
+    rows, _, _ = run(statement=statement)
+    assert [(event["date"], event["timing"]) for event in rows] == [("2027-01-21", "amc")]
+    assert not run(statement=statement.replace("U.S.", "Canadian"))[0]

@@ -3,12 +3,38 @@
 from datetime import date
 import json
 
+import pytest
+
 import earnings_press_releases as releases
 
 
 TODAY = date(2026, 10, 25)
 URL = "https://markets.financialcontent.com/stocks/article/bizwire-2026-10-12-example-schedules-earnings"
 TITLE = "Example Schedules Third Quarter 2026 Earnings Conference Call"
+
+
+@pytest.mark.parametrize("on_article", [False, True])
+def test_retry_after_stops_ticker_lookup_and_escalation(monkeypatch, on_article):
+    import earnings_prnewswire
+    import reconcile_earnings_calendar as calendar
+
+    def get(url, **kwargs):
+        response = releases.requests.Response()
+        response._content_consumed = True
+        if on_article and "quote/news?" in url:
+            response.status_code = 200
+            response.headers["Content-Type"] = "text/html"
+            response._content = f'<a href="{URL}">{TITLE}</a>'.encode()
+        else:
+            response.status_code = 503
+            response.headers["Retry-After"] = "3600"
+        return response
+
+    monkeypatch.setattr(releases.requests, "get", get)
+    monkeypatch.setattr(earnings_prnewswire, "fetch_prnewswire_announcements", lambda *a, **kw: ([], {}))
+    rows, meta = calendar.fetch_public_announcements("EXMP", today=TODAY, company_name="Example")
+    assert not rows and meta.get("stop_reason") == "Retry-After"
+    assert meta["http_status"] == 503 and meta["requests"] == 1 + on_article
 
 
 def article(*, title=TITLE, published="2026-10-12T11:00:00Z", body=None):

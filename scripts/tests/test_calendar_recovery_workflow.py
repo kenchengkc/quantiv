@@ -75,7 +75,7 @@ def test_only_daily_refresh_discovers_releases_and_reports_after_validation():
     jobs = yaml.safe_load((ROOT / ".github/workflows/data-refresh.yml").read_text())["jobs"]
     steps = jobs["refresh"]["steps"]
     daily = next(s for s in steps if "reconcile_earnings_calendar.py" in s.get("run", ""))
-    assert "--discover-releases" in daily["run"]
+    assert "--discover-releases financialcontent" in daily["run"]
     assert all("--discover-releases" not in s.get("run", "") for s in jobs["recovery"]["steps"])
     validation = next(s for s in steps if "validate_public_contracts.py" in s.get("run", ""))
     report = next(s for s in steps if "forecast_coverage.py" in s.get("run", ""))

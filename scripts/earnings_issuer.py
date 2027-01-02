@@ -90,7 +90,10 @@ def _listing(item: ElementTree.Element, names: dict[str, str], today: date) -> _
     return _Listing(symbol, title, issuer, published, url)
 
 
-def _verified_body(payload: bytes, listing: _Listing, *, today: date, now: datetime) -> str | None:
+def read_article(
+    payload: bytes, *, title: str, symbol: str, today: date, now: datetime,
+) -> tuple[_ReleaseHTML, dict, datetime, str] | None:
+    """Require a complete article, a matching issuer and a point-in-time publication."""
     page = _ReleaseHTML()
     try:
         page.feed(payload.decode("utf-8"))
@@ -101,10 +104,7 @@ def _verified_body(payload: bytes, listing: _Listing, *, today: date, now: datet
     if len(articles) != 1 or page.body_count != 1 or page._body_depth is not None:
         return None
     article = articles[0]
-    author, publisher = article.get("author"), article.get("publisher")
-    if (not isinstance(author, dict) or author.get("name") != listing.issuer
-            or not isinstance(publisher, dict) or publisher.get("name") != "GlobeNewswire"
-            or article.get("url") != listing.url or article.get("headline") != listing.title):
+    if article.get("headline") != title:
         return None
     try:
         published = datetime.fromisoformat(str(article.get("datePublished")))
@@ -112,16 +112,26 @@ def _verified_body(payload: bytes, listing: _Listing, *, today: date, now: datet
     except ValueError:
         return None
     if (not published.tzinfo or not modified.tzinfo or not published <= modified <= now
-            or modified.astimezone(timezone.utc).date() > today
-            or published.replace(second=0, microsecond=0) != listing.published):
+            or modified.astimezone(timezone.utc).date() > today):
         return None
     body = " ".join("".join(page.body).split())
-    if {ticker.upper() for ticker in ISSUER_TICKER.findall(body)} != {listing.symbol}:
+    if {ticker.upper() for ticker in ISSUER_TICKER.findall(body)} != {symbol}:
         return None
-    # Preserve both dates while separating a following conference call from
-    # the release. Only the explicitly US trading-session phrase is equivalent.
-    body = re.sub(r", and (?=host a conference call on\b)", ". And ", body, flags=re.I)
-    return re.sub(r"\bafter the U\.S\. trading session market close\b", "after the US market close", body, flags=re.I)
+    return page, article, published, body
+
+
+def _verified_body(payload: bytes, listing: _Listing, *, today: date, now: datetime) -> str | None:
+    result = read_article(payload, title=listing.title, symbol=listing.symbol, today=today, now=now)
+    if not result:
+        return None
+    _, article, published, body = result
+    author, publisher = article.get("author"), article.get("publisher")
+    if (not isinstance(author, dict) or author.get("name") != listing.issuer
+            or not isinstance(publisher, dict) or publisher.get("name") != "GlobeNewswire"
+            or article.get("url") != listing.url
+            or published.replace(second=0, microsecond=0) != listing.published):
+        return None
+    return body
 
 
 def _explicit_schedule(body: str, event: dict[str, Any], published: date) -> bool:
@@ -152,14 +162,18 @@ def _explicit_schedule(body: str, event: dict[str, Any], published: date) -> boo
 
 
 def verified_schedule(*, provider: str, symbol: str, title: str, body: str, published: date,
-                      today: date, url: str) -> dict | None:
+                      today: date, url: str, official: bool = True) -> dict | None:
     """A verified withdrawal can veto older notices, never supply a session."""
     from reconcile_earnings_calendar import _announcement_from_article, is_direct_earnings_announcement_title
 
     if not is_direct_earnings_announcement_title(title):
         return None
+    # Preserve both dates while separating a following conference call from
+    # the release. Only the explicitly US trading-session phrase is equivalent.
+    body = re.sub(r", and (?=host a conference call on\b)", ". And ", body, flags=re.I)
+    body = re.sub(r"\bafter the U\.S\. trading session market close\b", "after the US market close", body, flags=re.I)
     event = _announcement_from_article(
-        provider=provider, title=title, body=body, published_on=published, official=True, url=url,
+        provider=provider, title=title, body=body, published_on=published, official=official, url=url,
     )
     withdrawn = any(
         re.search(r"\b(?:release|results|earnings|schedule|date|announcement)\b", sentence, re.I)
@@ -169,7 +183,7 @@ def verified_schedule(*, provider: str, symbol: str, title: str, body: str, publ
     )
     if withdrawn or (event and (event.get("timing_conflict") or event.get("supersedes_date"))):
         return {"symbol": symbol, "provider": provider, "title": title[:180], "url": url,
-                "published_on": published.isoformat(), "official": True, "direct": True,
+                "published_on": published.isoformat(), "official": official, "direct": True,
                 "date": None, "timing": "unknown", "timing_conflict": True}
     if not event or event["timing"] not in {"bmo", "amc"}:
         return None

@@ -132,6 +132,11 @@ def build_report(public_dir: Path, monitoring: Path, reconciliation: Path, as_of
                 **numbers, "stop_reason": reason,
                 "status": stats.get("status") if stats.get("status") in ("ok", "partial", "error") else None,
             }
+            if source == "issuer_press_release" and stats.get("channel") in ("financialcontent", "globenewswire"):
+                discovery_status[source]["channel"] = stats["channel"]
+                items = stats.get("feed_items")
+                if isinstance(items, list) and all(i is None or type(i) is int and i >= 0 for i in items):
+                    discovery_status[source]["feed_items"] = items
 
     displayed = {}
     for row in screener["events"]:
@@ -237,7 +242,10 @@ def summary(report: dict) -> str:
                 result = "Partial results"
             else:
                 result = "Completed"
-            lines.append(f"| {DISCOVERY_SOURCES[source]} | {stats['requests']}/{stats['limit']} "
+            label = DISCOVERY_SOURCES[source]
+            if stats.get("channel") == "financialcontent":
+                label += " via FinancialContent"
+            lines.append(f"| {label} | {stats['requests']}/{stats['limit']} "
                          f"| {stats['failures']} | {result} |")
         lines.append("")
 

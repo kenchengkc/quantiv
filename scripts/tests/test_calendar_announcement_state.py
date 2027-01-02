@@ -190,3 +190,32 @@ def test_discovery_distinguishes_unusable_sec_data_from_a_valid_search(monkeypat
         announcements={}, lookup_state={},
     )
     assert status["sec_filing"]["status"] == expected
+
+
+@pytest.mark.parametrize("prior_code", [200, 403, 429, 503])
+def test_daily_partner_deduplicates_known_urls_and_respects_prior_denial(monkeypatch, prior_code):
+    import earnings_sec
+    import earnings_transport
+    from reconcile_earnings_calendar import _discover_releases
+
+    calls = []
+    def fetch(self, url, started):
+        calls.append(url)
+        return None
+    monkeypatch.setattr(earnings_transport.BoundedFetch, "_download", fetch)
+    monkeypatch.setattr(earnings_sec, "fetch_sec_announcements", lambda *args, **kw: ([], {}))
+    prior = {"http_status": prior_code}
+    if prior_code == 503:
+        prior["stop_reason"] = "Retry-After"
+    _, _, status = _discover_releases(
+        ["ABC"], today=TODAY, end=date(2026, 11, 10), company_names={"ABC": "Abacus"},
+        decisions={"ABC": {"date": "2026-11-04", "timing": "unknown"}},
+        announcements={}, lookup_state={}, issuer_source="financialcontent",
+        public_attempts={"ABC": {"sources": {"financialcontent": prior}}},
+    )
+    wire = status["issuer_press_release"]
+    assert wire["channel"] == "financialcontent"
+    if prior_code == 200:
+        assert calls == ["https://markets.financialcontent.com/stocks/news/provider/gnwcq"]
+    else:
+        assert calls == [] and wire["stop_reason"] == prior.get("stop_reason", f"HTTP {prior_code}")

@@ -28,6 +28,8 @@ def _fetch_html(url: str) -> tuple[int | None, str | None, str | None]:
     started = time.monotonic()
     try:
         with requests.get(url, timeout=(5, 15), stream=True, allow_redirects=False) as response:
+            if "Retry-After" in response.headers:
+                return response.status_code, None, "Retry-After"
             if response.status_code != 200:
                 return response.status_code, None, f"HTTP{response.status_code}"
             content_type = response.headers.get("Content-Type", "").lower()
@@ -160,6 +162,8 @@ def fetch_public_announcements(
     meta: dict[str, Any] = {"status": "ok", "http_status": status, "requests": 1,
                             "articles": 0, "evidence": 0, "truncated": False}
     if document is None:
+        if error == "Retry-After":
+            return [], {**meta, "status": "rate_limited", "stop_reason": error}
         failure_status = "rate_limited" if status == 429 else "blocked" if status == 403 else "error"
         return [], {**meta, "status": failure_status, "error": error}
     listing = _ReleaseHTML()
@@ -178,10 +182,14 @@ def fetch_public_announcements(
     evidence = []
     failures = []
     for url, (expected_day, expected_title) in ordered[:max_articles]:
+        meta.setdefault("article_urls", []).append(url)
         status, document, error = _fetch_html(url)
         meta["requests"] += 1
         if document is None:
             failures.append({"url": url, "http_status": status, "error": error})
+            if error == "Retry-After":
+                meta.update(status="rate_limited", http_status=status, stop_reason=error)
+                break
             if status in {403, 429}:
                 meta.update(status="blocked" if status == 403 else "rate_limited", http_status=status)
                 break
@@ -219,6 +227,13 @@ def fetch_public_announcements(
         # historical date rolled forward by the language parser cannot create
         # a distant future event from an otherwise plausible headline.
         if item and today <= date.fromisoformat(item["date"]) <= today + timedelta(days=120):
+            if (item["timing"] == "unknown" and not item.get("timing_conflict") and not item.get("supersedes_date")
+                    and company_name and url.startswith(BASE_URL + "/stocks/article/gnwcq-")):
+                from earnings_syndication import ticker_schedule
+
+                schedule = ticker_schedule(listing, document, url, symbol, company_name, today)
+                if schedule and schedule["date"] == item["date"]:
+                    item["timing"] = schedule["timing"]
             evidence.append(item)
     meta["evidence"] = len(evidence)
     if failures:

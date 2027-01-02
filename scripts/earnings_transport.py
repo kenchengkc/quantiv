@@ -1,5 +1,6 @@
 """Bounded downloads for public issuer announcements and SEC filings."""
 
+import re
 import time
 from urllib.parse import urlsplit
 
@@ -8,9 +9,11 @@ import requests
 
 MAX_BYTES = 4 * 1024 * 1024
 # Allowed hosts, request budget, minimum seconds between starts, total seconds.
+ISSUER_LIMITS = (32, 1.0, 90)
 PROVIDERS = {
     "sec_filing": ({"www.sec.gov", "data.sec.gov"}, 120, 0.5, 180),
-    "issuer_press_release": ({"www.globenewswire.com"}, 32, 1.0, 90),
+    "issuer_press_release": ({"www.globenewswire.com"}, *ISSUER_LIMITS),
+    "financialcontent": ({"markets.financialcontent.com"}, *ISSUER_LIMITS),
 }
 
 
@@ -61,7 +64,12 @@ class BoundedFetch:
             target = urlsplit(url)
         except ValueError:
             return None
-        if target.scheme != "https" or target.netloc not in self._hosts or target.query or target.fragment:
+        if target.scheme != "https" or target.netloc not in self._hosts or target.fragment:
+            return None
+        if target.query and not (
+            target.netloc == "markets.financialcontent.com" and target.path == "/stocks/news/provider/gnwcq"
+            and re.fullmatch(r"CurrentPage=[1-7]", target.query)
+        ):
             return None
 
         delay = self._next - time.monotonic()

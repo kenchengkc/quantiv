@@ -146,3 +146,18 @@ def test_issuer_feed_check_uses_production_client_without_article_fetches(http, 
     assert "private" not in json.dumps(result)
     if code and requests_sent == 1:
         assert result["stop_reason"] == "HTTP 403"
+
+
+def test_partner_uses_same_budget_but_never_fetches_globenewswire_or_arbitrary_query_strings(http):
+    url = "https://markets.financialcontent.com/stocks/news/provider/gnwcq"
+    http.replies.extend([(200, {}, b"ok"), (429, {}, b"stop")])
+    with transport.BoundedFetch("financialcontent") as fetch:
+        assert fetch(WIRE) is None
+        assert fetch(url + "?CurrentPage=1&other=2") is None
+        assert fetch(url + "?CurrentPage=8") is None
+        assert fetch(url + "?token=secret") is None
+        assert fetch(url) == b"ok"
+        assert fetch(url + "?CurrentPage=1") is None and fetch.stopped
+        assert fetch(url + "?CurrentPage=2") is None
+    assert fetch.stats["limit"] == 32 and fetch.stats["requests"] == 2
+    assert [at for at, _ in http.calls] == [0.0, 1.0]

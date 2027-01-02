@@ -263,3 +263,19 @@ def test_invalid_index_with_http_success_is_not_a_completed_lookup(inputs, tmp_p
     write(path, data)
     forecast_coverage.main(inputs)
     assert "| SEC | 1/120 | 0 | Source unavailable |" in (tmp_path / "summary.md").read_text()
+
+
+def test_partner_channel_is_distinct_from_direct_rss_even_with_no_new_sessions(inputs, tmp_path):
+    path = tmp_path / "reconciliation.json"
+    data = json.loads(path.read_text())
+    data["discovery_status"] = {"issuer_press_release": {
+        "channel": "financialcontent", "feed_items": [30, 30], "requests": 3, "candidates": 1,
+        "articles": 1, "evidence": 0, "limit": 32, "failures": 0, "stop_reason": None, "status": "ok",
+    }}
+    write(path, data)
+    forecast_coverage.main(inputs)
+    result = json.loads((tmp_path / "coverage.json").read_text())
+    wire = result["discovery_status"]["issuer_press_release"]
+    assert wire["channel"] == "financialcontent" and wire["feed_items"] == [30, 30]
+    summary = (tmp_path / "summary.md").read_text()
+    assert "| GlobeNewswire via FinancialContent | 3/32 | 0 | Completed |" in summary
